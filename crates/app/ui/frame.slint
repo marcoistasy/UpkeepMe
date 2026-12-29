@@ -1,0 +1,423 @@
+// Window frame (Phase 1, step 3): sidebar, tray and the shell window.
+// Layout follows section 8, Window, and the Apps reference pictures in
+// docs/reference-screens. Built only from Theme values and the base
+// controls in controls.slint; this file holds no data of its own.
+//
+// The shell is data-driven: page names, figures, the tray breakdown
+// and the content page all arrive through public properties, so
+// slint-viewer can load a demo set with --load-data. Rust feeds the
+// same properties from demo data in --demo mode.
+
+import { Theme } from "theme.slint";
+import { Label, Button } from "controls.slint";
+import { Palette } from "std-widgets.slint";
+
+export struct NavItem {
+    name: string,
+    icon: string,
+    figure: string,
+    enabled: bool,
+}
+
+// NavRow: one sidebar entry, 44 px high. The selected row is washed
+// with Petrol and its label is Petrol; the figure is right-aligned and
+// only shown when the caller provides one. In compact mode the label
+// and figure drop away, leaving the icon, and the Shell shows a
+// tooltip for the hovered entry. Keyboard: Tab reaches it, Space or
+// Enter selects it.
+export component NavRow {
+    in property <string> name: "";
+    in property <string> icon: "";
+    in property <string> figure: "";
+    in property <bool> selected: false;
+    in property <bool> compact: false;
+    in property <bool> enabled: true;
+
+    callback chosen();
+
+    height: Theme.row-height;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: selected ? Theme.petrol.with-alpha(0.12)
+            : hover.has-hover ? Theme.surface.with-alpha(0.6) : transparent;
+        opacity: enabled ? 1.0 : 0.45;
+    }
+
+    if focus-scope.has-focus : Rectangle {
+        x: Theme.space-4;
+        y: Theme.space-4;
+        width: parent.width - Theme.space-4 * 2;
+        height: parent.height - Theme.space-4 * 2;
+        border-width: Theme.focus-ring;
+        border-color: Theme.petrol;
+        border-radius: Theme.radius-control;
+    }
+
+    // Icon zone: in compact mode it fills the 64 px column; otherwise
+    // it sits left of the label and figure zones.
+    Text {
+        text: root.icon;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        color: selected ? Theme.petrol : Theme.ink;
+        x: compact ? (parent.width - Theme.nav-icon-size) / 2 : Theme.space-16;
+        y: 0;
+        width: Theme.nav-icon-size;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    if !compact : Text {
+        text: root.name;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: selected ? Theme.weight-medium : Theme.weight-regular;
+        color: selected ? Theme.petrol : Theme.ink;
+        x: Theme.space-16 + Theme.nav-icon-size + Theme.space-12;
+        y: 0;
+        width: parent.width - Theme.space-16 - Theme.nav-icon-size - Theme.space-12 - Theme.space-16 - Theme.nav-figure-width;
+        height: parent.height;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    if !compact && figure != "" : Text {
+        text: root.figure;
+        font-family: Theme.font-family;
+        font-size: Theme.size-secondary;
+        color: Theme.muted;
+        x: parent.width - Theme.space-16 - Theme.nav-figure-width;
+        y: 0;
+        width: Theme.nav-figure-width;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.right;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    focus-scope := FocusScope {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                if enabled {
+                    root.chosen();
+                }
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    hover := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.chosen(); }
+    }
+}
+
+// Sidebar: the 200 px (64 px below 1000 px) navigation column on
+// Canvas, entries in order, Settings pinned to the bottom. Figures
+// come from the caller, so a page with no scan yet shows no figure.
+export component Sidebar {
+    in property <[NavItem]> items;
+    in property <NavItem> settings-item;
+    in-out property <int> current: 0;
+    in property <bool> compact: false;
+
+    callback navigated(int);
+
+    preferred-width: compact ? Theme.sidebar-width-compact : Theme.sidebar-width;
+    min-width: compact ? Theme.sidebar-width-compact : Theme.sidebar-width;
+    max-width: compact ? Theme.sidebar-width-compact : Theme.sidebar-width;
+    vertical-stretch: 1;
+    horizontal-stretch: 0;
+
+    Rectangle {
+        background: Theme.canvas;
+    }
+
+    // Right divider, drawn as a line because per-side borders are
+    // not documented in the bundled Slint docs.
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.line;
+    }
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        padding-top: Theme.space-16;
+
+        for item[index] in root.items : NavRow {
+            name: item.name;
+            icon: item.icon;
+            figure: item.figure;
+            selected: index == root.current;
+            compact: root.compact;
+            enabled: item.enabled;
+            chosen => {
+                root.current = index;
+                root.navigated(index);
+            }
+        }
+
+        // Fills the space above Settings.
+        Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+        }
+
+        NavRow {
+            name: root.settings-item.name;
+            icon: root.settings-item.icon;
+            figure: root.settings-item.figure;
+            selected: root.current < 0;
+            compact: root.compact;
+            enabled: root.settings-item.enabled;
+            chosen => {
+                root.current = -1;
+                root.navigated(-1);
+            }
+        }
+    }
+}
+
+// Tray: hidden when nothing is selected. It rises to 56 px on the
+// first item (180 ms, section 8, Motion). The yellow tag holds the
+// count; the summary opens the item list in the caller. Clear empties
+// the selection and Review opens the Review sheet (step 4).
+export component Tray {
+    in property <bool> shown: false;
+    in property <string> count: "0";
+    in property <string> total-size: "";
+    in property <string> breakdown: "";
+
+    callback summary-clicked();
+    callback cleared();
+    callback review-requested();
+
+    height: shown ? Theme.tray-height : 0;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    animate height { duration: 180ms; easing: ease-out; }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        background: Theme.surface;
+    }
+
+    Rectangle {
+        x: 0;
+        width: parent.width;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    Path {
+        x: 0;
+        y: 0;
+        width: 96px;
+        height: Theme.tray-height;
+        fill: Theme.tag;
+        MoveTo { x: 0.0; y: 0.0; }
+        LineTo { x: 80.0; y: 0.0; }
+        LineTo { x: 96.0; y: 28.0; }
+        LineTo { x: 80.0; y: 56.0; }
+        LineTo { x: 0.0; y: 56.0; }
+        Close {}
+    }
+
+    Rectangle {
+        x: 12px;
+        y: (Theme.tray-height - 8px) / 2;
+        width: 8px;
+        height: 8px;
+        background: Theme.ink-on-tag;
+        border-radius: 4px;
+    }
+
+    Text {
+        text: root.count;
+        font-family: Theme.font-family;
+        font-size: Theme.size-heading;
+        font-weight: Theme.weight-semi-bold;
+        color: Theme.ink-on-tag;
+        x: 32px;
+        y: 0;
+        width: 48px;
+        height: Theme.tray-height;
+        horizontal-alignment: TextHorizontalAlignment.left;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        x: 112px;
+        y: 0;
+        width: parent.width - 112px - Theme.space-16;
+        height: Theme.tray-height;
+        alignment: LayoutAlignment.start;
+        spacing: Theme.space-16;
+        padding-left: Theme.space-16;
+        padding-top: 0px;
+        padding-bottom: 0px;
+
+        Label {
+            text: total-size;
+            role: 2;
+            medium: true;
+        }
+
+        Label {
+            text: breakdown;
+            role: 1;
+            label-color: Theme.muted;
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: "Clear";
+            link: true;
+            control-height: Theme.control-height;
+            clicked => { root.cleared(); }
+        }
+
+        Button {
+            text: "Review";
+            primary: true;
+            control-height: Theme.control-height;
+            clicked => { root.review-requested(); }
+        }
+    }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: 96px;
+        height: Theme.tray-height;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.summary-clicked(); }
+    }
+}
+
+// Shell: the window. Native Windows title bar (left in place), the
+// default size 1180 by 760 and the minimum 900 by 600 from section 8.
+// Content pages are children supplied by the caller, placed to the
+// right of the sidebar and above the tray. `dark` drives the Theme,
+// like the gallery; the Rust side sets it from the Windows theme by
+// default and from Settings once Settings exists (step 5).
+export component Shell inherits Window {
+    title: "UpkeepMe";
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 900px;
+    min-height: 600px;
+
+    in property <bool> dark: false;
+    in property <bool> demo: false;
+    // Icon glyphs stay in the common text blocks: the platform
+    // fallback font has no dingbat or symbol glyphs, and the
+    // reference pictures draw simple shapes, so the letters stand
+    // in until real icons arrive with the pages.
+    in property <[NavItem]> items: [
+        { name: "Home", icon: "H", figure: "", enabled: true },
+        { name: "Apps", icon: "A", figure: "184", enabled: true },
+        { name: "Clean", icon: "C", figure: "6.2 GB", enabled: true },
+        { name: "Storage", icon: "S", figure: "", enabled: true },
+        { name: "Tune-up", icon: "T", figure: "", enabled: true },
+        { name: "Startup", icon: "U", figure: "", enabled: true },
+        { name: "Activity", icon: "L", figure: "", enabled: true },
+    ];
+    in property <NavItem> settings-item: { name: "Settings", icon: "G", figure: "", enabled: true };
+    in-out property <int> current-page: 1;
+    in property <bool> tray-visible: false;
+    in property <string> tray-count: "11";
+    in property <string> tray-size: "38.4 GB";
+    in property <string> tray-breakdown: "6 apps, 3 caches, 2 files";
+    in property <string> tray-empty-text: "Select items to build a plan.";
+
+    callback navigated(int);
+    callback tray-summary();
+    callback tray-cleared();
+    callback review-requested();
+    callback page-pressed(int);
+
+    changed dark => {
+        Theme.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    init => {
+        Theme.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    forward-focus: scope;
+
+    scope := FocusScope {
+        KeyBinding {
+            keys: @keys(Control + Return);
+            activated => { root.review-requested(); }
+        }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                Sidebar {
+                    items: root.items;
+                    settings-item: root.settings-item;
+                    current <=> root.current-page;
+                    compact: root.width < 1000px;
+                    navigated(index) => { root.navigated(index); }
+                }
+
+                // The content page area. Callers place their page
+                // here; the background shows through where nothing
+                // is drawn.
+                Rectangle {
+                    background: Theme.canvas;
+                    clip: true;
+                    @children
+                }
+            }
+
+            Tray {
+                shown: root.tray-visible;
+                count: root.tray-count;
+                total-size: root.tray-size;
+                breakdown: root.tray-breakdown;
+                summary-clicked => { root.tray-summary(); }
+                cleared => { root.tray-cleared(); }
+                review-requested => { root.review-requested(); }
+            }
+        }
+    }
+
+    // Demo-only empty-tray hint, shown only when the tray is hidden
+    // and demo mode is on, so screenshots can show the frame without
+    // a selection. The Pages steps replace it with real content.
+    if root.demo && !root.tray-visible : Label {
+        text: root.tray-empty-text;
+        role: 1;
+        label-color: Theme.muted;
+        x: root.width < 1000px ? Theme.sidebar-width-compact + Theme.space-32 : Theme.sidebar-width + Theme.space-32;
+        y: root.height - Theme.space-32;
+    }
+}

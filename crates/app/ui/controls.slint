@@ -39,12 +39,14 @@ export component Label inherits Text {
 }
 
 // Button: primary (Petrol) or plain (surface with a Muted border).
-// Icon-only buttons set `icon` and pass an accessible name via `label`.
+// A link button is text only, Petrol and borderless. Icon-only buttons
+// set `icon` and pass an accessible name via `label`.
 export component Button {
     in property <string> text;
     in property <string> icon;
     in property <string> label;
     in property <bool> primary: false;
+    in property <bool> link: false;
     in property <bool> enabled: true;
     in property <length> control-height: 36px;
 
@@ -61,7 +63,7 @@ export component Button {
 
     focus-scope := FocusScope { }
 
-    Rectangle {
+    if !link : Rectangle {
         background: primary ? Theme.petrol : Theme.surface;
         border-width: 1px;
         border-color: primary ? Theme.petrol : Theme.muted;
@@ -81,15 +83,15 @@ export component Button {
 
     TouchArea {
         enabled: root.enabled;
-        mouse-cursor: MouseCursor.pointer;
+        mouse-cursor: root.link ? MouseCursor.pointer : MouseCursor.default;
         clicked => { root.clicked(); }
     }
 
     HorizontalLayout {
         alignment: LayoutAlignment.center;
         spacing: Theme.space-8;
-        padding-left: Theme.space-16;
-        padding-right: Theme.space-16;
+        padding-left: link ? Theme.space-4 : Theme.space-16;
+        padding-right: link ? Theme.space-4 : Theme.space-16;
         padding-top: Theme.space-8;
         padding-bottom: Theme.space-8;
 
@@ -105,8 +107,8 @@ export component Button {
             text: root.text;
             font-family: Theme.font-family;
             font-size: Theme.size-body;
-            font-weight: primary ? Theme.weight-medium : Theme.weight-regular;
-            color: primary ? Theme.ink-on-petrol : Theme.ink;
+            font-weight: primary || link ? Theme.weight-medium : Theme.weight-regular;
+            color: primary ? Theme.ink-on-petrol : link ? Theme.petrol : Theme.ink;
             vertical-alignment: TextVerticalAlignment.center;
         }
     }

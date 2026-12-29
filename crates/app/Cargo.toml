@@ -16,7 +16,9 @@ platform = { path = "../platform" }
 safety = { path = "../safety" }
 apps = { path = "../apps" }
 care = { path = "../care" }
-slint = { version = "=1.19.1", features = ["backend-winit", "renderer-skia"] }
+slint = { version = "=1.19.1", features = ["backend-winit", "renderer-skia", "raw-window-handle-06"] }
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = ["Win32_Foundation"] }
 
 [build-dependencies]
 slint-build = { version = "=1.19.1" }

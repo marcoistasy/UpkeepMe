@@ -219,10 +219,12 @@ dependencies = [
  "apps",
  "care",
  "platform",
+ "raw-window-handle",
  "safety",
  "slint",
  "slint-build",
  "upkeepme-core",
+ "windows",
 ]
 
 [[package]]
@@ -3384,6 +3386,7 @@ name = "platform"
 version = "0.1.0"
 dependencies = [
  "upkeepme-core",
+ "windows",
 ]
 
 [[package]]
@@ -4028,6 +4031,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]

@@ -1,28 +1,41 @@
-export component MainWindow inherits Window {
-    title: "UpkeepMe";
-    preferred-width: 900px;
-    preferred-height: 600px;
-    min-width: 900px;
-    min-height: 600px;
+// Main window (Phase 1, step 3): the Shell from frame.slint with a
+// placeholder content page. Step 4 replaces the placeholder with the
+// Apps page; step 5 with the remaining pages. `demo` marks demo data
+// only, which is also what shows the empty-tray hint.
 
-    Rectangle {
-        background: #f4f5f2;
+import { Theme } from "theme.slint";
+import { Label } from "controls.slint";
+import { Shell } from "frame.slint";
 
-        Text {
-            x: 32px;
-            y: 28px;
-            text: "UpkeepMe";
-            font-size: 28px;
-            font-weight: 700;
-            color: #1a2329;
+export component MainWindow inherits Shell {
+    in property <string> placeholder-title: "Apps";
+    in property <string> placeholder-text: "The Apps page arrives in the next step.";
+    in-out property <bool> demo-mode: false;
+    in-out property <bool> dark-mode: false;
+    in-out property <bool> tray-mode: false;
+
+    // Rust-facing flags: forward to the Shell's `demo`, `dark` and
+    // `tray-visible`, which are not reachable from Rust through the
+    // generated API. Changing `dark` still fires the Shell's
+    // `changed dark` handler, which drives the Theme.
+    demo <=> demo-mode;
+    dark <=> dark-mode;
+    tray-visible <=> tray-mode;
+
+    // Content page, placed to the right of the sidebar by the Shell.
+    VerticalLayout {
+        padding-left: Theme.space-32;
+        padding-top: Theme.space-24;
+        spacing: Theme.space-16;
+
+        Label {
+            text: root.placeholder-title;
+            role: 3;
         }
 
-        Text {
-            x: 32px;
-            y: 72px;
-            text: "Nothing to do yet. More pages come in the next phase.";
-            font-size: 14px;
-            color: #55636b;
+        Label {
+            text: root.placeholder-text;
+            role: 1;
         }
     }
 }

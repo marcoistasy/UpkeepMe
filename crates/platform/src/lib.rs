@@ -1,1 +1,90 @@
 //! Thin safe wrappers over Windows APIs. The only crate that may use `unsafe`.
+//!
+//! Read-only for now: reports the current Windows theme so the app
+//! can pick its palette. It never writes, and `--demo` never calls it,
+//! so demo mode stays unable to reach the real system.
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
+};
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Whether Windows is in dark mode. `None` means the value could not
+/// be read, which is unknown, not light.
+///
+/// Reads `AppsUseLightTheme` (a DWORD under the current user) from
+/// the Personalize key: 0 means dark, 1 means light. Only that one
+/// value is read; nothing is written.
+pub fn windows_dark_mode() -> Option<bool> {
+    let path = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let name = wide("AppsUseLightTheme");
+
+    // unsafe: RegOpenKeyExW writes through `key_out`. The key handle
+    // is closed with RegCloseKey before returning on every path.
+    let mut key_out: windows::Win32::System::Registry::HKEY = HKEY::default();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            windows::core::PCWSTR::from_raw(path.as_ptr()),
+            None,
+            KEY_READ,
+            std::ptr::from_mut(&mut key_out),
+        )
+    };
+    if status.is_err() {
+        return None;
+    }
+
+    // unsafe: RegQueryValueExW writes through `value_out` and
+    // `size_out`. `value_out` is a 4-byte DWORD buffer and `size_out`
+    // is pre-set to its length, so the call cannot overrun it.
+    let mut value: u32 = 0;
+    let mut value_type: windows::Win32::System::Registry::REG_VALUE_TYPE = REG_DWORD;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegQueryValueExW(
+            key_out,
+            windows::core::PCWSTR::from_raw(name.as_ptr()),
+            None,
+            Some(std::ptr::from_mut(&mut value_type)),
+            Some(std::ptr::from_mut(&mut value).cast()),
+            Some(std::ptr::from_mut(&mut size)),
+        )
+    };
+
+    // unsafe: closes the handle opened above. The result does not
+    // change the answer; a failed close only leaks one handle.
+    let _ = unsafe { RegCloseKey(key_out) };
+
+    if status.is_err() || value_type != REG_DWORD || size != std::mem::size_of::<u32>() as u32 {
+        return None;
+    }
+    match value {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
+    }
+}
+
+/// Sets the native title bar of `hwnd` dark when `dark` is true.
+/// Best effort: a failed call leaves the system title bar, which is
+/// still usable, so the result is ignored by the caller.
+pub fn set_title_bar_dark(hwnd: HWND, dark: bool) {
+    // unsafe: DwmSetWindowAttribute reads through `attribute`. The
+    // pointer and its length describe a single BOOL value, and the
+    // handle is the window's own handle.
+    let value: i32 = if dark { 1 } else { 0 };
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            std::ptr::from_ref(&value).cast(),
+            std::mem::size_of::<i32>() as u32,
+        )
+    };
+}
