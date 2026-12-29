@@ -1,6 +1,8 @@
 mod demo_apps;
+mod demo_review;
 
 use demo_apps::AppsController;
+use demo_review::ReviewController;
 use slint::ComponentHandle;
 
 slint::include_modules!();
@@ -37,7 +39,13 @@ fn main() -> Result<(), slint::PlatformError> {
 fn wire_demo(window: &MainWindow) {
     let weak = window.as_weak();
     let controller = std::rc::Rc::new(std::cell::RefCell::new(AppsController::new()));
+    let review = std::rc::Rc::new(std::cell::RefCell::new(ReviewController::new()));
     controller.borrow().refresh(window);
+    refresh_tray(window, &controller, &review);
+    // The Review sheet's models come from the current selection,
+    // even before it is opened, so --load-data-free demo runs and
+    // screenshot flows see the same data.
+    review.borrow().refresh(&controller.borrow(), window);
 
     macro_rules! wire_mut {
         ($method:ident, $call:expr) => {{
@@ -75,12 +83,15 @@ fn wire_demo(window: &MainWindow) {
             controller.on_invert(window);
         }
     );
-    wire_mut!(
-        on_clear_requested,
-        |controller: &mut AppsController, window: &MainWindow| {
-            controller.on_clear(window);
+    let clear_controller = controller.clone();
+    let clear_review = review.clone();
+    let clear_weak = weak.clone();
+    window.on_clear_requested(move || {
+        if let Some(window) = clear_weak.upgrade() {
+            clear_controller.borrow_mut().on_clear(&window);
+            refresh_tray(&window, &clear_controller, &clear_review);
         }
-    );
+    });
     wire_mut!(
         on_details_closed,
         |controller: &mut AppsController, window: &MainWindow| {
@@ -128,10 +139,12 @@ fn wire_demo(window: &MainWindow) {
         }
     });
 
+    let tray_controller = controller.clone();
+    let tray_review = review.clone();
     let tray_weak = weak.clone();
     window.on_tray_summary_requested(move || {
         if let Some(window) = tray_weak.upgrade() {
-            window.set_tray_mode(window.get_tray_mode());
+            refresh_tray(&window, &tray_controller, &tray_review);
         }
     });
 
@@ -142,21 +155,100 @@ fn wire_demo(window: &MainWindow) {
         }
     });
 
+    let open_controller = controller.clone();
+    let open_review = review.clone();
     let review_weak = weak.clone();
     window.on_review_requested(move || {
         if let Some(window) = review_weak.upgrade() {
-            // The Review sheet arrives with step 4b; in step 4a the
-            // request only confirms the tray is up.
-            window.set_tray_mode(true);
+            refresh_tray(&window, &open_controller, &open_review);
+            open_review
+                .borrow()
+                .on_open(&open_controller.borrow(), &window);
+        }
+    });
+
+    let remove_controller = controller.clone();
+    let remove_review = review.clone();
+    let remove_weak = weak.clone();
+    window.on_remove_review_item(move |id| {
+        if let Some(window) = remove_weak.upgrade() {
+            remove_review
+                .borrow_mut()
+                .on_remove(id, &mut remove_controller.borrow_mut(), &window);
+            refresh_tray(&window, &remove_controller, &remove_review);
+        }
+    });
+
+    let run_weak = weak.clone();
+    window.on_review_run_requested(move || {
+        if let Some(window) = run_weak.upgrade() {
+            // The Run view arrives with step 4c; for now the run
+            // closes the sheet and leaves the selection in place.
+            window.set_review_shown(false);
         }
     });
 
     let cleared_weak = weak.clone();
+    let cleared_controller = controller.clone();
+    let cleared_review = review.clone();
     window.on_tray_cleared(move || {
         if let Some(window) = cleared_weak.upgrade() {
-            window.set_tray_mode(false);
+            cleared_controller.borrow_mut().on_clear(&window);
+            cleared_review.borrow_mut().clear_extras();
+            refresh_tray(&window, &cleared_controller, &cleared_review);
         }
     });
+}
+
+/// Pushes the tray summary (count, total size, breakdown) from the
+/// current Apps selection plus the Review extras, and shows the
+/// tray only when something is selected. Demo data only.
+fn refresh_tray(
+    window: &MainWindow,
+    controller: &std::rc::Rc<std::cell::RefCell<AppsController>>,
+    review: &std::rc::Rc<std::cell::RefCell<ReviewController>>,
+) {
+    let apps = controller.borrow();
+    let extras = review.borrow();
+    let apps_count = apps.selected_count();
+    let extras_count = extras.extra_count();
+    let total = if apps_count == 0 && extras_count == 0 {
+        "0 GB".to_string()
+    } else {
+        format!(
+            "{}",
+            upkeepme_core::demo::format_size(
+                apps.selected_size_bytes() + extras.extra_size_bytes()
+            )
+        )
+    };
+    let mut parts: Vec<String> = Vec::new();
+    if apps_count > 0 {
+        parts.push(format!(
+            "{} app{}",
+            apps_count,
+            if apps_count == 1 { "" } else { "s" }
+        ));
+    }
+    let (files, caches) = extras.extra_kind_counts();
+    if caches > 0 {
+        parts.push(format!(
+            "{} cache{}",
+            caches,
+            if caches == 1 { "" } else { "s" }
+        ));
+    }
+    if files > 0 {
+        parts.push(format!(
+            "{} file{}",
+            files,
+            if files == 1 { "" } else { "s" }
+        ));
+    }
+    window.set_tray_count_text((apps_count + extras_count).to_string().into());
+    window.set_tray_size_text(total.into());
+    window.set_tray_breakdown_text(parts.join(", ").into());
+    window.set_tray_mode(apps_count + extras_count > 0);
 }
 
 /// Sets the native title bar dark with the theme. The handle only

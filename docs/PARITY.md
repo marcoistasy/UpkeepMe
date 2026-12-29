@@ -15,6 +15,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Windows Features | `UninstallTools/Factory/WindowsFeatureFactory.cs` | 3 | not started |
 | Unregistered apps in program folders | `UninstallTools/Factory/DirectoryFactory.cs`, `Factory/InfoAdders/AppExecutablesSearcher.cs` | 3 | not started |
 | Search, filters, sorting, optional columns, per-app details | `UninstallTools/ApplicationUninstallerEntry.cs`, `UninstallTools/UninstallerType.cs` | 1, 3 | built |
+| Review sheet: sections by removal kind, per-app method and warnings, remove items, restore point switch | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1 | built |
 | Multi-select: checkboxes, Shift ranges, Ctrl+A, invert | `BulkCrapUninstaller/Functions/AppUninstaller.cs` | 1 | built |
 | Quiet bulk uninstall with skip, end, pause after current, status per app | `UninstallTools/Uninstaller/BulkUninstallTask.cs`, `UninstallTools/Uninstaller/BulkUninstallEntry.cs` | 4 | not started |
 | Leftover search with confidence ratings and reasons | `UninstallTools/Junk/Finders/`, `UninstallTools/Junk/Confidence/` | 5 | not started |

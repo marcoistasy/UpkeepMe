@@ -153,9 +153,89 @@ def main():
     write("apps-data-details.json", {
         "details-index": 0, "dark-mode": False, "demo-mode": True,
         "selected-summary": "6 selected, 28.4 GB", "selected-count": 6,
-        "tray-mode": True, "tray-count": "11", "tray-size": "38.4 GB",
-        "tray-breakdown": "6 apps, 3 caches, 2 files",
+        "tray-mode": True, "tray-count-text": "11", "tray-size-text": "38.4 GB",
+        "tray-breakdown-text": "6 apps, 3 caches, 2 files",
     })
+
+    # The six selected apps of the Review reference picture (by demo
+    # index), with the warnings the demo controller derives from
+    # running / needs-admin / same-publisher state.
+    review_apps = [
+        {
+            "id": 7, "name": "PrintHub Companion", "size": "812 MB",
+            "method": "Opens its own window", "warning": "Needs administrator rights",
+            "icon-letter": "P", "app": True,
+        },
+        {
+            "id": 0, "name": "Starfall Tactics", "size": "21.4 GB",
+            "method": "Handled by Steam", "warning": "Steam will ask you to confirm",
+            "icon-letter": "S", "app": True,
+        },
+        {
+            "id": 2, "name": "Lumen Photo Editor", "size": "4.6 GB",
+            "method": "Quietly", "warning": "", "icon-letter": "L", "app": True,
+        },
+        {
+            "id": 5, "name": "Orbit Meetings", "size": "1.2 GB",
+            "method": "Quietly",
+            "warning": "Open now. Save your work and close it first",
+            "icon-letter": "O", "app": True,
+        },
+        {
+            "id": 10, "name": "SwiftZip Pro", "size": "236 MB",
+            "method": "Quietly", "warning": "", "icon-letter": "S", "app": True,
+        },
+        {
+            "id": 12, "name": "Marlow Ink Monitor", "size": "148 MB",
+            "method": "Quietly",
+            "warning": "Also from Marlow Printers, like PrintHub Companion",
+            "icon-letter": "M", "app": True,
+        },
+    ]
+    review_extras = [
+        {
+            "name": "field-recording-raw.wav", "size": "3.6 GB",
+            "method": "Videos\\Projects", "warning": "", "icon-letter": "f", "app": False, "id": -1,
+        },
+        {
+            "name": "old-laptop-backup.zip", "size": "2.2 GB",
+            "method": "Downloads", "warning": "", "icon-letter": "o", "app": False, "id": -2,
+        },
+        {
+            "name": "Temporary files", "size": "1.9 GB",
+            "method": "Older than 7 days", "warning": "", "icon-letter": "T", "app": False, "id": -3,
+        },
+        {
+            "name": "Browser caches", "size": "1.4 GB",
+            "method": "2 browsers", "warning": "", "icon-letter": "B", "app": False, "id": -4,
+        },
+        {
+            "name": "Package downloads", "size": "0.9 GB",
+            "method": "3 developer tools", "warning": "", "icon-letter": "P", "app": False, "id": -5,
+        },
+    ]
+    review_data = {
+        "uninstall-items": review_apps,
+        "recycle-items": review_extras[:2],
+        "permanent-items": review_extras[2:],
+        "review-total": "38.4 GB",
+        "review-uninstall-total": "28.4 GB",
+        "review-recycle-total": "5.8 GB",
+        "review-permanent-total": "4.2 GB",
+        "review-run-label": "Uninstall 6 apps and remove 5 items",
+        "review-needs-admin": True,
+        "review-shown": True,
+        "review-restore-point": False,
+        "dark-mode": False, "demo-mode": True,
+        "tray-mode": True, "tray-count-text": "11", "tray-size-text": "38.4 GB",
+        "tray-breakdown-text": "6 apps, 3 caches, 2 files",
+    }
+    with open("docs/screens/review-data.json", "w", encoding="utf-8") as handle:
+        json.dump(review_data, handle, indent=1)
+    dark_review = dict(review_data, **{"dark-mode": True})
+    with open("docs/screens/review-data-dark.json", "w", encoding="utf-8") as handle:
+        json.dump(dark_review, handle, indent=1)
+    print("wrote docs/screens/review-data.json and review-data-dark.json")
 
 
 if __name__ == "__main__":

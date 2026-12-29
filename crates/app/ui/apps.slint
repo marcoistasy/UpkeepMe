@@ -25,6 +25,7 @@
 import { Theme } from "theme.slint";
 import { Label, Button, CheckBox, SearchField, Menu, SidePanel, ProgressLine, MenuItem } from "controls.slint";
 import { ListView } from "std-widgets.slint";
+import { ReviewSheet, ReviewItem } from "review.slint";
 
 export struct AppRecord {
     id: int,
@@ -257,6 +258,8 @@ export component AppsPage {
     callback details-closed();
     callback tray-summary-requested();
     callback admin-required();
+    callback remove-review-item(int);
+    callback review-run-requested();
 
     in-out property <int> anchor-index: -1;
     in-out property <int> details-index: -1;
@@ -264,6 +267,21 @@ export component AppsPage {
     in-out property <bool> shift-held: false;
 
     in property <int> selected-count: 0;
+
+    // Review sheet (step 4b). One model per section, plus the
+    // totals and the named run button; Rust builds them from the
+    // tray contents. `review-shown` is the sheet's visibility.
+    in property <[ReviewItem]> uninstall-items;
+    in property <[ReviewItem]> recycle-items;
+    in property <[ReviewItem]> permanent-items;
+    in property <string> review-total: "0 GB";
+    in property <string> review-uninstall-total: "";
+    in property <string> review-recycle-total: "";
+    in property <string> review-permanent-total: "";
+    in property <string> review-run-label: "";
+    in-out property <bool> review-shown: false;
+    in-out property <bool> review-restore-point: false;
+    in property <bool> review-cover: false;
 
     property <bool> has-details: root.details-index >= 0 && root.details-index < root.apps.length;
 
@@ -343,7 +361,9 @@ export component AppsPage {
         KeyBinding {
             keys: @keys(Escape);
             activated => {
-                if root.filter-menu-shown {
+                if root.review-shown {
+                    root.review-shown = false;
+                } else if root.filter-menu-shown {
                     root.toggle-filter-menu();
                 } else if root.details-index >= 0 {
                     root.details-index = -1;
@@ -701,5 +721,34 @@ export component AppsPage {
         menu-x: 800px;
         menu-y: Theme.space-24 + 44px;
         selected(index) => { root.apply-filter(index); }
+    }
+
+    // The Review sheet covers the content area. It is a sibling of
+    // the FocusScope so it paints above the page; its geometry is
+    // the page's, less a margin, so a quiet edge of the page shows
+    // around it. While it is up, a dimming rectangle covers the
+    // page underneath so the sheet reads as the top layer.
+    if root.review-cover : Rectangle {
+        background: Theme.shadow;
+    }
+
+    ReviewSheet {
+        shown: root.review-shown;
+        sheet-width: parent.width - Theme.space-16 * 2;
+        sheet-height: parent.height - Theme.space-16 * 2;
+        x: Theme.space-16;
+        y: Theme.space-16;
+        uninstall-items: root.uninstall-items;
+        recycle-items: root.recycle-items;
+        permanent-items: root.permanent-items;
+        total-size: root.review-total;
+        uninstall-total: root.review-uninstall-total;
+        recycle-total: root.review-recycle-total;
+        permanent-total: root.review-permanent-total;
+        run-label: root.review-run-label;
+        restore-point <=> root.review-restore-point;
+        remove-requested(id) => { root.remove-review-item(id); }
+        back-requested => { root.review-shown = false; }
+        run-requested => { root.review-run-requested(); }
     }
 }

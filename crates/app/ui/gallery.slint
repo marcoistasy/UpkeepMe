@@ -6,6 +6,7 @@
 import { Theme } from "theme.slint";
 import { Button, CheckBox, Switch, SearchField, Label, Row, Menu, Tooltip, Tabs, Sheet, SidePanel, ProgressLine, LineChart, MenuItem } from "controls.slint";
 import { AppRow } from "apps.slint";
+import { ReviewRow } from "review.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 
 export component Gallery inherits Window {
@@ -251,6 +252,49 @@ export component Gallery inherits Window {
                     alignment: LayoutAlignment.start;
                     width: 300px;
                     spacing: Theme.space-16;
+
+                    Label { text: "Review rows (Review sheet)"; role: 2; }
+
+                    ReviewRow {
+                        width: 640px;
+                        icon-letter: "S";
+                        name: "Starfall Tactics";
+                        method: "Handled by Steam";
+                        warning: "Steam will ask you to confirm";
+                        size: "21.4 GB";
+                        remove-requested => { debug("ReviewRow removed"); }
+                    }
+
+                    ReviewRow {
+                        width: 640px;
+                        icon-letter: "O";
+                        name: "Orbit Meetings";
+                        method: "Quietly";
+                        warning: "Open now. Save your work and close it first";
+                        size: "1.2 GB";
+                        remove-requested => { debug("ReviewRow removed"); }
+                    }
+
+                    ReviewRow {
+                        width: 640px;
+                        icon-letter: "f";
+                        app: false;
+                        name: "field-recording-raw.wav";
+                        method: "Videos\\Projects";
+                        size: "3.6 GB";
+                        remove-requested => { debug("ReviewRow removed"); }
+                    }
+
+                    ReviewRow {
+                        width: 640px;
+                        icon-letter: "T";
+                        app: false;
+                        name: "Temporary files";
+                        method: "Older than 7 days";
+                        size: "1.9 GB";
+                        dangerous: true;
+                        remove-requested => { debug("ReviewRow removed"); }
+                    }
 
                     Label { text: "Colour roles"; role: 2; }
 

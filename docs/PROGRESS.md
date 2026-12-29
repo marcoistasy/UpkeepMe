@@ -2,12 +2,51 @@
 
 ## Current phase
 
-Phase 1: The whole GUI in demo mode — steps 1, 2, 3 and 4a done
+Phase 1: The whole GUI in demo mode — steps 1, 2, 3, 4a and 4b done
 (theme, base controls, gallery page, window frame, sidebar, tray,
-and the Apps page). Step 4b (Review and Run sheets) next. Phase 0
-done and approved.
+the Apps page and the Review sheet). Step 4c (Run view and Finished
+screen) next. Phase 0 done and approved.
 
 ## Last finished step
+
+Phase 1, step 4b: built the Review sheet, `crates/app/ui/review.slint`,
+from section 8, "The tray, Review and Run", and the reference
+pictures `docs/reference-screens/2-review-light.png` and
+`2-review-dark.png`: three sections shown only when used
+(Uninstall, Move to Recycle Bin, Delete permanently), each with a
+subtitle and a right-aligned total; per-app method (Quietly, Opens
+its own window, Handled by Steam); warnings beside the item
+(needs administrator rights, Steam confirmation, app open, same
+publisher); a remove (×) per item that takes it back out of the
+tray; and a footer with the restore point switch (off by default,
+kept in memory in demo mode) and a run button that names the
+action. Reused Label, Button, Switch and ScrollView; one new
+control, `ReviewRow`, added to the gallery. The demo tray now
+counts real selection plus the five non-app extras from
+`upkeepme_core::demo::demo_review_extras`, and the Rust controller
+`crates/app/src/demo_review.rs` builds the three section models
+from the Apps selection. The sheet is an overlay on the Apps page,
+opened by the tray Review button or Ctrl+Enter, closed by Back
+or Esc. The seven section 8 scan states do not apply to Review:
+it shows only what the tray holds, and sections hide when empty.
+Keyboard: Tab reaches every remove button, the switch and both
+footer buttons. Screenshots in `docs/screens/`: Review at 1180x760
+and 900x600 in light and dark. Verified: `slint-viewer --check`
+exits 0 for all seven `.slint` files, `scripts/ci.ps1` passes
+(fmt, clippy `-D warnings`, 8 tests), and the app starts under
+`--demo` and stays up.
+
+Differences from the plan, recorded rather than built ahead: the
+run button only closes the sheet for now (the Run view is step
+4c); removing a non-app item removes it from the demo tray, but
+the extras return on the next app restart since they are generated
+demo data, not persisted; and the tray's item list (clicking
+the summary) is still a no-op refresh, since the sheet is the
+item list's home. The Steam warning is fixed wording for every
+Steam app; the same-publisher warning names the first other
+selected app from that publisher.
+
+## Previous step
 
 Phase 1, step 4a: built the Apps page, `crates/app/ui/apps.slint`,
 from section 8, Apps, and the reference pictures
@@ -90,9 +129,10 @@ Setup fixes after Phase 0:
 
 ## Open problems
 
-- Step 4b (Review and Run sheets) is next; do not build the other
-  pages ahead of it. The tray's Review request currently only sets
-  `tray-mode` on the demo window.
+- Step 4c (Run view and Finished screen) is next; do not build the
+  other pages ahead of it. The Review run button currently only
+  closes the sheet, and the tray summary click only refreshes
+  the tray counts.
 - Step 4a differences from the plan are listed under "Last finished
   step" above (prefix-only search, details-panel buttons that only
   `debug()`, Invert wired but no UI trigger).

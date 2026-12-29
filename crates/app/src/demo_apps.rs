@@ -27,6 +27,20 @@ impl AppsController {
         }
     }
 
+    pub fn apps(&self) -> &[DemoApp] {
+        &self.apps
+    }
+
+    pub fn selected(&self) -> &[bool] {
+        &self.selected
+    }
+
+    pub fn deselect(&mut self, index: usize) {
+        if let Some(slot) = self.selected.get_mut(index) {
+            *slot = false;
+        }
+    }
+
     pub fn selected_count(&self) -> usize {
         self.selected.iter().filter(|&&s| s).count()
     }

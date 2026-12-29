@@ -9,6 +9,7 @@
 import { Theme } from "theme.slint";
 import { Shell } from "frame.slint";
 import { AppsPage, AppRecord } from "apps.slint";
+import { ReviewItem } from "review.slint";
 
 export component MainWindow inherits Shell {
     in property <[AppRecord]> apps;
@@ -24,6 +25,9 @@ export component MainWindow inherits Shell {
     in-out property <bool> demo-mode: false;
     in-out property <bool> dark-mode: false;
     in-out property <bool> tray-mode: false;
+    in-out property <string> tray-count-text: "11";
+    in-out property <string> tray-size-text: "38.4 GB";
+    in-out property <string> tray-breakdown-text: "6 apps, 3 caches, 2 files";
     in-out property <string> search-text: "";
     in-out property <int> sort-key: 0;
     in-out property <int> sort-direction: -1;
@@ -40,6 +44,16 @@ export component MainWindow inherits Shell {
     in-out property <bool> filter-quiet: false;
     in-out property <int> details-index: -1;
     in-out property <bool> filter-menu-shown: false;
+    in property <[ReviewItem]> uninstall-items;
+    in property <[ReviewItem]> recycle-items;
+    in property <[ReviewItem]> permanent-items;
+    in property <string> review-total: "0 GB";
+    in property <string> review-uninstall-total: "";
+    in property <string> review-recycle-total: "";
+    in property <string> review-permanent-total: "";
+    in property <string> review-run-label: "";
+    in-out property <bool> review-shown: false;
+    in-out property <bool> review-restore-point: false;
 
     callback rescan-requested();
     callback search-changed(string);
@@ -54,6 +68,8 @@ export component MainWindow inherits Shell {
     callback details-closed();
     callback tray-summary-requested();
     callback admin-required();
+    callback remove-review-item(int);
+    callback review-run-requested();
     // MainWindow's own Review and Clear, fired by the Shell's
     // forwarded-* callbacks through the handlers below.
     callback review-requested();
@@ -66,6 +82,9 @@ export component MainWindow inherits Shell {
     demo <=> demo-mode;
     dark <=> dark-mode;
     tray-visible <=> tray-mode;
+    tray-count <=> tray-count-text;
+    tray-size <=> tray-size-text;
+    tray-breakdown <=> tray-breakdown-text;
 
     forwarded-review-requested => { root.review-requested(); }
     forwarded-tray-cleared => { root.tray-cleared(); }
@@ -113,6 +132,17 @@ export component MainWindow inherits Shell {
         filter-quiet <=> root.filter-quiet;
         details-index <=> root.details-index;
         filter-menu-shown <=> root.filter-menu-shown;
+        uninstall-items: root.uninstall-items;
+        recycle-items: root.recycle-items;
+        permanent-items: root.permanent-items;
+        review-total: root.review-total;
+        review-uninstall-total: root.review-uninstall-total;
+        review-recycle-total: root.review-recycle-total;
+        review-permanent-total: root.review-permanent-total;
+        review-run-label: root.review-run-label;
+        review-shown <=> root.review-shown;
+        review-restore-point <=> root.review-restore-point;
+        review-cover: root.review-shown;
 
         rescan-requested => { root.rescan-requested(); }
         sort-requested(key) => { root.sort-requested(key); }
@@ -125,6 +155,8 @@ export component MainWindow inherits Shell {
         details-closed => { root.details-closed(); }
         tray-summary-requested => { root.tray-summary-requested(); }
         admin-required => { root.admin-required(); }
+        remove-review-item(id) => { root.remove-review-item(id); }
+        review-run-requested => { root.review-run-requested(); }
         toggle-filter-menu => { root.filter-menu-shown = !root.filter-menu-shown; }
     }
 }

@@ -19,6 +19,8 @@ pub struct DemoApp {
     pub quiet: bool,
     pub system: bool,
     pub unused_folder: bool,
+    pub running: bool,
+    pub needs_admin: bool,
     pub icon_letter: String,
 }
 
@@ -239,6 +241,8 @@ pub fn demo_apps() -> Vec<DemoApp> {
                 quiet: tag != "Locked",
                 system: false,
                 unused_folder: source == "Folder",
+                running: name == "Orbit Meetings",
+                needs_admin: name == "PrintHub Companion",
                 icon_letter: letter.to_string(),
             },
         )
@@ -299,10 +303,69 @@ pub fn demo_apps() -> Vec<DemoApp> {
             quiet: !locked && index % 4 != 0,
             system: index % 23 == 0,
             unused_folder: source == "Folder",
+            running: index % 71 == 0,
+            needs_admin: index % 53 == 0,
             icon_letter: word.chars().next().unwrap_or('?').to_string(),
         });
     }
     apps
+}
+
+/// One tray item that is not an app: a file to recycle or a cache to
+/// delete permanently, from Clean and Storage in a later step. The
+/// Review sheet groups these by `kind`. Demo data only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DemoReviewItem {
+    pub name: String,
+    pub detail: String,
+    pub size_bytes: u64,
+    /// 0 = Move to Recycle Bin, 1 = Delete permanently
+    pub kind: i32,
+    pub icon_letter: String,
+}
+
+/// The five non-app items from the Review reference picture
+/// (`docs/reference-screens/2-review-light.png`). The demo tray
+/// pre-selects these in addition to the six apps of step 4a, so the
+/// Review sheet shows all three sections. Demo data only.
+pub fn demo_review_extras() -> Vec<DemoReviewItem> {
+    vec![
+        DemoReviewItem {
+            name: "field-recording-raw.wav".to_string(),
+            detail: "Videos\\Projects".to_string(),
+            size_bytes: 3_600_000_000,
+            kind: 0,
+            icon_letter: "f".to_string(),
+        },
+        DemoReviewItem {
+            name: "old-laptop-backup.zip".to_string(),
+            detail: "Downloads".to_string(),
+            size_bytes: 2_200_000_000,
+            kind: 0,
+            icon_letter: "o".to_string(),
+        },
+        DemoReviewItem {
+            name: "Temporary files".to_string(),
+            detail: "Older than 7 days".to_string(),
+            size_bytes: 1_900_000_000,
+            kind: 1,
+            icon_letter: "T".to_string(),
+        },
+        DemoReviewItem {
+            name: "Browser caches".to_string(),
+            detail: "2 browsers".to_string(),
+            size_bytes: 1_400_000_000,
+            kind: 1,
+            icon_letter: "B".to_string(),
+        },
+        DemoReviewItem {
+            name: "Package downloads".to_string(),
+            detail: "3 developer tools".to_string(),
+            size_bytes: 900_000_000,
+            kind: 1,
+            icon_letter: "P".to_string(),
+        },
+    ]
 }
 
 /// Formats a byte count the way the Apps page shows it: "21.4 GB",
@@ -356,6 +419,30 @@ mod tests {
         duplicates.dedup();
         assert!(duplicates.is_empty(), "duplicate names: {duplicates:?}");
         assert_eq!(apps.len(), 1000);
+    }
+
+    #[test]
+    fn review_extras_match_the_reference_picture() {
+        let extras = demo_review_extras();
+        assert_eq!(extras.len(), 5);
+        assert_eq!(extras[0].name, "field-recording-raw.wav");
+        assert_eq!(extras[0].kind, 0);
+        assert_eq!(extras[1].size_bytes, 2_200_000_000);
+        assert_eq!(extras[2].name, "Temporary files");
+        assert_eq!(extras[2].kind, 1);
+        assert_eq!(extras[4].size_bytes, 900_000_000);
+        let total: u64 = extras.iter().map(|item| item.size_bytes).sum();
+        assert_eq!(format_size(total), "10.0 GB");
+    }
+
+    #[test]
+    fn base_apps_carry_the_review_warnings() {
+        let apps = demo_apps();
+        assert!(apps[5].running);
+        assert!(apps[5].needs_admin == false);
+        assert!(apps[7].needs_admin);
+        assert_eq!(apps[7].publisher, apps[12].publisher);
+        assert!(!apps[0].running);
     }
 
     #[test]

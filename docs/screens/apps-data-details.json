@@ -16007,7 +16007,7 @@
  "selected-summary": "6 selected, 28.4 GB",
  "selected-count": 6,
  "tray-mode": true,
- "tray-count": "11",
- "tray-size": "38.4 GB",
- "tray-breakdown": "6 apps, 3 caches, 2 files"
+ "tray-count-text": "11",
+ "tray-size-text": "38.4 GB",
+ "tray-breakdown-text": "6 apps, 3 caches, 2 files"
 }
