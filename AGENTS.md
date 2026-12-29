@@ -1,10 +1,10 @@
 # UpkeepMe: working rules
 
-These rules apply in every session. `PLAN.md` is the specification. If the two disagree, the stricter safety rule wins; otherwise ask the user.
+These rules apply in every session. `/docs/PLAN.md` is the specification. If the two disagree, the stricter safety rule wins; otherwise ask the user.
 
 ## Start of each session
 
-1. Read this file, sections 1, 5, 6 and 7 of `PLAN.md`, and the current phase in section 9. For any UI work, also read section 8.
+1. Read this file, sections 1, 5, 6 and 7 of `/docs/PLAN.md`, and the current phase in section 9. For any UI work, also read section 8.
 2. Read `docs/PROGRESS.md` for the current phase, the last finished step and open problems.
 3. Say in two or three sentences what you will do next, then do it.
 
@@ -62,5 +62,5 @@ If the same problem survives three attempts, stop. Write down what you tried and
 ## Stop and ask the user
 
 - At the end of every phase, and always for the phase 1 screenshots
-- Before changing a decision in sections 1, 5 or 7 of `PLAN.md`
+- Before changing a decision in sections 1, 5 or 7 of `/docs/PLAN.md`
 - Before any test outside demo mode or a temporary folder
