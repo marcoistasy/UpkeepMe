@@ -2,26 +2,34 @@
 
 ## Current phase
 
-Phase 0: Setup (done, awaiting user approval before Phase 1).
+Phase 1: The whole GUI in demo mode — steps 1 and 2 done (theme, base
+controls, gallery page). Step 3 (window frame, sidebar and tray) next.
+Phase 0 done and approved.
 
 ## Last finished step
 
-Phase 0 complete and committed. Workspace with the seven crates
-(`upkeepme-core`, `platform`, `safety`, `apps`, `care`, `helper`, `app`), an empty
-themed Slint window at 900x600, `rustfmt.toml`, CI scripts (`scripts/ci.ps1`,
-`scripts/ci.sh`, `.github/workflows/ci.yml`), GPL-3.0 root `LICENSE` plus
-BCU's Apache-2.0 text and `NOTICE` in `licenses/`, `CREDITS.md`,
-`docs/PARITY.md` (every section 4 item has a row, all `not started`) and
-this file. Verified: `scripts/ci.ps1` passes (`cargo fmt --check`, clippy
-`-D warnings`, 0 tests across 6 targets), `slint-viewer --check` exits 0,
-and `upkeepme --demo` opens a window and stays running.
+Phase 1, step 1: `crates/app/ui/theme.slint` (every section 8 colour,
+type role, spacing step, corner, row height, sidebar/tray/panel widths,
+Chivo family name; light/dark resolved from a `dark` property),
+`crates/app/ui/controls.slint` (Button, CheckBox with partial state,
+Switch, SearchField, Label, Row, Menu, Tooltip, Tabs, Sheet, SidePanel,
+ProgressLine, LineChart; 2 px Petrol focus rings; theme values only —
+no raw colours in either file) and `crates/app/ui/gallery.slint` showing
+every control in every state, driven by public properties for
+`slint-viewer --load-data`. Screenshots in `docs/screens/`: gallery at
+1180x760 and 900x600 in light and dark, plus menu, sheet and side-panel
+variants. Verified: `slint-viewer --check` exits 0 for all three files,
+`scripts/ci.ps1` passes (fmt, clippy `-D warnings`, 0 tests), and the
+screenshots were viewed and fixed (layout `horizontal-stretch`/`vertical-stretch`
+defaults, `TouchArea.has-hover`, `PointerEventKind` probe, base-less
+component roots clipping `@children`).
 
-Setup checks passed before building: `ref/bcu/source/UninstallTools`,
-`ref/mole/bin/uninstall.ps1` and `ref/mole/lib/core/file_ops.ps1` present
-(Mole is the Windows branch: 62 `.ps1`, 0 `.sh`), `ref/slint-docs` has
-`guide/` and `reference/`, 8 PNGs in `docs/reference-screens`, Rust 1.99.1,
-`slint-viewer` 1.19.1. Image viewing works: `1-apps-light.png` shows the
-reference Apps page in light mode.
+Open for step 1, recorded here rather than built ahead: Chivo font files
+are not yet in `ui/fonts/` (the theme names the family; the platform
+default stands in until the SIL OFL files land in
+`slint-project.json` `fonts`), and the window still uses the Phase 0
+placeholder. The theme is switched by the gallery's `dark` property;
+wiring it to the Windows theme and Settings is step 3.
 
 Setup fixes after Phase 0:
 
@@ -39,7 +47,8 @@ Setup fixes after Phase 0:
 
 ## Open problems
 
-- None. The window is still an empty themed placeholder; all pages arrive in
-  Phase 1, which must not start until Phase 0 is committed and approved.
-- Phase 0 builds the seven crates as empty stubs. Real behaviour starts in
-  Phase 1 (demo-mode GUI) and Phase 2 (safety).
+- None outstanding. Next: Phase 1, step 3 (window frame, sidebar and
+  tray); do not build pages ahead of the frame.
+- Phase 0's seven crates are still empty stubs. Real behaviour starts in
+  Phase 2 (safety) and Phase 3 (finding apps); demo data arrives with
+  the Phase 1 pages.

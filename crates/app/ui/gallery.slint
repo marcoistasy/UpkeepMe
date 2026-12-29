@@ -1,0 +1,334 @@
+// Gallery (Phase 1, step 1): every base control in every state.
+// Sample data is passed through public properties so slint-viewer can
+// load it with --load-data. `dark` picks the theme; `show-menu` and
+// `show-sheet` open the pop-up parts for a screenshot.
+
+import { Theme } from "theme.slint";
+import { Button, CheckBox, Switch, SearchField, Label, Row, Menu, Tooltip, Tabs, Sheet, SidePanel, ProgressLine, LineChart, MenuItem } from "controls.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
+
+export component Gallery inherits Window {
+    title: "UpkeepMe: controls";
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 900px;
+    min-height: 600px;
+
+    in property <bool> dark: false;
+    in property <bool> show-menu: false;
+    in property <bool> show-sheet: false;
+    in property <bool> show-side-panel: false;
+    in property <string> gallery-title: "Controls";
+    in property <string> gallery-subtitle: "Every base control, in every state.";
+    in property <[string]> tab-labels: ["Caches", "Projects", "Installers"];
+    in property <[int]> tab-counts: [6, 2, 0];
+    in property <[MenuItem]> menu-items: [
+        { title: "All sources", checked: true, enabled: true },
+        { title: "System items", checked: false, enabled: true },
+        { title: "Can be removed quietly", checked: false, enabled: true },
+        { title: "Unused program folders", checked: false, enabled: false },
+    ];
+    in property <[float]> chart-values: [0.42, 0.51, 0.47, 0.63, 0.58, 0.71, 0.66, 0.79, 0.74, 0.88, 0.81, 0.92, 0.85, 0.97, 0.9];
+
+    changed dark => {
+        Theme.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    init => {
+        Theme.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    Rectangle {
+        background: Theme.canvas;
+
+        ScrollView {
+            content-width: 1180px;
+            content-height: 760px;
+            mouse-drag-pan-enabled: true;
+
+            VerticalLayout {
+                alignment: LayoutAlignment.start;
+                padding-left: Theme.space-32;
+                padding-right: Theme.space-32;
+                padding-top: Theme.space-24;
+                padding-bottom: Theme.space-24;
+                spacing: Theme.space-24;
+
+            Label {
+                text: root.gallery-title;
+                role: 3;
+            }
+
+            Label {
+                text: root.gallery-subtitle;
+                role: 1;
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+
+            HorizontalLayout {
+                alignment: LayoutAlignment.start;
+                spacing: Theme.space-24;
+
+                VerticalLayout {
+                    alignment: LayoutAlignment.start;
+                    width: 420px;
+                    spacing: Theme.space-16;
+
+                    Label { text: "Buttons"; role: 2; }
+
+                    HorizontalLayout {
+                        spacing: Theme.space-12;
+
+                        Button {
+                            text: "Uninstall 6 apps and remove 5 items";
+                            primary: true;
+                            clicked => { debug("Primary button"); }
+                        }
+
+                        Button {
+                            text: "Back";
+                            clicked => { debug("Plain button"); }
+                        }
+
+                        Button {
+                            text: "Review";
+                            enabled: false;
+                        }
+
+                        Button {
+                            icon: "↻";
+                            label: "Refresh";
+                            clicked => { debug("Icon button"); }
+                        }
+                    }
+
+                    Label { text: "Check boxes"; role: 2; }
+
+                    HorizontalLayout {
+                        spacing: Theme.space-12;
+
+                        CheckBox { checked: 1; }
+                        CheckBox { }
+                        CheckBox { checked: -1; }
+                        CheckBox { checked: 1; enabled: false; }
+                    }
+
+                    Label { text: "Switches"; role: 2; }
+
+                    HorizontalLayout {
+                        spacing: Theme.space-12;
+
+                        Switch { checked: true; }
+                        Switch { }
+                        Switch { checked: true; enabled: false; }
+                    }
+
+                    Label { text: "Search"; role: 2; }
+
+                    SearchField {
+                        placeholder: "Search 184 apps";
+                        width: 380px;
+                    }
+
+                    Label { text: "Progress"; role: 2; }
+
+                    ProgressLine { value: 0.37; }
+
+                    ProgressLine { value: 1.0; }
+
+                    ProgressLine { }
+                }
+
+                VerticalLayout {
+                    alignment: LayoutAlignment.start;
+                    width: 420px;
+                    spacing: Theme.space-16;
+
+                    Label { text: "Tabs"; role: 2; }
+
+                    Tabs {
+                        labels: root.tab-labels;
+                        counts: root.tab-counts;
+                    }
+
+                    Label { text: "Line chart"; role: 2; }
+
+                    LineChart { values: root.chart-values; }
+
+                    Label { text: "Row"; role: 2; }
+
+                    Row {
+                        selected: true;
+                        icon-letter: "S";
+                        title: "Starfall Tactics";
+                        subtitle: "Nine Lanterns Games";
+                        tag: "Steam";
+                        right-text: "21.4 GB";
+                    }
+
+                    Row {
+                        icon-letter: "C";
+                        title: "Cadence Studio 12";
+                        subtitle: "Halden Audio";
+                        right-text: "9.8 GB";
+                    }
+
+                    Row {
+                        selected: true;
+                        icon-letter: "L";
+                        title: "Lumen Photo Editor";
+                        subtitle: "Brightwell Software";
+                        right-text: "4.6 GB";
+                    }
+
+                    Row {
+                        compact: true;
+                        icon-letter: "M";
+                        title: "Marlow Ink Monitor";
+                        subtitle: "Marlow Printers";
+                        right-text: "148 MB";
+                    }
+
+                    Row {
+                        icon-letter: "N";
+                        title: "Northbridge Graphics Driver";
+                        subtitle: "Northbridge Semiconductor";
+                        tag: "Locked";
+                        right-text: "2.1 GB";
+                        enabled: false;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: LayoutAlignment.start;
+                    width: 380px;
+                    spacing: Theme.space-16;
+
+                    Label { text: "Colour roles"; role: 2; }
+
+                    HorizontalLayout {
+                        alignment: LayoutAlignment.start;
+                        spacing: Theme.space-12;
+
+                        Text {
+                            text: "Ink";
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            font-weight: Theme.weight-medium;
+                            color: Theme.ink;
+                        }
+
+                        Text {
+                            text: "Muted";
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            color: Theme.muted;
+                        }
+
+                        Text {
+                            text: "Petrol";
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            font-weight: Theme.weight-medium;
+                            color: Theme.petrol;
+                        }
+
+                        Text {
+                            text: "Rust";
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            font-weight: Theme.weight-medium;
+                            color: Theme.rust;
+                        }
+
+                        Text {
+                            text: "Amber";
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            font-weight: Theme.weight-medium;
+                            color: Theme.amber;
+                        }
+
+                        Text {
+                            text: "Moss";
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            font-weight: Theme.weight-medium;
+                            color: Theme.moss;
+                        }
+                    }
+
+                    Label { text: "Type roles"; role: 2; }
+
+                    Label { text: "Page title, 24"; role: 3; }
+                    Label { text: "Figure, 32"; role: 4; }
+                    Label { text: "Section heading, 16"; role: 2; }
+                    Label { text: "Body, 14 regular"; }
+                    Label { text: "Secondary, 12 regular"; role: 1; }
+                    Label { text: "Body medium, app names"; medium: true; }
+                    Label { text: "Right-aligned"; right-aligned: true; }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+
+            HorizontalLayout {
+                alignment: LayoutAlignment.start;
+                spacing: Theme.space-12;
+
+                Label { text: "Menu (show-menu)"; role: 1; }
+                Label { text: "Sheet (show-sheet)"; role: 1; }
+                Label { text: "Side panel (show-side-panel)"; role: 1; }
+
+                Button {
+                    text: "Open menu";
+                    clicked => { debug("Open menu"); }
+                }
+
+                Button {
+                    text: "Open sheet";
+                    clicked => { debug("Open sheet"); }
+                }
+            }
+            }
+        }
+    }
+
+    Menu {
+        items: root.menu-items;
+        shown: root.show-menu;
+        menu-x: Theme.space-32;
+        menu-y: 120px;
+        selected(index) => { debug("Menu item: ", index); }
+    }
+
+    Tooltip {
+        text: "Starfall Tactics, Steam";
+        shown: true;
+        tooltip-x: 620px;
+        tooltip-y: 520px;
+    }
+
+    Sheet {
+        shown: root.show-sheet;
+        sheet-x: Theme.space-32;
+        sheet-y: Theme.space-32;
+        sheet-height: 400px;
+    }
+
+    SidePanel {
+        shown: root.show-side-panel;
+        panel-x: 840px;
+        panel-y: Theme.space-32;
+        panel-height: 400px;
+    }
+}

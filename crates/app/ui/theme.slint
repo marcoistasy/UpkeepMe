@@ -1,0 +1,72 @@
+// Theme: every colour, size, font and spacing step from section 8 of docs/PLAN.md.
+// No other .slint file may contain a raw colour, size or font name.
+// The palette resolves from the `dark` property. The app sets it from the
+// Windows theme (Phase 1, step 3) or from Settings; the gallery overrides
+// it with the `dark` property it is given.
+
+export global Theme {
+    in property <bool> dark: false;
+
+    // Colour (section 8, Colour table)
+    out property <color> canvas: dark ? #10262D : #EEF2F3;
+    out property <color> surface: dark ? #18343D : #FFFFFF;
+    out property <color> raised: dark ? #21434D : #FFFFFF;
+    out property <color> line: dark ? #2C515C : #D3DCDF;
+    out property <color> line-on-raised: dark ? #3A6370 : #D3DCDF;
+    out property <color> ink: dark ? #E6EFF0 : #13262C;
+    out property <color> muted: dark ? #9DB4B9 : #51666D;
+    out property <color> petrol: dark ? #7CC4D1 : #0F5463;
+    out property <color> tag: #F2C230;
+    out property <color> rust: dark ? #F39A8D : #B3372B;
+    out property <color> amber: dark ? #E9B95A : #8A5A00;
+    out property <color> moss: dark ? #7BCFA6 : #2A7353;
+
+    // On-colour text (section 8, Colour notes)
+    out property <color> ink-on-tag: #13262C;
+    out property <color> ink-on-petrol: dark ? #0E2027 : #FFFFFF;
+
+    // Raised (sheets, hovered rows) with Line on top of it in dark.
+    // In dark, borders on a Raised surface use `line-on-raised`.
+    out property <color> border: muted;
+
+    // Drop shadow for floating elements (menus, sheets, tooltips).
+    out property <color> shadow: #00000066;
+
+    // Type (section 8, Type). Chivo is registered in slint-project.json
+    // once the font files land in ui/fonts/; until then the platform
+    // default stands in, so the UI still compiles and runs.
+    out property <string> font-family: "Chivo";
+    out property <length> size-title: 24px;
+    out property <length> size-figure: 32px;
+    out property <length> size-heading: 16px;
+    out property <length> size-body: 14px;
+    out property <length> size-secondary: 12px;
+    out property <float> weight-regular: 400;
+    out property <float> weight-medium: 500;
+    out property <float> weight-semi-bold: 600;
+
+    // Space and shape (section 8)
+    out property <length> space-4: 4px;
+    out property <length> space-8: 8px;
+    out property <length> space-12: 12px;
+    out property <length> space-16: 16px;
+    out property <length> space-24: 24px;
+    out property <length> space-32: 32px;
+    out property <length> radius-control: 4px;
+    out property <length> radius-panel: 8px;
+    out property <length> radius-sheet: 12px;
+    out property <length> row-height: 44px;
+    out property <length> row-height-compact: 32px;
+    out property <length> min-touch: 32px;
+    out property <length> focus-ring: 2px;
+
+    // Sidebar and tray (section 8, Window)
+    out property <length> sidebar-width: 200px;
+    out property <length> tray-height: 56px;
+    out property <length> side-panel-width: 340px;
+
+    // App icon placeholder (section 8, Reference pictures): the lettered
+    // squares stand in for real icons, which load after the rows appear.
+    out property <length> icon-size: 32px;
+    out property <color> icon-background: dark ? #2C515C : #D3DCDF;
+}

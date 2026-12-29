@@ -1,0 +1,677 @@
+// Base controls (Phase 1, step 1). Built from the Slint docs in
+// ref/slint-docs (edition 1.19), styled only with Theme values.
+// Yellow is selection only. Every focusable control shows a 2 px Petrol
+// focus ring, drawn by a ring element bound to the FocusScope's has-focus.
+
+import { Theme } from "theme.slint";
+import { LineEdit } from "std-widgets.slint";
+
+export struct MenuItem {
+    title: string,
+    checked: bool,
+    enabled: bool,
+}
+
+// Label: the text roles of section 8. Role 0 body, 1 secondary,
+// 2 heading, 3 title, 4 figure. No raw colours or sizes here.
+export component Label inherits Text {
+    in property <int> role: 0;
+    in property <bool> medium: false;
+    in property <bool> right-aligned: false;
+    in property <color> label-color;
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    font-family: Theme.font-family;
+    font-size: root.role == 4 ? Theme.size-figure
+        : root.role == 3 ? Theme.size-title
+        : root.role == 2 ? Theme.size-heading
+        : root.role == 1 ? Theme.size-secondary
+        : Theme.size-body;
+    font-weight: root.role >= 2 ? Theme.weight-semi-bold
+        : root.medium ? Theme.weight-medium
+        : Theme.weight-regular;
+    color: root.label-color != transparent ? root.label-color : Theme.ink;
+    horizontal-alignment: root.right-aligned ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+    vertical-alignment: TextVerticalAlignment.center;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+}
+
+// Button: primary (Petrol) or plain (surface with a Muted border).
+// Icon-only buttons set `icon` and pass an accessible name via `label`.
+export component Button {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    in property <length> control-height: 36px;
+
+    callback clicked();
+
+    min-width: Theme.min-touch;
+    preferred-height: root.control-height;
+    height: root.control-height;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-enabled: root.enabled;
+
+    focus-scope := FocusScope { }
+
+    Rectangle {
+        background: primary ? Theme.petrol : Theme.surface;
+        border-width: 1px;
+        border-color: primary ? Theme.petrol : Theme.muted;
+        border-radius: Theme.radius-control;
+        opacity: enabled ? 1.0 : 0.45;
+    }
+
+    if focus-scope.has-focus : Rectangle {
+        width: parent.width + Theme.focus-ring * 2;
+        height: parent.height + Theme.focus-ring * 2;
+        x: -Theme.focus-ring;
+        y: -Theme.focus-ring;
+        border-width: Theme.focus-ring;
+        border-color: Theme.petrol;
+        border-radius: Theme.radius-control + Theme.focus-ring;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        alignment: LayoutAlignment.center;
+        spacing: Theme.space-8;
+        padding-left: Theme.space-16;
+        padding-right: Theme.space-16;
+        padding-top: Theme.space-8;
+        padding-bottom: Theme.space-8;
+
+        if root.icon != "" : Text {
+            text: root.icon;
+            font-family: Theme.font-family;
+            font-size: Theme.size-body;
+            color: primary ? Theme.ink-on-petrol : Theme.ink;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        if root.text != "" : Text {
+            text: root.text;
+            font-family: Theme.font-family;
+            font-size: Theme.size-body;
+            font-weight: primary ? Theme.weight-medium : Theme.weight-regular;
+            color: primary ? Theme.ink-on-petrol : Theme.ink;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+    }
+}
+
+// CheckBox: three states. `checked` is -1 for partial, 0 for off,
+// 1 for on. Yellow fill means selected and nothing else. Locked rows
+// pass `enabled: false` and show the lock instead of the box.
+export component CheckBox {
+    in-out property <int> checked: 0;
+    in property <bool> enabled: true;
+
+    callback toggled(int);
+
+    preferred-width: Theme.min-touch;
+    preferred-height: Theme.min-touch;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    accessible-role: AccessibleRole.checkbox;
+    accessible-checked: root.checked == 1;
+    accessible-checkable: true;
+    accessible-enabled: root.enabled;
+
+    focus-scope := FocusScope {
+        width: Theme.min-touch;
+        height: Theme.min-touch;
+        key-pressed(event) => {
+            if event.text == " " {
+                root.toggled(root.checked == 1 ? 0 : 1);
+                root.checked = root.checked == 1 ? 0 : 1;
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    if focus-scope.has-focus : Rectangle {
+        width: Theme.min-touch + Theme.focus-ring * 2;
+        height: Theme.min-touch + Theme.focus-ring * 2;
+        x: -Theme.focus-ring;
+        y: -Theme.focus-ring;
+        border-width: Theme.focus-ring;
+        border-color: Theme.petrol;
+        border-radius: Theme.radius-control + Theme.focus-ring;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.toggled(root.checked == 1 ? 0 : 1);
+            root.checked = root.checked == 1 ? 0 : 1;
+        }
+    }
+
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        x: (Theme.min-touch - 18px) / 2;
+        y: (Theme.min-touch - 18px) / 2;
+        background: root.checked != 0 ? Theme.tag : transparent;
+        border-width: 1px;
+        border-color: root.checked != 0 ? Theme.tag : Theme.muted;
+        border-radius: Theme.radius-control;
+        opacity: root.enabled ? 1.0 : 0.45;
+    }
+
+    if root.checked == 1 : Text {
+        text: "✓";
+        font-family: Theme.font-family;
+        font-size: Theme.size-secondary;
+        font-weight: Theme.weight-semi-bold;
+        color: Theme.ink-on-tag;
+        x: 0;
+        y: 0;
+        width: Theme.min-touch;
+        height: Theme.min-touch;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+
+    if root.checked == -1 : Text {
+        text: "–";
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-semi-bold;
+        color: Theme.ink-on-tag;
+        x: 0;
+        y: 0;
+        width: Theme.min-touch;
+        height: Theme.min-touch;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+}
+
+// Switch: on/off, for startup rows and settings.
+export component Switch {
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+
+    callback toggled(bool);
+
+    preferred-width: 44px;
+    preferred-height: Theme.min-touch;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    accessible-role: AccessibleRole.switch;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+
+    focus-scope := FocusScope {
+        width: 44px;
+        height: Theme.min-touch;
+        key-pressed(event) => {
+            if event.text == " " {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    if focus-scope.has-focus : Rectangle {
+        width: 44px + Theme.focus-ring * 2;
+        height: Theme.min-touch + Theme.focus-ring * 2;
+        x: -Theme.focus-ring;
+        y: -Theme.focus-ring;
+        border-width: Theme.focus-ring;
+        border-color: Theme.petrol;
+        border-radius: 11px + Theme.focus-ring;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    Rectangle {
+        width: 40px;
+        height: 22px;
+        x: 2px;
+        y: (Theme.min-touch - 22px) / 2;
+        background: root.checked ? Theme.petrol : Theme.muted;
+        border-radius: 11px;
+        opacity: root.enabled ? 1.0 : 0.45;
+    }
+
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        x: root.checked ? 24px : 4px;
+        y: (Theme.min-touch - 18px) / 2;
+        background: Theme.surface;
+        border-radius: 9px;
+        border-width: 1px;
+        border-color: Theme.line-on-raised;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+}
+
+// SearchField: a LineEdit styled from the theme, with a leading icon
+// glyph. `text` is two-way so pages can bind it to their filter state.
+export component SearchField {
+    in-out property <string> text: "";
+    in property <string> placeholder: "Search";
+    in property <bool> enabled: true;
+
+    preferred-height: 36px;
+    min-width: 160px;
+    vertical-stretch: 0;
+
+    Rectangle {
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.muted;
+        border-radius: Theme.radius-control;
+        opacity: enabled ? 1.0 : 0.45;
+    }
+
+    Text {
+        text: "⌕";
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        color: Theme.muted;
+        x: Theme.space-12;
+        y: 0;
+        width: 24px;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+
+    line-edit := LineEdit {
+        x: Theme.space-12 + 24px;
+        y: 0;
+        width: parent.width - Theme.space-12 - 24px - Theme.space-12;
+        height: parent.height;
+        text <=> root.text;
+        placeholder-text: root.placeholder;
+        enabled: root.enabled;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+    }
+}
+
+// Row: one 44 px list row (32 px compact). A selected row carries the
+// yellow left edge; a hovered row sits on Raised. Clicking the tick
+// toggles selection; clicking the row opens details.
+export component Row {
+    in property <bool> selected: false;
+    in property <bool> compact: false;
+    in property <bool> enabled: true;
+    in property <string> icon-letter: "";
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in property <string> right-text: "";
+    in property <string> tag: "";
+
+    callback row-clicked();
+    callback toggle-requested();
+
+    height: compact ? Theme.row-height-compact : Theme.row-height;
+    vertical-stretch: 0;
+
+    Rectangle {
+        background: hover.has-hover ? Theme.raised : Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        opacity: enabled ? 1.0 : 0.55;
+    }
+
+    if selected : Rectangle {
+        width: 4px;
+        height: parent.height;
+        x: 0;
+        background: Theme.tag;
+    }
+
+    // Icon placeholder: lettered square, replaced by real icons later.
+    Rectangle {
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        x: Theme.space-16;
+        y: (parent.height - Theme.icon-size) / 2;
+        background: Theme.icon-background;
+        border-radius: Theme.radius-control;
+    }
+
+    if icon-letter != "" : Text {
+        text: root.icon-letter;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        color: Theme.ink;
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        x: Theme.space-16;
+        y: (parent.height - Theme.icon-size) / 2;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+
+    VerticalLayout {
+        x: Theme.space-16 + Theme.icon-size + Theme.space-12;
+        y: 0;
+        width: parent.width - Theme.space-16 - Theme.icon-size - Theme.space-12 - 180px;
+        height: parent.height;
+        alignment: LayoutAlignment.center;
+
+        Text {
+            text: root.title;
+            font-family: Theme.font-family;
+            font-size: Theme.size-body;
+            font-weight: Theme.weight-medium;
+            color: Theme.ink;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: elide;
+        }
+
+        if subtitle != "" : Text {
+            text: root.subtitle;
+            font-family: Theme.font-family;
+            font-size: Theme.size-secondary;
+            color: Theme.muted;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: elide;
+        }
+    }
+
+    if tag != "" : Text {
+        text: root.tag;
+        font-family: Theme.font-family;
+        font-size: Theme.size-secondary;
+        color: Theme.muted;
+        x: parent.width - 180px;
+        y: 0;
+        width: 60px;
+        height: parent.height;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    if right-text != "" : Text {
+        text: root.right-text;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        color: Theme.ink;
+        x: parent.width - 120px;
+        y: 0;
+        width: 104px;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.right;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.row-clicked(); }
+    }
+}
+
+// Menu: raised pop-up list. The caller positions it with x/y and binds
+// `visible`; Esc and outside clicks are handled by the caller.
+export component Menu {
+    in property <[MenuItem]> items;
+    in property <bool> shown: false;
+    in property <length> menu-x: 0;
+    in property <length> menu-y: 0;
+
+    callback selected(int);
+    callback dismissed();
+
+    if shown : Rectangle {
+        x: root.menu-x;
+        y: root.menu-y;
+        width: 240px;
+        height: items.length * Theme.min-touch + Theme.space-8;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.line-on-raised;
+        border-radius: Theme.radius-panel;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-spread: 0px;
+
+        VerticalLayout {
+            padding-top: Theme.space-4;
+            padding-bottom: Theme.space-4;
+
+            for item[index] in root.items : Rectangle {
+                height: Theme.min-touch;
+                background: item-touch.has-hover ? Theme.surface : Theme.raised;
+                opacity: item.enabled ? 1.0 : 0.45;
+
+                if item.checked : Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    x: Theme.space-12;
+                    y: (Theme.min-touch - 18px) / 2;
+                    background: Theme.tag;
+                    border-radius: Theme.radius-control;
+                }
+
+                Text {
+                    text: item.title;
+                    font-family: Theme.font-family;
+                    font-size: Theme.size-body;
+                    font-weight: item.checked ? Theme.weight-medium : Theme.weight-regular;
+                    color: Theme.ink;
+                    x: item.checked ? Theme.space-12 + 28px : Theme.space-12;
+                    y: 0;
+                    width: 240px - (item.checked ? Theme.space-12 + 28px : Theme.space-12) - Theme.space-12;
+                    height: Theme.min-touch;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+
+                item-touch := TouchArea {
+                    clicked => {
+                        if item.enabled {
+                            root.selected(index);
+                            root.dismissed();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Tooltip: small raised label shown while a control is hovered. The
+// caller binds `visible` to the control's hover state.
+export component Tooltip {
+    in property <string> text;
+    in property <bool> shown: false;
+    in property <length> tooltip-x: 0;
+    in property <length> tooltip-y: 0;
+
+    if shown : Rectangle {
+        x: root.tooltip-x;
+        y: root.tooltip-y;
+        width: 220px;
+        height: 32px;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.line-on-raised;
+        border-radius: Theme.radius-control;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 2px;
+
+        Text {
+            text: root.text;
+            font-family: Theme.font-family;
+            font-size: Theme.size-secondary;
+            color: Theme.ink;
+            x: Theme.space-12;
+            y: 0;
+            width: 220px - Theme.space-12 * 2;
+            height: 32px;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: elide;
+        }
+    }
+}
+
+// Tabs: underline tabs. The active tab is Petrol. A count badge, if
+// any, uses the tag fill with ink-on-tag text.
+export component Tabs {
+    in property <[string]> labels;
+    in property <[int]> counts;
+    in-out property <int> current: 0;
+
+    callback changed(int);
+
+    height: 40px;
+
+    HorizontalLayout {
+        spacing: Theme.space-16;
+
+        for label[index] in root.labels : Rectangle {
+            min-width: 64px;
+            height: 40px;
+
+            Text {
+                text: label;
+                font-family: Theme.font-family;
+                font-size: Theme.size-body;
+                font-weight: index == root.current ? Theme.weight-medium : Theme.weight-regular;
+                color: index == root.current ? Theme.petrol : Theme.muted;
+                y: 0;
+                width: parent.width;
+                height: 32px;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+
+            if index == root.current : Rectangle {
+                width: parent.width;
+                height: 2px;
+                y: 38px;
+                background: Theme.petrol;
+            }
+
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    root.current = index;
+                    root.changed(index);
+                }
+            }
+        }
+    }
+}
+
+// Sheet: a raised panel with 12 px corners that covers the content area
+// (Review and Run). Floats, so it carries a drop shadow.
+export component Sheet inherits Rectangle {
+    in property <bool> shown: false;
+    in property <length> sheet-x: 0;
+    in property <length> sheet-y: 0;
+    in property <length> sheet-width: 900px;
+    in property <length> sheet-height: 600px;
+
+    visible: root.shown;
+    x: root.sheet-x;
+    y: root.sheet-y;
+    width: root.sheet-width;
+    height: root.sheet-height;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.line-on-raised;
+    border-radius: Theme.radius-sheet;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-offset-y: 8px;
+    @children
+}
+
+// SidePanel: 340 px details panel on the right of a list page.
+export component SidePanel inherits Rectangle {
+    in property <bool> shown: false;
+    in property <length> panel-x: 0;
+    in property <length> panel-y: 0;
+    in property <length> panel-height: 600px;
+
+    visible: root.shown;
+    x: root.panel-x;
+    y: root.panel-y;
+    width: Theme.side-panel-width;
+    height: root.panel-height;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    @children
+}
+
+// ProgressLine: thin petrol line on a muted track, 4 px high.
+export component ProgressLine {
+    in property <float> value: 0.0;
+    in property <bool> indeterminate: false;
+
+    height: 4px;
+    vertical-stretch: 0;
+
+    Rectangle {
+        width: parent.width;
+        height: 4px;
+        background: Theme.line;
+        border-radius: 2px;
+    }
+
+    Rectangle {
+        width: parent.width * clamp(root.value, 0.0, 1.0);
+        height: 4px;
+        background: Theme.petrol;
+        border-radius: 2px;
+    }
+}
+
+// LineChart: thin petrol line over the last 60 seconds. Values are a
+// model of numbers in 0..1; segments approximate the line.
+export component LineChart {
+    in property <[float]> values;
+    in property <length> chart-height: 80px;
+
+    vertical-stretch: 0;
+
+    Rectangle {
+        width: parent.width;
+        height: root.chart-height;
+        background: Theme.surface;
+
+        for i in values.length - 1 : Rectangle {
+            x: parent.width * i / (values.length > 1 ? values.length - 1 : 1);
+            y: root.chart-height - (values[i] * (root.chart-height - 4px)) - 2px;
+            width: parent.width / (values.length > 1 ? values.length - 1 : 1) + 1px;
+            height: 2px;
+            background: Theme.petrol;
+        }
+    }
+}
