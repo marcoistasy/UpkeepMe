@@ -5,6 +5,7 @@
 
 import { Theme } from "theme.slint";
 import { Button, CheckBox, Switch, SearchField, Label, Row, Menu, Tooltip, Tabs, Sheet, SidePanel, ProgressLine, LineChart, MenuItem } from "controls.slint";
+import { AppRow } from "apps.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 
 export component Gallery inherits Window {
@@ -50,8 +51,8 @@ export component Gallery inherits Window {
 
             VerticalLayout {
                 alignment: LayoutAlignment.start;
-                padding-left: Theme.space-32;
-                padding-right: Theme.space-32;
+                padding-left: Theme.space-16;
+                padding-right: Theme.space-16;
                 padding-top: Theme.space-24;
                 padding-bottom: Theme.space-24;
                 spacing: Theme.space-24;
@@ -77,7 +78,7 @@ export component Gallery inherits Window {
 
                 VerticalLayout {
                     alignment: LayoutAlignment.start;
-                    width: 420px;
+                    width: 400px;
                     spacing: Theme.space-16;
 
                     Label { text: "Buttons"; role: 2; }
@@ -147,7 +148,7 @@ export component Gallery inherits Window {
 
                 VerticalLayout {
                     alignment: LayoutAlignment.start;
-                    width: 420px;
+                    width: 500px;
                     spacing: Theme.space-16;
 
                     Label { text: "Tabs"; role: 2; }
@@ -203,11 +204,52 @@ export component Gallery inherits Window {
                         right-text: "2.1 GB";
                         enabled: false;
                     }
+
+                    Label { text: "App rows (Apps page)"; role: 2; }
+
+                    AppRow {
+                        width: 640px;
+                        selected: true;
+                        icon-letter: "S";
+                        title: "Starfall Tactics";
+                        subtitle: "Nine Lanterns Games";
+                        tag: "Steam";
+                        size-text: "21.4 GB";
+                        installed-text: "14 Mar 2025";
+                        toggle-requested => { debug("AppRow toggled"); }
+                        row-clicked => { debug("AppRow clicked"); }
+                    }
+
+                    AppRow {
+                        width: 640px;
+                        icon-letter: "N";
+                        title: "Northbridge Graphics Driver";
+                        subtitle: "Northbridge Semiconductor";
+                        locked: true;
+                        tag: "Locked";
+                        size-text: "2.1 GB";
+                        installed-text: "2 Sep 2024";
+                        toggle-requested => { debug("AppRow toggled"); }
+                        row-clicked => { debug("AppRow clicked"); }
+                    }
+
+                    AppRow {
+                        width: 640px;
+                        compact: true;
+                        narrow: true;
+                        icon-letter: "M";
+                        title: "Marlow Ink Monitor";
+                        subtitle: "Marlow Printers";
+                        size-text: "148 MB";
+                        installed-text: "Unknown";
+                        toggle-requested => { debug("AppRow toggled"); }
+                        row-clicked => { debug("AppRow clicked"); }
+                    }
                 }
 
                 VerticalLayout {
                     alignment: LayoutAlignment.start;
-                    width: 380px;
+                    width: 300px;
                     spacing: Theme.space-16;
 
                     Label { text: "Colour roles"; role: 2; }
@@ -327,8 +369,6 @@ export component Gallery inherits Window {
 
     SidePanel {
         shown: root.show-side-panel;
-        panel-x: 840px;
-        panel-y: Theme.space-32;
         panel-height: 400px;
     }
 }

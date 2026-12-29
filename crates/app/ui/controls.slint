@@ -282,12 +282,31 @@ export component SearchField {
     in property <string> placeholder: "Search";
     in property <bool> enabled: true;
 
+    // Gives keyboard focus to the inner LineEdit. `focus()` itself
+    // cannot target the wrapper, which is not a focusable element.
+    public function focus-search() { line-edit.focus(); }
+
     preferred-height: 36px;
     min-width: 160px;
     vertical-stretch: 0;
 
+    line-edit := LineEdit {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        text <=> root.text;
+        placeholder-text: "    " + root.placeholder;
+        enabled: root.enabled;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+    }
+
+    // The LineEdit draws its own fluent frame; this border sits on
+    // top of it so the field reads in the theme, and the icon is
+    // drawn last so it stays visible over the text area.
     Rectangle {
-        background: Theme.surface;
+        background: transparent;
         border-width: 1px;
         border-color: Theme.muted;
         border-radius: Theme.radius-control;
@@ -305,18 +324,6 @@ export component SearchField {
         height: parent.height;
         horizontal-alignment: TextHorizontalAlignment.center;
         vertical-alignment: TextVerticalAlignment.center;
-    }
-
-    line-edit := LineEdit {
-        x: Theme.space-12 + 24px;
-        y: 0;
-        width: parent.width - Theme.space-12 - 24px - Theme.space-12;
-        height: parent.height;
-        text <=> root.text;
-        placeholder-text: root.placeholder;
-        enabled: root.enabled;
-        font-family: Theme.font-family;
-        font-size: Theme.size-body;
     }
 }
 
@@ -615,15 +622,13 @@ export component Sheet inherits Rectangle {
 }
 
 // SidePanel: 340 px details panel on the right of a list page.
+// It is placed by its parent layout (x and y come from the layout),
+// so callers only set `shown` and, optionally, `panel-height`.
 export component SidePanel inherits Rectangle {
     in property <bool> shown: false;
-    in property <length> panel-x: 0;
-    in property <length> panel-y: 0;
     in property <length> panel-height: 600px;
 
     visible: root.shown;
-    x: root.panel-x;
-    y: root.panel-y;
     width: Theme.side-panel-width;
     height: root.panel-height;
     background: Theme.surface;

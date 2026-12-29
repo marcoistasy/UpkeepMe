@@ -1,3 +1,6 @@
+mod demo_apps;
+
+use demo_apps::AppsController;
 use slint::ComponentHandle;
 
 slint::include_modules!();
@@ -19,9 +22,141 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     window.set_dark_mode(dark);
 
+    if demo {
+        wire_demo(&window);
+    }
+
     window.show()?;
     apply_title_bar(&window, dark);
     window.run()
+}
+
+/// Wires the demo controller. Every handler holds a `Weak` to the
+/// window, so the callbacks never keep the window alive; if the
+/// window is gone the handler is a no-op.
+fn wire_demo(window: &MainWindow) {
+    let weak = window.as_weak();
+    let controller = std::rc::Rc::new(std::cell::RefCell::new(AppsController::new()));
+    controller.borrow().refresh(window);
+
+    macro_rules! wire_mut {
+        ($method:ident, $call:expr) => {{
+            let controller = controller.clone();
+            let weak = weak.clone();
+            window.$method(move || {
+                if let Some(window) = weak.upgrade() {
+                    $call(&mut controller.borrow_mut(), &window);
+                }
+            })
+        }};
+    }
+
+    wire_mut!(
+        on_rescan_requested,
+        |controller: &mut AppsController, window: &MainWindow| {
+            controller.on_rescan_requested(window);
+        }
+    );
+    wire_mut!(
+        on_filter_changed,
+        |controller: &mut AppsController, window: &MainWindow| {
+            controller.on_filter_changed(window);
+        }
+    );
+    wire_mut!(
+        on_select_all_requested,
+        |controller: &mut AppsController, window: &MainWindow| {
+            controller.on_select_all(window);
+        }
+    );
+    wire_mut!(
+        on_invert_requested,
+        |controller: &mut AppsController, window: &MainWindow| {
+            controller.on_invert(window);
+        }
+    );
+    wire_mut!(
+        on_clear_requested,
+        |controller: &mut AppsController, window: &MainWindow| {
+            controller.on_clear(window);
+        }
+    );
+    wire_mut!(
+        on_details_closed,
+        |controller: &mut AppsController, window: &MainWindow| {
+            controller.on_details_closed(window);
+        }
+    );
+
+    let toggle_controller = controller.clone();
+    let toggle_weak = weak.clone();
+    window.on_toggle_requested(move |index| {
+        if let Some(window) = toggle_weak.upgrade() {
+            toggle_controller.borrow_mut().on_toggle(index, &window);
+        }
+    });
+
+    let range_controller = controller.clone();
+    let range_weak = weak.clone();
+    window.on_range_requested(move |from, to| {
+        if let Some(window) = range_weak.upgrade() {
+            range_controller.borrow_mut().on_range(from, to, &window);
+        }
+    });
+
+    let sort_controller = controller.clone();
+    let sort_weak = weak.clone();
+    window.on_sort_requested(move |key| {
+        if let Some(window) = sort_weak.upgrade() {
+            sort_controller.borrow_mut().on_sort_requested(key, &window);
+        }
+    });
+
+    let search_controller = controller.clone();
+    let search_weak = weak.clone();
+    window.on_search_changed(move |_| {
+        if let Some(window) = search_weak.upgrade() {
+            search_controller.borrow_mut().on_search_changed(&window);
+        }
+    });
+
+    let details_controller = controller.clone();
+    let details_weak = weak.clone();
+    window.on_details_requested(move |index| {
+        if let Some(window) = details_weak.upgrade() {
+            details_controller.borrow().on_details(index, &window);
+        }
+    });
+
+    let tray_weak = weak.clone();
+    window.on_tray_summary_requested(move || {
+        if let Some(window) = tray_weak.upgrade() {
+            window.set_tray_mode(window.get_tray_mode());
+        }
+    });
+
+    let admin_weak = weak.clone();
+    window.on_admin_required(move || {
+        if let Some(window) = admin_weak.upgrade() {
+            window.set_scan_state(6);
+        }
+    });
+
+    let review_weak = weak.clone();
+    window.on_review_requested(move || {
+        if let Some(window) = review_weak.upgrade() {
+            // The Review sheet arrives with step 4b; in step 4a the
+            // request only confirms the tray is up.
+            window.set_tray_mode(true);
+        }
+    });
+
+    let cleared_weak = weak.clone();
+    window.on_tray_cleared(move || {
+        if let Some(window) = cleared_weak.upgrade() {
+            window.set_tray_mode(false);
+        }
+    });
 }
 
 /// Sets the native title bar dark with the theme. The handle only

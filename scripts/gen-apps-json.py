@@ -1,0 +1,162 @@
+"""Generate the 1,000-app demo data as slint-viewer --load-data JSON.
+
+Mirrors crates/upkeepme-core/src/demo.rs exactly: same base apps,
+same generation tables, same sizes. The JSON goes to
+docs/screens/apps-data.json and drives the Apps screenshots, so the
+picture shows the same list the Rust demo feeds the app.
+"""
+
+import json
+
+BASE_APPS = [
+    # name, publisher, size, installed, tag, source, letter
+    ("Starfall Tactics", "Nine Lanterns Games", 21_400_000_000, "14 Mar 2025", "Steam", "Steam", "S"),
+    ("Cadence Studio 12", "Halden Audio", 9_800_000_000, "2 Sep 2025", "", "Registry", "C"),
+    ("Lumen Photo Editor", "Brightwell Software", 4_600_000_000, "19 Jan 2024", "", "Registry", "L"),
+    ("Northbridge Graphics Driver", "Northbridge Semiconductor", 2_100_000_000, "8 Nov 2026", "Locked", "Registry", "N"),
+    ("Fieldnotes", "Papertrail Labs", 1_900_000_000, "27 Jun 2026", "Store", "Store", "F"),
+    ("Orbit Meetings", "Orbit Communications", 1_200_000_000, "5 Feb 2023", "", "Registry", "O"),
+    ("Quarry Database 16", "Quarry Project", 964_000_000, "30 Oct 2025", "", "Registry", "Q"),
+    ("PrintHub Companion", "Marlow Printers", 812_000_000, "11 Aug 2022", "", "Registry", "P"),
+    ("Tidewater VPN", "Tidewater Networks", 604_000_000, "3 Dec 2026", "", "Registry", "T"),
+    ("Vectra Toolkit", "Unknown publisher", 588_000_000, "Unknown", "Not registered", "Folder", "V"),
+    ("SwiftZip Pro", "Kestrel Utilities", 236_000_000, "22 May 2024", "", "Scoop", "S"),
+    ("Harbor Mail", "Harbor Software", 212_000_000, "16 Apr 2026", "", "Registry", "H"),
+    ("Marlow Ink Monitor", "Marlow Printers", 148_000_000, "11 Aug 2022", "", "Registry", "M"),
+]
+
+PUBLISHERS = [
+    "Brightwell Software", "Harbor Software", "Marlow Printers",
+    "Kestrel Utilities", "Orbit Communications", "Quarry Project",
+    "Halden Audio", "Nine Lanterns Games", "Papertrail Labs",
+    "Tidewater Networks", "Northbridge Semiconductor",
+    "Fieldglass Systems", "Copperline Labs", "Juniper Works",
+    "Alderbrook Digital", "Marlowe & Sons", "Sablebyte Software",
+    "Redwood Computing", "Wrenfield Interactive", "Dunmore Software",
+]
+
+WORDS = [
+    "Anchor", "Beacon", "Cinder", "Delta", "Ember", "Fable", "Granite",
+    "Harbor", "Ivory", "Kestrel", "Lumen", "Marlow", "Noble", "Onyx",
+    "Pine", "Quarry", "Ridge", "Sable", "Tidewater", "Umber", "Vireo",
+    "Willow", "Yarrow", "Zephyr", "Aster", "Birch", "Cobalt", "Drift",
+    "Elm", "Falcon", "Grove", "Heron", "Inlet", "Juniper", "Kindred",
+    "Larch", "Meadow", "Nettle", "Orchid", "Plover", "Quill",
+]
+
+SUFFIXES = [
+    "Notes", "Suite", "Viewer", "Backup", "Cleaner", "Editor", "Manager",
+    "Player", "Studio", "Tracker", "Utility", "Sync", "Reader",
+    "Launcher", "Monitor", "Bridge", "Vault", "Hub", "Link", "Press",
+]
+
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def format_size(bytes_):
+    if bytes_ >= 1_000_000_000:
+        return f"{bytes_ / 1_000_000_000:.1f} GB"
+    if bytes_ >= 1_000_000:
+        return f"{bytes_ // 1_000_000} MB"
+    if bytes_ >= 1_000:
+        return f"{bytes_ // 1_000} KB"
+    return f"{bytes_} B"
+
+
+def make_apps():
+    apps = []
+    for i, (name, publisher, size, installed, tag, source, letter) in enumerate(BASE_APPS):
+        apps.append({
+            "id": i,
+            "name": name,
+            "publisher": publisher,
+            "version": "1.0.0",
+            "size": format_size(size),
+            "installed": installed,
+            "tag": tag,
+            "source": source,
+            "folder": f"C:\\Program Files\\{name}",
+            "removal": "Locked. Unlock from its details to change this." if tag == "Locked"
+            else ("Handled by Steam" if source == "Steam" else "Quietly"),
+            "locked": tag == "Locked",
+            "quiet": tag != "Locked",
+            "icon-letter": letter,
+            "selected": False,
+        })
+    seen = [0] * (len(WORDS) * len(SUFFIXES))
+    for index in range(1000 - len(BASE_APPS)):
+        word = WORDS[index % len(WORDS)]
+        suffix = SUFFIXES[(index // len(WORDS)) % len(SUFFIXES)]
+        combo = index % (len(WORDS) * len(SUFFIXES))
+        seen[combo] += 1
+        name = f"{word} {suffix}"
+        if seen[combo] > 1:
+            name += f" {seen[combo]}"
+        publisher = PUBLISHERS[(index * 7 + 3) % len(PUBLISHERS)]
+        size = 3_000_000 + ((index * 11_359_733) % 1_900_000_000)
+        installed = f"{index * 13 % 28 + 1} {MONTHS[(index * 5 + 1) % 12]} {2019 + index * 11 % 8}"
+        source = ["Steam", "Store", "Scoop", "Chocolatey", "Folder", "Registry"][
+            (index * 3) % 10 if (index * 3) % 10 < 5 else 5]
+        locked = index % 97 == 0
+        tag = ("Locked" if locked else
+               "Store" if source == "Store" else
+               "Steam" if source == "Steam" else
+               "Not registered" if source == "Folder" else
+               "Update" if index % 9 == 0 else "")
+        quiet = not locked and index % 4 != 0
+        apps.append({
+            "id": len(BASE_APPS) + index,
+            "name": name,
+            "publisher": publisher,
+            "version": f"{1 + index % 9}.{index % 12}",
+            "size": format_size(size),
+            "installed": installed,
+            "tag": tag,
+            "source": source,
+            "folder": f"C:\\Program Files\\{name}",
+            "removal": "Locked. Unlock from its details to change this." if locked
+            else ("Handled by Steam" if source == "Steam"
+                  else "Quietly" if quiet else "Opens its own window"),
+            "locked": locked,
+            "quiet": quiet,
+            "icon-letter": word[0],
+            "selected": False,
+        })
+    return apps
+
+
+def write(name, extra, apps=None):
+    data = {"apps": apps if apps is not None else make_apps()}
+    data.update(extra)
+    with open(f"docs/screens/{name}", "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=1)
+    print(f"wrote docs/screens/{name} ({len(data['apps'])} apps)")
+
+
+def main():
+    apps = make_apps()
+    assert len(apps) == 1000
+    assert apps[0]["name"] == "Starfall Tactics"
+    assert apps[3]["locked"] is True
+    assert apps[9]["tag"] == "Not registered"
+    write("apps-data.json", {})
+    write("apps-data-dark.json", {"dark-mode": True, "demo-mode": True})
+    write("apps-data-menu.json", {"filter-menu-shown": True})
+    write("apps-data-scanning.json",
+          {"scan-state": 0, "scan-message": "Scanning for apps..."})
+    write("apps-data-empty.json", {"scan-state": 2, "apps": []})
+    write("apps-data-nomatch.json", {"scan-state": 3, "apps": []})
+    write("apps-data-partial.json",
+          {"scan-state": 4, "scan-message": "The Steam source could not be read. 987 apps shown."})
+    write("apps-data-failed.json", {"scan-state": 5, "apps": []})
+    write("apps-data-admin.json", {"scan-state": 6, "apps": []})
+    write("apps-data-details.json", {
+        "details-index": 0, "dark-mode": False, "demo-mode": True,
+        "selected-summary": "6 selected, 28.4 GB", "selected-count": 6,
+        "tray-mode": True, "tray-count": "11", "tray-size": "38.4 GB",
+        "tray-breakdown": "6 apps, 3 caches, 2 files",
+    })
+
+
+if __name__ == "__main__":
+    main()

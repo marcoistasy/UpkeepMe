@@ -1,18 +1,63 @@
-// Main window (Phase 1, step 3): the Shell from frame.slint with a
-// placeholder content page. Step 4 replaces the placeholder with the
-// Apps page; step 5 with the remaining pages. `demo` marks demo data
-// only, which is also what shows the empty-tray hint.
+// Main window: the Shell from frame.slint with the Apps page
+// (Phase 1, step 4a) as its content page. The other pages arrive
+// in step 5; until then, every nav entry shows the Apps page, but
+// only the Apps entry is wired to the demo model. `demo` marks demo
+// data only. Rust feeds `apps`, the filter state and the selection
+// summary from upkeepme_core::demo in --demo mode; slint-viewer
+// loads the same properties with --load-data for screenshots.
 
 import { Theme } from "theme.slint";
-import { Label } from "controls.slint";
 import { Shell } from "frame.slint";
+import { AppsPage, AppRecord } from "apps.slint";
 
 export component MainWindow inherits Shell {
-    in property <string> placeholder-title: "Apps";
-    in property <string> placeholder-text: "The Apps page arrives in the next step.";
+    in property <[AppRecord]> apps;
+    in property <int> total-count: 1000;
+    in property <string> selected-summary: "";
+    in property <int> selected-count: 0;
+    in property <bool> has-hidden-selection: false;
+    in property <int> scan-state: 1;
+    in property <string> scan-message: "";
+    in property <bool> compact: false;
+    in property <bool> filter-active: false;
+
     in-out property <bool> demo-mode: false;
     in-out property <bool> dark-mode: false;
     in-out property <bool> tray-mode: false;
+    in-out property <string> search-text: "";
+    in-out property <int> sort-key: 0;
+    in-out property <int> sort-direction: -1;
+    in-out property <bool> filter-store: false;
+    in-out property <bool> filter-steam: false;
+    in-out property <bool> filter-registry: false;
+    in-out property <bool> filter-unregistered: false;
+    in-out property <bool> filter-large: false;
+    in-out property <bool> filter-small: false;
+    in-out property <bool> filter-recent: false;
+    in-out property <bool> filter-old: false;
+    in-out property <bool> filter-unused-folders: false;
+    in-out property <bool> filter-system: false;
+    in-out property <bool> filter-quiet: false;
+    in-out property <int> details-index: -1;
+    in-out property <bool> filter-menu-shown: false;
+
+    callback rescan-requested();
+    callback search-changed(string);
+    callback sort-requested(int);
+    callback filter-changed();
+    callback toggle-requested(int);
+    callback range-requested(int, int);
+    callback select-all-requested();
+    callback invert-requested();
+    callback clear-requested();
+    callback details-requested(int);
+    callback details-closed();
+    callback tray-summary-requested();
+    callback admin-required();
+    // MainWindow's own Review and Clear, fired by the Shell's
+    // forwarded-* callbacks through the handlers below.
+    callback review-requested();
+    callback tray-cleared();
 
     // Rust-facing flags: forward to the Shell's `demo`, `dark` and
     // `tray-visible`, which are not reachable from Rust through the
@@ -22,20 +67,64 @@ export component MainWindow inherits Shell {
     dark <=> dark-mode;
     tray-visible <=> tray-mode;
 
-    // Content page, placed to the right of the sidebar by the Shell.
-    VerticalLayout {
-        padding-left: Theme.space-32;
-        padding-top: Theme.space-24;
-        spacing: Theme.space-16;
+    forwarded-review-requested => { root.review-requested(); }
+    forwarded-tray-cleared => { root.tray-cleared(); }
 
-        Label {
-            text: root.placeholder-title;
-            role: 3;
-        }
+    changed search-text => { root.search-changed(root.search-text); }
+    changed sort-key => { root.sort-requested(root.sort-key); }
+    changed sort-direction => { root.sort-requested(root.sort-key); }
+    changed filter-store => { root.filter-changed(); }
+    changed filter-steam => { root.filter-changed(); }
+    changed filter-registry => { root.filter-changed(); }
+    changed filter-unregistered => { root.filter-changed(); }
+    changed filter-large => { root.filter-changed(); }
+    changed filter-small => { root.filter-changed(); }
+    changed filter-recent => { root.filter-changed(); }
+    changed filter-old => { root.filter-changed(); }
+    changed filter-unused-folders => { root.filter-changed(); }
+    changed filter-system => { root.filter-changed(); }
+    changed filter-quiet => { root.filter-changed(); }
 
-        Label {
-            text: root.placeholder-text;
-            role: 1;
-        }
+    AppsPage {
+        apps: root.apps;
+        total-count: root.total-count;
+        page-title: "Apps";
+        compact: root.compact;
+        needs-admin: false;
+        scan-state: root.scan-state;
+        scan-message: root.scan-message;
+        selected-summary: root.selected-summary;
+        selected-count: root.selected-count;
+        has-hidden-selection: root.has-hidden-selection;
+        filter-active: root.filter-active;
+        search-text <=> root.search-text;
+        sort-key <=> root.sort-key;
+        sort-direction <=> root.sort-direction;
+        filter-store <=> root.filter-store;
+        filter-steam <=> root.filter-steam;
+        filter-registry <=> root.filter-registry;
+        filter-unregistered <=> root.filter-unregistered;
+        filter-large <=> root.filter-large;
+        filter-small <=> root.filter-small;
+        filter-recent <=> root.filter-recent;
+        filter-old <=> root.filter-old;
+        filter-unused-folders <=> root.filter-unused-folders;
+        filter-system <=> root.filter-system;
+        filter-quiet <=> root.filter-quiet;
+        details-index <=> root.details-index;
+        filter-menu-shown <=> root.filter-menu-shown;
+
+        rescan-requested => { root.rescan-requested(); }
+        sort-requested(key) => { root.sort-requested(key); }
+        toggle-requested(index) => { root.toggle-requested(index); }
+        range-requested(from, to) => { root.range-requested(from, to); }
+        select-all-requested => { root.select-all-requested(); }
+        invert-requested => { root.invert-requested(); }
+        clear-requested => { root.clear-requested(); }
+        details-requested(index) => { root.details-requested(index); }
+        details-closed => { root.details-closed(); }
+        tray-summary-requested => { root.tray-summary-requested(); }
+        admin-required => { root.admin-required(); }
+        toggle-filter-menu => { root.filter-menu-shown = !root.filter-menu-shown; }
     }
 }

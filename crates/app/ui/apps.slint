@@ -1,0 +1,705 @@
+// Apps page (Phase 1, step 4a): the 1,000-row list from section 8,
+// Apps, and the reference pictures in docs/reference-screens
+// (1-apps-light.png, 1-apps-dark.png). Demo data only: every row
+// arrives through public properties, so slint-viewer loads it with
+// --load-data and Rust feeds it from upkeepme_core::demo in --demo.
+//
+// Reused base controls: Label, Button, CheckBox, SearchField, Menu,
+// SidePanel, ProgressLine. One new control, AppRow, because the
+// section 8 row (tick or lock, icon, name + publisher, tag, Size and
+// Installed columns) does not fit Row's fixed single right-text.
+//
+// The Rust controller owns the 1,000-app model, filtering, sorting
+// and selection: Slint 1.19 has no for/while statements, so the page
+// cannot filter or sort a model in a binding. Rust sends the
+// visible, filtered, sorted rows (only the visible ones are
+// instantiated, because the list is a ListView with a custom row).
+// Slint owns display, the seven section 8 states, the filter menu
+// and keyboard shortcuts, and forwards every interaction back.
+//
+// Keyboard: Ctrl+F focuses search, Ctrl+A selects the filtered list,
+// Space toggles the focused row, F5 rescans, Esc closes the top
+// layer, Ctrl+Enter opens Review. Shift-click selects a range;
+// Shift is tracked from key events on the list focus scope.
+
+import { Theme } from "theme.slint";
+import { Label, Button, CheckBox, SearchField, Menu, SidePanel, ProgressLine, MenuItem } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct AppRecord {
+    id: int,
+    name: string,
+    publisher: string,
+    version: string,
+    size: string,
+    installed: string,
+    tag: string,
+    source: string,
+    folder: string,
+    removal: string,
+    locked: bool,
+    quiet: bool,
+    icon-letter: string,
+    selected: bool,
+}
+
+// AppRow: one 44 px (32 px compact) row. The tick box sits on the
+// left; locked rows show the lock instead and are not tickable.
+// Clicking the tick toggles selection, clicking the row opens
+// details: the two areas never interfere. A selected row carries
+// the yellow left edge; a hovered row sits on Raised.
+export component AppRow {
+    in property <bool> selected: false;
+    in property <bool> compact: false;
+    in property <bool> locked: false;
+    in property <string> icon-letter: "";
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in property <string> tag: "";
+    in property <string> size-text: "";
+    in property <string> installed-text: "";
+
+    callback toggle-requested();
+    callback row-clicked();
+
+    in property <bool> narrow: false;
+
+    height: compact ? Theme.row-height-compact : Theme.row-height;
+    vertical-stretch: 0;
+
+    Rectangle {
+        background: hover.has-hover ? Theme.raised : Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+    }
+
+    if selected : Rectangle {
+        width: 4px;
+        height: parent.height;
+        x: 0;
+        background: Theme.tag;
+    }
+
+    // Lock: drawn with shapes, not an emoji, so no yellow leaks in
+    // from a symbol font (yellow means selected only).
+    if locked : Rectangle {
+        width: 12px;
+        height: 10px;
+        x: Theme.space-8 + (Theme.min-touch - 12px) / 2;
+        y: (parent.height - 10px) / 2 + 2px;
+        background: Theme.muted;
+        border-radius: 1px;
+    }
+
+    if locked : Rectangle {
+        width: 8px;
+        height: 6px;
+        x: Theme.space-8 + (Theme.min-touch - 8px) / 2;
+        y: (parent.height - 10px) / 2 - 2px;
+        border-width: 1px;
+        border-color: Theme.muted;
+        border-radius: 2px;
+        background: transparent;
+    }
+
+    if !locked : CheckBox {
+        checked: root.selected ? 1 : 0;
+        x: Theme.space-8;
+        y: (parent.height - Theme.min-touch) / 2;
+        toggled(value) => {
+            if value == 1 {
+                root.toggle-requested();
+            }
+        }
+    }
+
+    Rectangle {
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        x: Theme.space-16 + Theme.min-touch + Theme.space-12;
+        y: (parent.height - Theme.icon-size) / 2;
+        background: Theme.icon-background;
+        border-radius: Theme.radius-control;
+    }
+
+    if icon-letter != "" : Text {
+        text: root.icon-letter;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        color: Theme.ink;
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        x: Theme.space-16 + Theme.min-touch + Theme.space-12;
+        y: (parent.height - Theme.icon-size) / 2;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+
+    VerticalLayout {
+        x: Theme.space-16 + Theme.min-touch + Theme.space-12 + Theme.icon-size + Theme.space-12;
+        y: 0;
+        width: max(0px, parent.width - 28px - Theme.min-touch - Theme.space-12 - Theme.icon-size - Theme.space-12 - Theme.space-16 - (root.narrow ? 0px : 110px + Theme.space-16) - 120px - Theme.space-16 - 128px);
+        height: parent.height;
+        alignment: LayoutAlignment.center;
+
+        Text {
+            text: root.title;
+            font-family: Theme.font-family;
+            font-size: Theme.size-body;
+            font-weight: Theme.weight-medium;
+            color: Theme.ink;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.subtitle;
+            font-family: Theme.font-family;
+            font-size: Theme.size-secondary;
+            color: Theme.muted;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: elide;
+        }
+    }
+
+    if tag != "" && !root.narrow : Text {
+        text: root.tag;
+        font-family: Theme.font-family;
+        font-size: Theme.size-secondary;
+        color: Theme.muted;
+        x: parent.width - 28px - 128px - Theme.space-16 - 120px - Theme.space-16 - 110px;
+        y: 0;
+        width: 110px;
+        height: parent.height;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    Text {
+        text: root.size-text;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        color: Theme.ink;
+        x: parent.width - 28px - 128px - Theme.space-16 - 120px;
+        y: 0;
+        width: 120px;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.right;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    Text {
+        text: root.installed-text;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        color: Theme.ink;
+        x: parent.width - 28px - 128px;
+        y: 0;
+        width: 128px;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.right;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.row-clicked(); }
+    }
+}
+
+// AppsPage: header, toolbar, the filtered list, the details panel
+// and the seven section 8 states (first scan, results, empty, no
+// search matches, partly failed scan, fully failed scan, needs
+// administrator rights).
+export component AppsPage {
+    in property <[AppRecord]> apps;
+    in property <int> total-count: 1000;
+    in property <string> page-title: "Apps";
+    in property <bool> compact: false;
+    in property <bool> needs-admin: false;
+    // Scan state: 0 scanning, 1 results, 2 empty, 3 no matches,
+    // 4 partly failed, 5 failed, 6 needs administrator rights.
+    in property <int> scan-state: 1;
+    in property <string> scan-message: "";
+    in property <string> found-count: "";
+    in property <string> failed-count: "";
+    in property <string> selected-summary: "";
+    in property <bool> has-hidden-selection: false;
+    in property <bool> filter-active: false;
+
+    in-out property <string> search-text: "";
+    in-out property <int> sort-key: 0;
+    in-out property <int> sort-direction: -1;
+    in-out property <bool> filter-store: false;
+    in-out property <bool> filter-steam: false;
+    in-out property <bool> filter-registry: false;
+    in-out property <bool> filter-unregistered: false;
+    in-out property <bool> filter-large: false;
+    in-out property <bool> filter-small: false;
+    in-out property <bool> filter-recent: false;
+    in-out property <bool> filter-old: false;
+    in-out property <bool> filter-unused-folders: false;
+    in-out property <bool> filter-system: false;
+    in-out property <bool> filter-quiet: false;
+
+    callback rescan-requested();
+    callback toggle-filter-menu();
+    callback sort-requested(int);
+    callback toggle-requested(int);
+    callback range-requested(int, int);
+    callback select-all-requested();
+    callback invert-requested();
+    callback clear-requested();
+    callback details-requested(int);
+    callback details-closed();
+    callback tray-summary-requested();
+    callback admin-required();
+
+    in-out property <int> anchor-index: -1;
+    in-out property <int> details-index: -1;
+    in property <bool> filter-menu-shown: false;
+    in-out property <bool> shift-held: false;
+
+    in property <int> selected-count: 0;
+
+    property <bool> has-details: root.details-index >= 0 && root.details-index < root.apps.length;
+
+    property <[MenuItem]> filter-items: [
+        { title: "Store apps", checked: root.filter-store, enabled: true },
+        { title: "Steam games", checked: root.filter-steam, enabled: true },
+        { title: "Registry apps", checked: root.filter-registry, enabled: true },
+        { title: "Not registered", checked: root.filter-unregistered, enabled: true },
+        { title: "Size: 1 GB and over", checked: root.filter-large, enabled: true },
+        { title: "Size: under 1 GB", checked: root.filter-small, enabled: true },
+        { title: "Installed since 2024", checked: root.filter-recent, enabled: true },
+        { title: "Installed before 2024", checked: root.filter-old, enabled: true },
+        { title: "Unused program folders", checked: root.filter-unused-folders, enabled: true },
+        { title: "System items", checked: root.filter-system, enabled: true },
+        { title: "Can be removed quietly", checked: root.filter-quiet, enabled: true },
+    ];
+
+    function apply-filter(index: int) {
+        if index == 0 { root.filter-store = !root.filter-store; }
+        else if index == 1 { root.filter-steam = !root.filter-steam; }
+        else if index == 2 { root.filter-registry = !root.filter-registry; }
+        else if index == 3 { root.filter-unregistered = !root.filter-unregistered; }
+        else if index == 4 { root.filter-large = !root.filter-large; }
+        else if index == 5 { root.filter-small = !root.filter-small; }
+        else if index == 6 { root.filter-recent = !root.filter-recent; }
+        else if index == 7 { root.filter-old = !root.filter-old; }
+        else if index == 8 { root.filter-unused-folders = !root.filter-unused-folders; }
+        else if index == 9 { root.filter-system = !root.filter-system; }
+        else if index == 10 { root.filter-quiet = !root.filter-quiet; }
+    }
+
+    function clear-filters() {
+        root.search-text = "";
+        root.filter-store = false;
+        root.filter-steam = false;
+        root.filter-registry = false;
+        root.filter-unregistered = false;
+        root.filter-large = false;
+        root.filter-small = false;
+        root.filter-recent = false;
+        root.filter-old = false;
+        root.filter-unused-folders = false;
+        root.filter-system = false;
+        root.filter-quiet = false;
+    }
+
+    function on-row-toggled(index: int) {
+        if root.shift-held && root.anchor-index >= 0 {
+            root.range-requested(root.anchor-index, index);
+        } else {
+            root.toggle-requested(index);
+            root.anchor-index = index;
+        }
+    }
+
+    forward-focus: scope;
+
+    scope := FocusScope {
+        vertical-stretch: 1;
+        horizontal-stretch: 1;
+
+        KeyBinding {
+            keys: @keys(Control + F);
+            activated => { search-field.focus-search(); }
+        }
+
+        KeyBinding {
+            keys: @keys(Control + A);
+            activated => { root.select-all-requested(); }
+        }
+
+        KeyBinding {
+            keys: @keys(F5);
+            activated => { root.rescan-requested(); }
+        }
+
+        KeyBinding {
+            keys: @keys(Escape);
+            activated => {
+                if root.filter-menu-shown {
+                    root.toggle-filter-menu();
+                } else if root.details-index >= 0 {
+                    root.details-index = -1;
+                    root.details-closed();
+                }
+            }
+        }
+
+        key-pressed(event) => {
+            root.shift-held = event.modifiers.shift;
+            if root.details-index >= 0 && event.text == " " {
+                root.toggle-requested(root.details-index);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+
+        key-released(event) => {
+            root.shift-held = event.modifiers.shift;
+            return EventResult.reject;
+        }
+
+        VerticalLayout {
+            padding-left: Theme.space-32;
+            padding-right: Theme.space-32;
+            padding-top: Theme.space-24;
+            padding-bottom: Theme.space-24;
+            spacing: Theme.space-16;
+
+            HorizontalLayout {
+                alignment: LayoutAlignment.space-between;
+
+                Label {
+                    text: root.page-title;
+                    role: 3;
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.space-12;
+                    alignment: LayoutAlignment.end;
+
+                    search-field := SearchField {
+                        text <=> root.search-text;
+                        placeholder: "Search " + root.total-count + " apps";
+                        width: 280px;
+                    }
+
+                    Button {
+                        text: "Filter";
+                        clicked => { root.toggle-filter-menu(); }
+                    }
+
+                    Button {
+                        text: "Refresh";
+                        label: "Refresh";
+                        clicked => { root.rescan-requested(); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: LayoutAlignment.space-between;
+
+                Label {
+                    text: root.selected-summary;
+                    role: 1;
+                }
+
+                Label {
+                    text: root.filter-system ? "System items are hidden" : "";
+                    role: 1;
+                    label-color: Theme.muted;
+                }
+            }
+
+            if root.scan-state == 0 : VerticalLayout {
+                spacing: Theme.space-8;
+
+                ProgressLine { indeterminate: true; }
+
+                Label {
+                    text: root.scan-message != "" ? root.scan-message : "Scanning for apps...";
+                    role: 1;
+                    label-color: Theme.muted;
+                }
+            }
+
+            if root.scan-state == 2 : VerticalLayout {
+                spacing: Theme.space-8;
+
+                Label {
+                    text: "No apps found";
+                    role: 2;
+                }
+
+                Label {
+                    text: "Nothing was found on this PC. Check your scan sources in Settings, or scan again.";
+                    role: 1;
+                    label-color: Theme.muted;
+                }
+
+                Button {
+                    text: "Scan again";
+                    primary: true;
+                    clicked => { root.rescan-requested(); }
+                }
+            }
+
+            if root.scan-state == 3 : VerticalLayout {
+                spacing: Theme.space-8;
+
+                Label {
+                    text: "No apps match";
+                    role: 2;
+                }
+
+                Label {
+                    text: "No apps match the current search or filter. Try a different search or clear the filter.";
+                    role: 1;
+                    label-color: Theme.muted;
+                }
+
+                Button {
+                    text: "Clear search and filter";
+                    clicked => { root.clear-filters(); }
+                }
+            }
+
+            if root.scan-state == 4 : VerticalLayout {
+                spacing: Theme.space-8;
+
+                Label {
+                    text: "Partly failed scan";
+                    role: 2;
+                }
+
+                Label {
+                    text: root.scan-message != "" ? root.scan-message : "Some sources could not be read. The apps shown below are from the sources that worked.";
+                    role: 1;
+                    label-color: Theme.muted;
+                }
+
+                Button {
+                    text: "Scan again";
+                    clicked => { root.rescan-requested(); }
+                }
+            }
+
+            if root.scan-state == 5 : VerticalLayout {
+                spacing: Theme.space-8;
+
+                Label {
+                    text: "Scan failed";
+                    role: 2;
+                }
+
+                Label {
+                    text: root.scan-message != "" ? root.scan-message : "The scan could not read any source. Check that the scan sources are available, then scan again.";
+                    role: 1;
+                    label-color: Theme.muted;
+                }
+
+                Button {
+                    text: "Scan again";
+                    primary: true;
+                    clicked => { root.rescan-requested(); }
+                }
+            }
+
+            if root.scan-state == 6 : VerticalLayout {
+                spacing: Theme.space-8;
+
+                Label {
+                    text: "Administrator rights needed";
+                    role: 2;
+                }
+
+                Label {
+                    text: root.scan-message != "" ? root.scan-message : "Some apps are registered for administrators. Start UpkeepMe as administrator to see them.";
+                    role: 1;
+                    label-color: Theme.muted;
+                }
+
+                Button {
+                    text: "Start as administrator";
+                    primary: true;
+                    clicked => { root.admin-required(); }
+                }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    horizontal-stretch: 1;
+
+                    if root.scan-state == 1 || root.scan-state == 4 : Rectangle {
+                        height: Theme.control-height;
+
+                        CheckBox {
+                            checked: root.apps.length == 0 ? 0 : root.selected-count == root.apps.length ? 1 : root.selected-count > 0 ? -1 : 0;
+                            x: Theme.space-8;
+                            y: (parent.height - Theme.min-touch) / 2;
+                            toggled(value) => {
+                                if value == 1 {
+                                    root.select-all-requested();
+                                } else {
+                                    root.clear-requested();
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: "Name";
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            color: Theme.muted;
+                            x: Theme.space-16 + Theme.min-touch + Theme.space-12 + Theme.icon-size + Theme.space-12;
+                            y: 0;
+                            width: 200px;
+                            height: parent.height;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+
+                        Button {
+                            text: root.sort-key == 0 ? "Size, largest first" : "Size";
+                            link: true;
+                            x: parent.width - 28px - 128px - Theme.space-16 - 120px;
+                            width: 120px;
+                            y: (parent.height - Theme.control-height) / 2;
+                            clicked => { root.sort-requested(0); }
+                        }
+
+                        Button {
+                            text: "Installed";
+                            link: true;
+                            x: parent.width - 28px - 128px;
+                            width: 128px;
+                            y: (parent.height - Theme.control-height) / 2;
+                            clicked => { root.sort-requested(1); }
+                        }
+
+                        if parent.width > 700px : Button {
+                            text: "Publisher";
+                            link: true;
+                            x: Theme.space-16 + Theme.min-touch + Theme.space-12 + Theme.icon-size + Theme.space-12 + 220px;
+                            y: (parent.height - Theme.control-height) / 2;
+                            clicked => { root.sort-requested(2); }
+                        }
+                    }
+
+                    if root.scan-state == 1 || root.scan-state == 4 : ListView {
+                        vertical-stretch: 1;
+
+                        for app[index] in root.apps : AppRow {
+                            selected: app.selected;
+                            compact: root.compact;
+                            narrow: root.has-details;
+                            locked: app.locked;
+                            icon-letter: app.icon-letter;
+                            title: app.name;
+                            subtitle: app.publisher;
+                            tag: app.tag;
+                            size-text: app.size;
+                            installed-text: app.installed;
+                            row-clicked => {
+                                root.details-index = index;
+                                root.details-requested(index);
+                            }
+                            toggle-requested => { root.on-row-toggled(index); }
+                        }
+                    }
+                }
+
+                if root.has-details : SidePanel {
+                    shown: true;
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        padding: Theme.space-16;
+                        spacing: Theme.space-12;
+
+                        Label {
+                            text: root.apps[root.details-index].name;
+                            role: 2;
+                        }
+
+                        Label {
+                            text: root.apps[root.details-index].publisher;
+                            role: 1;
+                            label-color: Theme.muted;
+                        }
+
+                        Rectangle { height: 1px; background: Theme.line; }
+
+                        Label { text: "Version " + root.apps[root.details-index].version; }
+                        Label { text: "Size " + root.apps[root.details-index].size; }
+                        Label { text: "Installed " + root.apps[root.details-index].installed; }
+                        Label { text: "Source " + root.apps[root.details-index].source; }
+                        Label { text: "Folder " + root.apps[root.details-index].folder; }
+                        Label { text: root.apps[root.details-index].removal; }
+
+                        if root.apps[root.details-index].locked : Label {
+                            text: "This app is locked and cannot be selected. Unlock it from its details to change that.";
+                            role: 1;
+                            label-color: Theme.amber;
+                        }
+
+                        Rectangle { height: 1px; background: Theme.line; }
+
+                        Button {
+                            text: root.apps[root.details-index].locked ? "Unlock" : "Lock";
+                            clicked => {
+                                debug("Toggle lock for " + root.apps[root.details-index].name);
+                            }
+                        }
+
+                        Button {
+                            text: "Open install folder";
+                            clicked => {
+                                debug("Open install folder for " + root.apps[root.details-index].name);
+                            }
+                        }
+
+                        Button {
+                            text: "Copy name";
+                            clicked => {
+                                debug("Copy name of " + root.apps[root.details-index].name);
+                            }
+                        }
+
+                        Button {
+                            text: "Close details";
+                            clicked => {
+                                root.details-index = -1;
+                                root.details-closed();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.has-hidden-selection : Label {
+                text: "Selected apps are hidden by this filter";
+                role: 1;
+                label-color: Theme.muted;
+            }
+        }
+    }
+
+    if root.filter-menu-shown : Menu {
+        items: root.filter-items;
+        shown: true;
+        menu-x: 800px;
+        menu-y: Theme.space-24 + 44px;
+        selected(index) => { root.apply-filter(index); }
+    }
+}

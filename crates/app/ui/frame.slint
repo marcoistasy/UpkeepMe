@@ -348,12 +348,14 @@ export component Shell inherits Window {
     in property <string> tray-count: "11";
     in property <string> tray-size: "38.4 GB";
     in property <string> tray-breakdown: "6 apps, 3 caches, 2 files";
-    in property <string> tray-empty-text: "Select items to build a plan.";
 
     callback navigated(int);
     callback tray-summary();
-    callback tray-cleared();
-    callback review-requested();
+    // Forwarded from the tray buttons and the Ctrl+Enter binding, so
+    // an inheriting page (MainWindow) can declare its own
+    // review-requested / tray-cleared and hook them in Rust.
+    callback forwarded-review-requested();
+    callback forwarded-tray-cleared();
     callback page-pressed(int);
 
     changed dark => {
@@ -371,7 +373,7 @@ export component Shell inherits Window {
     scope := FocusScope {
         KeyBinding {
             keys: @keys(Control + Return);
-            activated => { root.review-requested(); }
+            activated => { root.forwarded-review-requested(); }
         }
 
         VerticalLayout {
@@ -390,11 +392,17 @@ export component Shell inherits Window {
 
                 // The content page area. Callers place their page
                 // here; the background shows through where nothing
-                // is drawn.
+                // is drawn. The layout gives the page the area's
+                // geometry, since @children alone would place it at
+                // preferred size.
                 Rectangle {
                     background: Theme.canvas;
                     clip: true;
-                    @children
+                    horizontal-stretch: 1;
+
+                    VerticalLayout {
+                        @children
+                    }
                 }
             }
 
@@ -404,20 +412,13 @@ export component Shell inherits Window {
                 total-size: root.tray-size;
                 breakdown: root.tray-breakdown;
                 summary-clicked => { root.tray-summary(); }
-                cleared => { root.tray-cleared(); }
-                review-requested => { root.review-requested(); }
+                cleared => { root.forwarded-tray-cleared(); }
+                review-requested => { root.forwarded-review-requested(); }
             }
         }
     }
 
-    // Demo-only empty-tray hint, shown only when the tray is hidden
-    // and demo mode is on, so screenshots can show the frame without
-    // a selection. The Pages steps replace it with real content.
-    if root.demo && !root.tray-visible : Label {
-        text: root.tray-empty-text;
-        role: 1;
-        label-color: Theme.muted;
-        x: root.width < 1000px ? Theme.sidebar-width-compact + Theme.space-32 : Theme.sidebar-width + Theme.space-32;
-        y: root.height - Theme.space-32;
-    }
+    // The empty-tray hint from step 3 is gone: the Apps page (step
+    // 4a) owns the content area, and the tray itself appears when
+    // the first item is ticked.
 }
