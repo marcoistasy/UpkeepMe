@@ -8,23 +8,24 @@ Phase 0 done and approved.
 
 ## Last finished step
 
-Phase 1, step 1: `crates/app/ui/theme.slint` (every section 8 colour,
-type role, spacing step, corner, row height, sidebar/tray/panel widths,
-Chivo family name; light/dark resolved from a `dark` property),
-`crates/app/ui/controls.slint` (Button, CheckBox with partial state,
-Switch, SearchField, Label, Row, Menu, Tooltip, Tabs, Sheet, SidePanel,
-ProgressLine, LineChart; 2 px Petrol focus rings; theme values only —
-no raw colours in either file) and `crates/app/ui/gallery.slint` showing
-every control in every state, driven by public properties for
-`slint-viewer --load-data`. Screenshots in `docs/screens/`: gallery at
-1180x760 and 900x600 in light and dark, plus menu, sheet and side-panel
-variants. Verified: `slint-viewer --check` exits 0 for all three files,
-`scripts/ci.ps1` passes (fmt, clippy `-D warnings`, 0 tests), and the
-screenshots were viewed and fixed (layout `horizontal-stretch`/`vertical-stretch`
-defaults, `TouchArea.has-hover`, `PointerEventKind` probe, base-less
-component roots clipping `@children`).
+Phase 1, steps 1 and 2: step 1 built `crates/app/ui/theme.slint` (every
+section 8 colour, type role, spacing step, corner, row height,
+sidebar/tray/panel widths, Chivo family name; light/dark resolved from
+a `dark` property) and `crates/app/ui/controls.slint` (Button, CheckBox
+with partial state, Switch, SearchField, Label, Row, Menu, Tooltip,
+Tabs, Sheet, SidePanel, ProgressLine, LineChart; 2 px Petrol focus rings;
+theme values only — no raw colours in either file). Step 2 built
+`crates/app/ui/gallery.slint` showing every control in every state,
+driven by public properties for `slint-viewer --load-data`. Screenshots
+in `docs/screens/`: gallery at 1180x760 and 900x600 in light and dark,
+plus menu, sheet and side-panel variants. Verified: `slint-viewer
+--check` exits 0 for all three files, `scripts/ci.ps1` passes (fmt,
+clippy `-D warnings`, 0 tests), and the screenshots were viewed and fixed
+(layout `horizontal-stretch`/`vertical-stretch` defaults,
+`TouchArea.has-hover`, `PointerEventKind` probe, base-less component
+roots clipping `@children`).
 
-Open for step 1, recorded here rather than built ahead: Chivo font files
+Open for steps 1 and 2, recorded here rather than built ahead: Chivo font files
 are not yet in `ui/fonts/` (the theme names the family; the platform
 default stands in until the SIL OFL files land in
 `slint-project.json` `fonts`), and the window still uses the Phase 0
