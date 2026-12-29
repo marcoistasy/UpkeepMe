@@ -1,0 +1,12 @@
+[package]
+name = "care"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+core = { path = "../core" }
+platform = { path = "../platform" }
+safety = { path = "../safety" }

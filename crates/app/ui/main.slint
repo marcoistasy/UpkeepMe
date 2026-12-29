@@ -1,0 +1,28 @@
+export component MainWindow inherits Window {
+    title: "UpkeepMe";
+    preferred-width: 900px;
+    preferred-height: 600px;
+    min-width: 900px;
+    min-height: 600px;
+
+    Rectangle {
+        background: #f4f5f2;
+
+        Text {
+            x: 32px;
+            y: 28px;
+            text: "UpkeepMe";
+            font-size: 28px;
+            font-weight: 700;
+            color: #1a2329;
+        }
+
+        Text {
+            x: 32px;
+            y: 72px;
+            text: "Nothing to do yet. More pages come in the next phase.";
+            font-size: 14px;
+            color: #55636b;
+        }
+    }
+}

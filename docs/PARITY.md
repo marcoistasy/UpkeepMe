@@ -1,0 +1,43 @@
+# Parity: PLAN section 4 against the reference
+
+Status values: `not started`, `built`, `tested`. One row per feature in
+section 4 of `docs/PLAN.md`. Reference files are relative to `ref/bcu/source`
+or `ref/mole` as noted. The first phase that builds each item is noted.
+
+## From BCU
+
+| Feature | Reference file | Phase | Status |
+|---|---|---|---|
+| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | not started |
+| Store apps | `StoreAppHelper/AppManager.cs`, `UninstallTools/Factory/StoreAppFactory.cs` | 3 | not started |
+| Steam games | `UninstallTools/Factory/SteamFactory.cs` | 3 | not started |
+| Scoop and Chocolatey | `UninstallTools/Factory/ScoopFactory.cs`, `UninstallTools/Factory/ChocolateyFactory.cs` | 3 | not started |
+| Windows Features | `UninstallTools/Factory/WindowsFeatureFactory.cs` | 3 | not started |
+| Unregistered apps in program folders | `UninstallTools/Factory/DirectoryFactory.cs`, `Factory/InfoAdders/AppExecutablesSearcher.cs` | 3 | not started |
+| Search, filters, sorting, optional columns, per-app details | `UninstallTools/ApplicationUninstallerEntry.cs`, `UninstallTools/UninstallerType.cs` | 1, 3 | not started |
+| Multi-select: checkboxes, Shift ranges, Ctrl+A, invert | `BulkCrapUninstaller/Functions/AppUninstaller.cs` | 1 | not started |
+| Quiet bulk uninstall with skip, end, pause after current, status per app | `UninstallTools/Uninstaller/BulkUninstallTask.cs`, `UninstallTools/Uninstaller/BulkUninstallEntry.cs` | 4 | not started |
+| Leftover search with confidence ratings and reasons | `UninstallTools/Junk/Finders/`, `UninstallTools/Junk/Confidence/` | 5 | not started |
+| Detection of orphaned program folders | `UninstallTools/Junk/ProgramFilesOrphans.cs` | 5 | not started |
+| Startup manager: Run keys, startup folders, scheduled tasks, non-Microsoft services | `UninstallTools/Startup/` | 8 | not started |
+| Export of the app list to CSV and JSON | `BulkCrapUninstaller/Forms/Wizards/` | 9 | not started |
+| Optional restore point before a run | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 9 | not started |
+| Context menu: install folder, registry key, copy name or command, modify, search the web | `BulkCrapUninstaller/Forms/Windows/` | 9 | not started |
+
+## From Mole
+
+| Feature | Reference file | Phase | Status |
+|---|---|---|---|
+| Clean: temp files, logs, crash reports, browser, app, developer and game launcher caches, system items when elevated | `bin/clean.ps1`, `lib/clean/*.ps1`, `.claude/rules/clean.md` | 6 | not started |
+| Projects: build folders such as `node_modules`, `target`, `.venv` | `bin/purge.ps1`, `.claude/rules/purge.md` | 6 | not started |
+| Installers: old `.msi` files in Downloads | `bin/installer.ps1` | 6 | not started |
+| Storage: folder sizes, largest files, treemap | `cmd/analyze/scanner.go`, `dir_enum_windows.go`, `file_id_bitmap.go`, `protect_windows.go` | 7 | not started |
+| Tune-up: drive optimisation, DNS flush, ARP flush, disk health, system image check, SFC, Windows Update check | `bin/optimize.ps1`, `.claude/rules/optimize.md` | 8 | not started |
+| Status: CPU, memory, disk, network, battery, top processes, health score | `cmd/status/metrics_windows.go`, `metrics.go`, `metrics_health.go`, `collection.go` | 8 | not started |
+| Exclusion list obeyed by every deleting feature | `lib/core/base.ps1` | 2 | not started |
+| History of every operation | `lib/core/file_ops.ps1` | 2 | not started |
+
+## Safety (PLAN section 7)
+
+The thirteen numbered rules and the Program Files exception are built in
+Phase 2. Status is tracked in `docs/PROGRESS.md` until then.

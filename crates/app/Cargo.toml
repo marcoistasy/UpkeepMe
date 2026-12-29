@@ -1,0 +1,24 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "upkeepme"
+path = "src/main.rs"
+
+[dependencies]
+# Renamed: a dependency named `core` would shadow std's `core` in the
+# extern prelude, breaking the Slint-generated code.
+upkeepme_core = { package = "core", path = "../core" }
+platform = { path = "../platform" }
+safety = { path = "../safety" }
+apps = { path = "../apps" }
+care = { path = "../care" }
+slint = { version = "=1.19.1", features = ["backend-winit", "renderer-skia"] }
+
+[build-dependencies]
+slint-build = { version = "=1.19.1" }
