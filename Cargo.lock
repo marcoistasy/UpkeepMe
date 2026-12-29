@@ -218,20 +218,20 @@ version = "0.1.0"
 dependencies = [
  "apps",
  "care",
- "core",
  "platform",
  "safety",
  "slint",
  "slint-build",
+ "upkeepme-core",
 ]
 
 [[package]]
 name = "apps"
 version = "0.1.0"
 dependencies = [
- "core",
  "platform",
  "safety",
+ "upkeepme-core",
 ]
 
 [[package]]
@@ -668,9 +668,9 @@ dependencies = [
 name = "care"
 version = "0.1.0"
 dependencies = [
- "core",
  "platform",
  "safety",
+ "upkeepme-core",
 ]
 
 [[package]]
@@ -810,10 +810,6 @@ checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
 dependencies = [
  "unicode-segmentation",
 ]
-
-[[package]]
-name = "core"
-version = "0.1.0"
 
 [[package]]
 name = "core-foundation"
@@ -1663,9 +1659,9 @@ version = "0.1.0"
 dependencies = [
  "apps",
  "care",
- "core",
  "platform",
  "safety",
+ "upkeepme-core",
 ]
 
 [[package]]
@@ -3387,7 +3383,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 name = "platform"
 version = "0.1.0"
 dependencies = [
- "core",
+ "upkeepme-core",
 ]
 
 [[package]]
@@ -3792,8 +3788,8 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 name = "safety"
 version = "0.1.0"
 dependencies = [
- "core",
  "platform",
+ "upkeepme-core",
 ]
 
 [[package]]
@@ -4696,6 +4692,10 @@ name = "unty"
 version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
+
+[[package]]
+name = "upkeepme-core"
+version = "0.1.0"
 
 [[package]]
 name = "url"

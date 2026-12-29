@@ -11,9 +11,7 @@ name = "upkeepme"
 path = "src/main.rs"
 
 [dependencies]
-# Renamed: a dependency named `core` would shadow std's `core` in the
-# extern prelude, breaking the Slint-generated code.
-upkeepme_core = { package = "core", path = "../core" }
+upkeepme-core = { path = "../upkeepme-core" }
 platform = { path = "../platform" }
 safety = { path = "../safety" }
 apps = { path = "../apps" }

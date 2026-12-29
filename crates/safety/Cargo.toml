@@ -7,5 +7,5 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-core = { path = "../core" }
+upkeepme-core = { path = "../upkeepme-core" }
 platform = { path = "../platform" }

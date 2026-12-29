@@ -156,11 +156,11 @@ Do not reopen these. Each row is final for version 1.
 
 | Crate | Job | May depend on |
 |---|---|---|
-| `core` | Plain types, the tray and run plan, settings, formatting, the scoring rules. No Windows calls and no file access | nothing internal |
-| `platform` | Thin safe wrappers over Windows: registry, files, processes, Store packages, shell, services, tasks, metrics. The only crate that may use `unsafe` | `core` |
-| `safety` | Protected paths, exclusions, path identity, the only delete and recycle functions, the operation log | `core`, `platform` |
-| `apps` | Discovery, merging, uninstall commands, the queue, leftovers, startup | `core`, `platform`, `safety` |
-| `care` | Clean, projects, installers, storage, tune-up, status | `core`, `platform`, `safety` |
+| `upkeepme_core` | Plain types, the tray and run plan, settings, formatting, the scoring rules. No Windows calls and no file access. Named `upkeepme-core` because a package named `core` would shadow std's `core` in the extern prelude | nothing internal |
+| `platform` | Thin safe wrappers over Windows: registry, files, processes, Store packages, shell, services, tasks, metrics. The only crate that may use `unsafe` | `upkeepme_core` |
+| `safety` | Protected paths, exclusions, path identity, the only delete and recycle functions, the operation log | `upkeepme_core`, `platform` |
+| `apps` | Discovery, merging, uninstall commands, the queue, leftovers, startup | `upkeepme_core`, `platform`, `safety` |
+| `care` | Clean, projects, installers, storage, tune-up, status | `upkeepme_core`, `platform`, `safety` |
 | `helper` | A small elevated program for administrator steps | all except `app` |
 | `app` | The Slint GUI and its controllers | all except `helper` |
 

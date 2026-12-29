@@ -46,6 +46,7 @@ The development PC is someone's real computer.
 - Use only values from the theme file. No raw colours, sizes or font names in page files.
 - Yellow means selected and nothing else.
 - After each UI change, run `slint-viewer --check`, then take light and dark screenshots. If you can view images, look at them and fix what is wrong before continuing. If you cannot, ask the user to look.
+- The Slint edition is set in `crates/app/slint-project.json`. `build.rs` compiles the project folder, not the `.slint` file. When checking or taking a screenshot of a single `.slint` file, always pass `--project-root` with the app crate's folder (`crates/app`), so the project file is loaded. A `.slint` file given without `--project-root` does not load the project file. If the `slint!` macro is ever used, it needs its own `#[edition = "1.19"]` attribute because it never reads the project file.
 - Check for clipped text, uneven spacing, misaligned columns, missing focus rings and text that is too faint.
 - Do not add features, decoration, badges or animation that section 8 does not describe.
 
