@@ -125,6 +125,91 @@ def make_apps():
     return apps
 
 
+RUN_APPS = [
+    # name, size, icon letter (the Review reference picture's six apps)
+    ("PrintHub Companion", 812_000_000, "P"),
+    ("Starfall Tactics", 21_400_000_000, "S"),
+    ("Lumen Photo Editor", 4_600_000_000, "L"),
+    ("Orbit Meetings", 1_200_000_000, "O"),
+    ("SwiftZip Pro", 236_000_000, "S"),
+    ("Marlow Ink Monitor", 148_000_000, "M"),
+]
+
+RUN_REST = [
+    # name, size, icon letter (caches and files, after the leftover search)
+    ("Temporary files", 1_900_000_000, "T"),
+    ("Browser caches", 1_400_000_000, "B"),
+    ("Package downloads", 900_000_000, "P"),
+    ("field-recording-raw.wav", 3_600_000_000, "f"),
+    ("old-laptop-backup.zip", 2_200_000_000, "o"),
+]
+
+LEFTOVERS = [
+    # path, reason, kind, rating (0 Very good, 1 Good, 2 Questionable, 3 In use), size, selected, locked, icon letter
+    (r"C:\Program Files\PrintHub Companion", "Name matches exactly. No other app uses this folder.", "folder", 0, 64_000_000, True, False, "C"),
+    (r"AppData\Roaming\Orbit Meetings", "Name matches exactly. No other app uses this folder.", "folder", 0, 212_000_000, True, False, "A"),
+    (r"HKCU\Software\Kestrel Utilities\SwiftZip Pro", "Registry key. Name matches and sits under its publisher.", "registry", 1, None, True, False, "R"),
+    (r"C:\ProgramData\Marlow Printers", "Matches the publisher, not the app itself.", "folder", 2, 18_000_000, False, False, "C"),
+    (r"C:\Program Files\Kestrel Shared", "Still used by Kestrel Sync, so it stays.", "folder", 3, 41_000_000, False, True, "C"),
+]
+
+
+def run_item(name, size, letter, app):
+    return {
+        "name": name,
+        "size": format_size(size),
+        "icon-letter": letter,
+        "app": app,
+    }
+
+
+def make_run_data():
+    # The reference Run picture: item 4 of 11 (the current row is
+    # the 4th app, Orbit Meetings, flagged as Looks stuck), 2 done,
+    # 1 failed, 3 Waiting behind it.
+    return {
+        "run-app-items": [run_item(*entry, True) for entry in RUN_APPS],
+        "run-rest-items": [run_item(*entry, False) for entry in RUN_REST],
+        "run-current": 3,
+        "run-done-count": 2,
+        "run-failed-count": 1,
+        "run-skipped-count": 0,
+        "run-phase": 0,
+        "run-demo-step": 1,
+        "run-stuck-flag": True,
+        "run-shown": True,
+        "tray-mode": False,
+    }
+
+
+def make_finished_data():
+    # The reference Finished picture: 5 apps removed, 1 failed, 5
+    # leftovers with 3 picked and the In use one locked.
+    return {
+        "finished-summary": "Removed 5 apps and freed 28.0 GB",
+        "finished-recycle-note": "Another 276 MB is in the Recycle Bin. That space is freed when you empty it.",
+        "finished-leftovers": [
+            {
+                "path": path,
+                "reason": reason,
+                "kind": kind,
+                "rating": rating,
+                "size": format_size(size) if size is not None else "Unknown",
+                "selected": selected,
+                "locked": locked,
+                "icon-letter": letter,
+            }
+            for path, reason, kind, rating, size, selected, locked, letter in LEFTOVERS
+        ],
+        "finished-leftovers-title": "These apps left 5 things behind",
+        "finished-leftovers-note": "Nothing here is removed until you choose. The rating shows how sure UpkeepMe is that an item belongs to a removed app.",
+        "finished-footer-note": "Folders go to the Recycle Bin. The registry key is backed up first.",
+        "finished-remove-label": "Remove 3 leftovers",
+        "finished-shown": True,
+        "tray-mode": False,
+    }
+
+
 def write(name, extra, apps=None):
     data = {"apps": apps if apps is not None else make_apps()}
     data.update(extra)
@@ -236,6 +321,22 @@ def main():
     with open("docs/screens/review-data-dark.json", "w", encoding="utf-8") as handle:
         json.dump(dark_review, handle, indent=1)
     print("wrote docs/screens/review-data.json and review-data-dark.json")
+
+    # Run and Finished: the same data the Rust demo controller
+    # builds from upkeepme_core::demo, frozen mid-run and finished.
+    run_data = make_run_data()
+    with open("docs/screens/run-data.json", "w", encoding="utf-8") as handle:
+        json.dump(run_data, handle, indent=1)
+    dark_run = dict(run_data, **{"dark-mode": True})
+    with open("docs/screens/run-data-dark.json", "w", encoding="utf-8") as handle:
+        json.dump(dark_run, handle, indent=1)
+    finished_data = make_finished_data()
+    with open("docs/screens/finished-data.json", "w", encoding="utf-8") as handle:
+        json.dump(finished_data, handle, indent=1)
+    dark_finished = dict(finished_data, **{"dark-mode": True})
+    with open("docs/screens/finished-data-dark.json", "w", encoding="utf-8") as handle:
+        json.dump(dark_finished, handle, indent=1)
+    print("wrote docs/screens/run-data.json and finished-data.json")
 
 
 if __name__ == "__main__":

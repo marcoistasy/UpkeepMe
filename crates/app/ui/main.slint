@@ -10,6 +10,7 @@ import { Theme } from "theme.slint";
 import { Shell } from "frame.slint";
 import { AppsPage, AppRecord } from "apps.slint";
 import { ReviewItem } from "review.slint";
+import { RunItem, LeftoverItem } from "run.slint";
 
 export component MainWindow inherits Shell {
     in property <[AppRecord]> apps;
@@ -54,6 +55,32 @@ export component MainWindow inherits Shell {
     in property <string> review-run-label: "";
     in-out property <bool> review-shown: false;
     in-out property <bool> review-restore-point: false;
+    // Run view (step 4c): the Review list as a progress list in
+    // place, driven by the Timer in run.slint. Finished is the
+    // result screen with the leftovers. Both sit over the Apps
+    // page, like the Review sheet.
+    in property <[RunItem]> run-app-items;
+    in property <[RunItem]> run-rest-items;
+    in-out property <int> run-current: 0;
+    in-out property <int> run-done-count: 0;
+    in-out property <int> run-failed-count: 0;
+    in-out property <int> run-skipped-count: 0;
+    in-out property <int> run-phase: 0;
+    in-out property <string> run-phase-note: "";
+    in-out property <bool> run-pause-after: false;
+    in-out property <bool> run-shown: false;
+    in-out property <int> run-demo-step: 0;
+    in-out property <bool> run-stuck-flag: false;
+    // (the run/finished properties and callbacks are forwarded
+    // into AppsPage below, where the overlays live)
+    in property <string> finished-summary: "";
+    in property <string> finished-recycle-note: "";
+    in property <[LeftoverItem]> finished-leftovers;
+    in property <string> finished-leftovers-title: "";
+    in property <string> finished-leftovers-note: "";
+    in property <string> finished-footer-note: "";
+    in property <string> finished-remove-label: "";
+    in-out property <bool> finished-shown: false;
 
     callback rescan-requested();
     callback search-changed(string);
@@ -70,6 +97,18 @@ export component MainWindow inherits Shell {
     callback admin-required();
     callback remove-review-item(int);
     callback review-run-requested();
+    callback run-pause-after-requested(bool);
+    callback run-stop-requested();
+    callback run-try-window-requested(int);
+    callback run-keep-waiting-requested(int);
+    callback run-skip-requested(int);
+    callback run-end-requested(int);
+    callback run-finished-requested();
+    callback finished-remove-leftovers-requested();
+    callback finished-leave-requested();
+    callback finished-try-window-requested(int);
+    callback finished-toggle-leftover-requested(int);
+    callback finished-back-requested();
     // MainWindow's own Review and Clear, fired by the Shell's
     // forwarded-* callbacks through the handlers below.
     callback review-requested();
@@ -143,6 +182,26 @@ export component MainWindow inherits Shell {
         review-shown <=> root.review-shown;
         review-restore-point <=> root.review-restore-point;
         review-cover: root.review-shown;
+        run-app-items: root.run-app-items;
+        run-rest-items: root.run-rest-items;
+        run-current <=> root.run-current;
+        run-done-count <=> root.run-done-count;
+        run-failed-count <=> root.run-failed-count;
+        run-skipped-count <=> root.run-skipped-count;
+        run-phase <=> root.run-phase;
+        run-phase-note <=> root.run-phase-note;
+        run-pause-after <=> root.run-pause-after;
+        run-shown: root.run-shown;
+        run-demo-step <=> root.run-demo-step;
+        run-stuck-flag <=> root.run-stuck-flag;
+        finished-summary: root.finished-summary;
+        finished-recycle-note: root.finished-recycle-note;
+        finished-leftovers: root.finished-leftovers;
+        finished-leftovers-title: root.finished-leftovers-title;
+        finished-leftovers-note: root.finished-leftovers-note;
+        finished-footer-note: root.finished-footer-note;
+        finished-remove-label: root.finished-remove-label;
+        finished-shown: root.finished-shown;
 
         rescan-requested => { root.rescan-requested(); }
         sort-requested(key) => { root.sort-requested(key); }
@@ -158,5 +217,16 @@ export component MainWindow inherits Shell {
         remove-review-item(id) => { root.remove-review-item(id); }
         review-run-requested => { root.review-run-requested(); }
         toggle-filter-menu => { root.filter-menu-shown = !root.filter-menu-shown; }
+        run-pause-after-requested(checked) => { root.run-pause-after-requested(checked); }
+        run-stop-requested => { root.run-stop-requested(); }
+        run-try-window-requested(index) => { root.run-try-window-requested(index); }
+        run-keep-waiting-requested(index) => { root.run-keep-waiting-requested(index); }
+        run-skip-requested(index) => { root.run-skip-requested(index); }
+        run-end-requested(index) => { root.run-end-requested(index); }
+        run-finished-requested => { root.run-finished-requested(); }
+        finished-remove-leftovers-requested => { root.finished-remove-leftovers-requested(); }
+        finished-leave-requested => { root.finished-leave-requested(); }
+        finished-try-window-requested(index) => { root.finished-try-window-requested(index); }
+        finished-toggle-leftover-requested(index) => { root.finished-toggle-leftover-requested(index); }
     }
 }

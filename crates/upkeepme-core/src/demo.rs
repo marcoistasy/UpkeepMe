@@ -368,6 +368,177 @@ pub fn demo_review_extras() -> Vec<DemoReviewItem> {
     ]
 }
 
+/// One item in the demo run plan, from section 8, Run: uninstalls
+/// first, then the caches and files. `app` rows carry a lettered
+/// icon square; file and folder rows carry a plain glyph. The run
+/// state itself is derived from the row's position in the plan, so
+/// the demo script can fail one row and stall one row without
+/// extra data. Demo data only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DemoRunItem {
+    pub name: String,
+    pub size_bytes: u64,
+    pub icon_letter: String,
+    pub app: bool,
+}
+
+/// The run plan behind the reference Run picture
+/// (`docs/reference-screens/3-run-light.png`): the six apps from
+/// the Review picture, then the three caches and two files. Order
+/// is the run order from section 8: uninstalls, leftover search,
+/// caches, files. Demo data only.
+pub fn demo_run_plan() -> (Vec<DemoRunItem>, Vec<DemoRunItem>) {
+    let apps = vec![
+        DemoRunItem {
+            name: "PrintHub Companion".to_string(),
+            size_bytes: 812_000_000,
+            icon_letter: "P".to_string(),
+            app: true,
+        },
+        DemoRunItem {
+            name: "Starfall Tactics".to_string(),
+            size_bytes: 21_400_000_000,
+            icon_letter: "S".to_string(),
+            app: true,
+        },
+        DemoRunItem {
+            name: "Lumen Photo Editor".to_string(),
+            size_bytes: 4_600_000_000,
+            icon_letter: "L".to_string(),
+            app: true,
+        },
+        DemoRunItem {
+            name: "Orbit Meetings".to_string(),
+            size_bytes: 1_200_000_000,
+            icon_letter: "O".to_string(),
+            app: true,
+        },
+        DemoRunItem {
+            name: "SwiftZip Pro".to_string(),
+            size_bytes: 236_000_000,
+            icon_letter: "S".to_string(),
+            app: true,
+        },
+        DemoRunItem {
+            name: "Marlow Ink Monitor".to_string(),
+            size_bytes: 148_000_000,
+            icon_letter: "M".to_string(),
+            app: true,
+        },
+    ];
+    // First letters stand in for folder and file icons, as the
+    // Review extras do.
+    let rest = vec![
+        DemoRunItem {
+            name: "Temporary files".to_string(),
+            size_bytes: 1_900_000_000,
+            icon_letter: "T".to_string(),
+            app: false,
+        },
+        DemoRunItem {
+            name: "Browser caches".to_string(),
+            size_bytes: 1_400_000_000,
+            icon_letter: "B".to_string(),
+            app: false,
+        },
+        DemoRunItem {
+            name: "Package downloads".to_string(),
+            size_bytes: 900_000_000,
+            icon_letter: "P".to_string(),
+            app: false,
+        },
+        DemoRunItem {
+            name: "field-recording-raw.wav".to_string(),
+            size_bytes: 3_600_000_000,
+            icon_letter: "f".to_string(),
+            app: false,
+        },
+        DemoRunItem {
+            name: "old-laptop-backup.zip".to_string(),
+            size_bytes: 2_200_000_000,
+            icon_letter: "o".to_string(),
+            app: false,
+        },
+    ];
+    (apps, rest)
+}
+
+/// One leftover found after the uninstalls, from section 8,
+/// Finished: a path, the reason it was flagged, a confidence
+/// rating and a size. `rating` is 0 Very good, 1 Good, 2
+/// Questionable, 3 In use. Demo data only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DemoLeftover {
+    pub path: String,
+    pub reason: String,
+    /// "folder", "registry" or "file".
+    pub kind: String,
+    pub rating: i32,
+    pub size_bytes: Option<u64>,
+    pub selected: bool,
+    pub locked: bool,
+    /// Letter standing in for the folder or registry icon, as in
+    /// the Review sheet.
+    pub icon_letter: String,
+}
+
+/// The five leftovers from the Finished reference picture
+/// (`docs/reference-screens/4-finished-light.png`). Demo data only.
+pub fn demo_leftovers() -> Vec<DemoLeftover> {
+    vec![
+        DemoLeftover {
+            path: r"C:\Program Files\PrintHub Companion".to_string(),
+            reason: "Name matches exactly. No other app uses this folder.".to_string(),
+            kind: "folder".to_string(),
+            rating: 0,
+            size_bytes: Some(64_000_000),
+            selected: true,
+            locked: false,
+            icon_letter: "C".to_string(),
+        },
+        DemoLeftover {
+            path: r"AppData\Roaming\Orbit Meetings".to_string(),
+            reason: "Name matches exactly. No other app uses this folder.".to_string(),
+            kind: "folder".to_string(),
+            rating: 0,
+            size_bytes: Some(212_000_000),
+            selected: true,
+            locked: false,
+            icon_letter: "A".to_string(),
+        },
+        DemoLeftover {
+            path: r"HKCU\Software\Kestrel Utilities\SwiftZip Pro".to_string(),
+            reason: "Registry key. Name matches and sits under its publisher.".to_string(),
+            kind: "registry".to_string(),
+            rating: 1,
+            size_bytes: None,
+            selected: true,
+            locked: false,
+            icon_letter: "R".to_string(),
+        },
+        DemoLeftover {
+            path: r"C:\ProgramData\Marlow Printers".to_string(),
+            reason: "Matches the publisher, not the app itself.".to_string(),
+            kind: "folder".to_string(),
+            rating: 2,
+            size_bytes: Some(18_000_000),
+            selected: false,
+            locked: false,
+            icon_letter: "C".to_string(),
+        },
+        DemoLeftover {
+            path: r"C:\Program Files\Kestrel Shared".to_string(),
+            reason: "Still used by Kestrel Sync, so it stays.".to_string(),
+            kind: "folder".to_string(),
+            rating: 3,
+            size_bytes: Some(41_000_000),
+            selected: false,
+            locked: true,
+            icon_letter: "C".to_string(),
+        },
+    ]
+}
+
 /// Formats a byte count the way the Apps page shows it: "21.4 GB",
 /// "964 MB", "148 MB", "3 MB". Demo data only.
 pub fn format_size(bytes: u64) -> String {
@@ -439,10 +610,39 @@ mod tests {
     fn base_apps_carry_the_review_warnings() {
         let apps = demo_apps();
         assert!(apps[5].running);
-        assert!(apps[5].needs_admin == false);
+        assert!(!apps[5].needs_admin);
         assert!(apps[7].needs_admin);
         assert_eq!(apps[7].publisher, apps[12].publisher);
         assert!(!apps[0].running);
+    }
+
+    #[test]
+    fn run_plan_matches_the_run_reference_picture() {
+        let (apps, rest) = demo_run_plan();
+        assert_eq!(apps.len(), 6);
+        assert_eq!(rest.len(), 5);
+        assert_eq!(apps[0].name, "PrintHub Companion");
+        assert_eq!(apps[2].name, "Lumen Photo Editor");
+        assert_eq!(apps[3].name, "Orbit Meetings");
+        assert!(apps.iter().all(|item| item.app));
+        assert!(rest.iter().all(|item| !item.app));
+        assert_eq!(rest[4].name, "old-laptop-backup.zip");
+    }
+
+    #[test]
+    fn leftovers_match_the_finished_reference_picture() {
+        let leftovers = demo_leftovers();
+        assert_eq!(leftovers.len(), 5);
+        assert_eq!(leftovers[0].rating, 0);
+        assert!(leftovers[0].selected);
+        assert_eq!(leftovers[2].kind, "registry");
+        // Unknown sizes stay unknown, not zero.
+        assert_eq!(leftovers[2].size_bytes, None);
+        assert_eq!(leftovers[3].rating, 2);
+        assert!(!leftovers[3].selected);
+        assert_eq!(leftovers[4].rating, 3);
+        assert!(leftovers[4].locked);
+        assert_eq!(leftovers.iter().filter(|item| item.selected).count(), 3);
     }
 
     #[test]

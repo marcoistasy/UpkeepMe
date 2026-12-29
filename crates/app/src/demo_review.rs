@@ -52,9 +52,9 @@ impl ReviewController {
                 .zip(selected.iter())
                 .find(|(o, sel)| **sel && o.publisher == app.publisher && o.name != app.name)
                 .map(|(o, _)| o.name.clone());
-            return other
+            other
                 .map(|name| format!("Also from {}, like {}", app.publisher.as_str(), name))
-                .unwrap_or_default();
+                .unwrap_or_default()
         }
     }
 
@@ -121,9 +121,7 @@ impl ReviewController {
                 format_size(recycle_total + permanent_total)
             )
         } else {
-            format!(
-                "Uninstall {apps_count} apps and remove {extras_count} items"
-            )
+            format!("Uninstall {apps_count} apps and remove {extras_count} items")
         };
 
         window.set_uninstall_items(ModelRc::new(VecModel::from(uninstall)));
@@ -183,7 +181,10 @@ mod tests {
     #[test]
     fn removal_method_matches_the_page() {
         let apps = upkeepme_core::demo::demo_apps();
-        assert_eq!(ReviewController::removal_method(&apps[0]), "Handled by Steam");
+        assert_eq!(
+            ReviewController::removal_method(&apps[0]),
+            "Handled by Steam"
+        );
         assert_eq!(ReviewController::removal_method(&apps[3]), "Locked");
         assert!(matches!(
             ReviewController::removal_method(&apps[1]),

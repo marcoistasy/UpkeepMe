@@ -7,6 +7,7 @@ import { Theme } from "theme.slint";
 import { Button, CheckBox, Switch, SearchField, Label, Row, Menu, Tooltip, Tabs, Sheet, SidePanel, ProgressLine, LineChart, MenuItem } from "controls.slint";
 import { AppRow } from "apps.slint";
 import { ReviewRow } from "review.slint";
+import { RunRow, LeftoverRow } from "run.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 
 export component Gallery inherits Window {
@@ -294,6 +295,107 @@ export component Gallery inherits Window {
                         size: "1.9 GB";
                         dangerous: true;
                         remove-requested => { debug("ReviewRow removed"); }
+                    }
+
+                    Label { text: "Run rows (Run view)"; role: 2; }
+
+                    RunRow {
+                        width: 640px;
+                        icon-letter: "S";
+                        name: "Starfall Tactics";
+                        size: "21.4 GB";
+                        state: 2;
+                    }
+
+                    RunRow {
+                        width: 640px;
+                        icon-letter: "C";
+                        name: "Cadence Studio 12";
+                        size: "9.8 GB";
+                        state: 1;
+                    }
+
+                    RunRow {
+                        width: 640px;
+                        icon-letter: "L";
+                        name: "Lumen Photo Editor";
+                        size: "4.6 GB";
+                        state: 4;
+                        action: 1;
+                    }
+
+                    RunRow {
+                        width: 640px;
+                        icon-letter: "O";
+                        name: "Orbit Meetings";
+                        size: "1.2 GB";
+                        state: 5;
+                        action: 2;
+                    }
+
+                    RunRow {
+                        width: 640px;
+                        icon-letter: "S";
+                        name: "SwiftZip Pro";
+                        size: "236 MB";
+                        state: 0;
+                    }
+
+                    RunRow {
+                        width: 640px;
+                        app: false;
+                        icon-letter: "T";
+                        name: "Temporary files";
+                        size: "1.9 GB";
+                        state: 3;
+                    }
+
+                    Label { text: "Leftover rows (Finished screen)"; role: 2; }
+
+                    LeftoverRow {
+                        width: 640px;
+                        path: "C:\\Program Files\\PrintHub Companion";
+                        reason: "Name matches exactly. No other app uses this folder.";
+                        kind: "folder";
+                        rating: 0;
+                        size: "64 MB";
+                        selected: true;
+                        icon-letter: "C";
+                        toggle-requested => { debug("Leftover toggled"); }
+                    }
+
+                    LeftoverRow {
+                        width: 640px;
+                        path: "HKCU\\Software\\Kestrel Utilities\\SwiftZip Pro";
+                        reason: "Registry key. Name matches and sits under its publisher.";
+                        kind: "registry";
+                        rating: 1;
+                        size: "Unknown";
+                        selected: true;
+                        icon-letter: "R";
+                        toggle-requested => { debug("Leftover toggled"); }
+                    }
+
+                    LeftoverRow {
+                        width: 640px;
+                        path: "C:\\ProgramData\\Marlow Printers";
+                        reason: "Matches the publisher, not the app itself.";
+                        kind: "folder";
+                        rating: 2;
+                        size: "18 MB";
+                        icon-letter: "C";
+                        toggle-requested => { debug("Leftover toggled"); }
+                    }
+
+                    LeftoverRow {
+                        width: 640px;
+                        path: "C:\\Program Files\\Kestrel Shared";
+                        reason: "Still used by Kestrel Sync, so it stays.";
+                        kind: "folder";
+                        rating: 3;
+                        size: "41 MB";
+                        locked: true;
+                        icon-letter: "C";
                     }
 
                     Label { text: "Colour roles"; role: 2; }

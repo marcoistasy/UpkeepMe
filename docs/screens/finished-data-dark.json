@@ -1,0 +1,63 @@
+{
+ "finished-summary": "Removed 5 apps and freed 28.0 GB",
+ "finished-recycle-note": "Another 276 MB is in the Recycle Bin. That space is freed when you empty it.",
+ "finished-leftovers": [
+  {
+   "path": "C:\\Program Files\\PrintHub Companion",
+   "reason": "Name matches exactly. No other app uses this folder.",
+   "kind": "folder",
+   "rating": 0,
+   "size": "64 MB",
+   "selected": true,
+   "locked": false,
+   "icon-letter": "C"
+  },
+  {
+   "path": "AppData\\Roaming\\Orbit Meetings",
+   "reason": "Name matches exactly. No other app uses this folder.",
+   "kind": "folder",
+   "rating": 0,
+   "size": "212 MB",
+   "selected": true,
+   "locked": false,
+   "icon-letter": "A"
+  },
+  {
+   "path": "HKCU\\Software\\Kestrel Utilities\\SwiftZip Pro",
+   "reason": "Registry key. Name matches and sits under its publisher.",
+   "kind": "registry",
+   "rating": 1,
+   "size": "Unknown",
+   "selected": true,
+   "locked": false,
+   "icon-letter": "R"
+  },
+  {
+   "path": "C:\\ProgramData\\Marlow Printers",
+   "reason": "Matches the publisher, not the app itself.",
+   "kind": "folder",
+   "rating": 2,
+   "size": "18 MB",
+   "selected": false,
+   "locked": false,
+   "icon-letter": "C"
+  },
+  {
+   "path": "C:\\Program Files\\Kestrel Shared",
+   "reason": "Still used by Kestrel Sync, so it stays.",
+   "kind": "folder",
+   "rating": 3,
+   "size": "41 MB",
+   "selected": false,
+   "locked": true,
+   "icon-letter": "C"
+  }
+ ],
+ "finished-leftovers-title": "These apps left 5 things behind",
+ "finished-leftovers-note": "Nothing here is removed until you choose. The rating shows how sure UpkeepMe is that an item belongs to a removed app.",
+ "finished-footer-note": "Folders go to the Recycle Bin. The registry key is backed up first.",
+ "finished-remove-label": "Remove 3 leftovers",
+ "finished-shown": true,
+ "tray-mode": false,
+ "dark-mode": true
+}

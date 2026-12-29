@@ -1,0 +1,896 @@
+// Run view and Finished screen (Phase 1, step 4c): the Review list
+// turned into a progress list in place, and the result screen with
+// leftovers, from section 8, "The tray, Review and Run", and the
+// reference pictures in docs/reference-screens
+// (3-run-light.png, 3-run-dark.png, 4-finished-light.png,
+// 4-finished-dark.png). Demo data only: every row arrives through
+// public properties, so slint-viewer loads it with --load-data and
+// Rust feeds it from upkeepme_core::demo in --demo mode. Nothing here
+// touches the registry, files or processes.
+//
+// Reused base controls: Label, Button, CheckBox, ProgressLine. Two
+// new controls, RunRow and LeftoverRow, because a run row carries a
+// status plus a detail line and action buttons, and a leftover row
+// carries a tick, a path, a reason and a confidence rating, which fit
+// neither Row nor ReviewRow. A Timer drives the demo run forward
+// when it is shown, so the live run works from the mouse and the
+// keyboard alone without a Rust thread; real runs (Phase 4) drive
+// the same properties from a worker thread instead.
+//
+// Order: uninstalls, then leftover search, then caches, then files.
+// Each row shows Waiting, Removing, Done, Skipped, Failed or Looks
+// stuck. Failures explain themselves in one line and offer the next
+// step. Controls: Pause after this one, and Stop, which finishes the
+// current item safely. Leftovers appear at the end as a separate
+// list with a separate button; they never join a deletion the user
+// already confirmed. Space counts as freed only when it is: Recycle
+// Bin items are reported separately, and "Unknown" sizes stay
+// "Unknown".
+//
+// Keyboard: Tab reaches every action button in the list and both
+// footer buttons; Space or Enter activates the focused one. Esc goes
+// back to the Apps page, except while a run is going, where the
+// footer controls are the way out.
+//
+// Demo timing note: the demo run walks through a fixed script (one
+// failure, one stall) so every state is visible; the stall is a
+// demo stand-in for BCU's idle test (section 5). No animation is
+// used for progress; only the tray rise and row settling from
+// section 8, Motion, exist elsewhere.
+
+import { Theme } from "theme.slint";
+import { Label, Button, CheckBox, ProgressLine } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// RunRow states: 0 Waiting, 1 Removing, 2 Done, 3 Skipped, 4 Failed, 5 Looks stuck.
+// The scripted failure and stall are app rows 2 and 3 of the demo
+// plan (the Review reference picture's six apps); the states are
+// derived from the row's position in the plan, so the demo data
+// only needs the names and sizes.
+export struct RunItem {
+    name: string,
+    size: string,
+    // "app" rows carry a lettered icon square; file and folder
+    // rows carry a plain glyph.
+    icon-letter: string,
+    app: bool,
+}
+
+// LeftoverItem ratings: 0 Very good, 1 Good, 2 Questionable, 3 In use.
+export struct LeftoverItem {
+    path: string,
+    reason: string,
+    // "folder", "registry" or "file".
+    kind: string,
+    rating: int,
+    size: string,
+    selected: bool,
+    // Locked items are still used by another app, so they stay.
+    locked: bool,
+    // Letter standing in for the folder or registry icon, as in
+    // the Review sheet; box glyphs render as tick boxes in the
+    // fallback font.
+    icon-letter: string,
+}
+
+// RunRow: one progress line. Icon, name, size right-aligned, and
+// the status word with a small marker beside it. Failed and Looks
+// stuck rows grow a second line: the explanation in Muted, and the
+// next step buttons right-aligned.
+export component RunRow {
+    in property <string> icon-letter: "";
+    in property <bool> app: true;
+    in property <string> name: "";
+    in property <string> size: "";
+    in property <int> state: 0;
+    in property <string> detail: "";
+    in property <int> action: 0;
+
+    callback try-window-requested();
+    callback keep-waiting-requested();
+    callback skip-requested();
+    callback end-requested();
+
+    property <bool> expanded: state == 4 || state == 5;
+    property <string> status-text: state == 1 ? "Removing"
+        : state == 2 ? "Done"
+        : state == 3 ? "Skipped"
+        : state == 4 ? "Failed"
+        : state == 5 ? "Looks stuck" : "Waiting";
+    property <color> status-color: state == 1 ? Theme.ink
+        : state == 2 ? Theme.moss
+        : state == 4 ? Theme.rust
+        : state == 5 ? Theme.amber : Theme.muted;
+    property <string> marker: state == 1 ? "…"
+        : state == 2 ? "✓"
+        : state == 4 ? "×"
+        : state == 5 ? "⚠"
+        : state == 3 ? "–" : "○";
+
+    height: expanded ? 132px : Theme.row-height;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+
+    if app : Rectangle {
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        x: Theme.space-16;
+        y: Theme.space-8;
+        background: Theme.icon-background;
+        border-radius: Theme.radius-control;
+    }
+
+    if app && icon-letter != "" : Text {
+        text: root.icon-letter;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        color: Theme.ink;
+        x: Theme.space-16;
+        y: Theme.space-8;
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+
+    if !app : Text {
+        text: icon-letter != "" ? icon-letter : "▢";
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        color: Theme.muted;
+        x: Theme.space-16;
+        y: 0;
+        width: Theme.icon-size;
+        height: Theme.row-height;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+
+    Text {
+        text: root.name;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        color: Theme.ink;
+        x: Theme.space-16 + Theme.icon-size + Theme.space-12;
+        y: 0;
+        width: max(0px, parent.width - Theme.space-16 - Theme.icon-size - Theme.space-12 - 120px - Theme.space-16 - 140px);
+        height: Theme.row-height;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    Text {
+        text: root.size;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        color: Theme.muted;
+        x: parent.width - 120px - Theme.space-16 - 140px;
+        y: 0;
+        width: 120px;
+        height: Theme.row-height;
+        horizontal-alignment: TextHorizontalAlignment.right;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    Text {
+        text: marker + "  " + status-text;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        color: root.status-color;
+        x: parent.width - 140px;
+        y: 0;
+        width: 140px;
+        height: Theme.row-height;
+        horizontal-alignment: TextHorizontalAlignment.left;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    // The detail line spans the row; the action buttons sit on
+    // their own line beneath it, so long explanations never
+    // collide with the buttons at the minimum window size.
+    if expanded : Text {
+        text: root.detail;
+        font-family: Theme.font-family;
+        font-size: Theme.size-secondary;
+        color: Theme.muted;
+        x: Theme.space-16 + Theme.icon-size + Theme.space-12;
+        y: Theme.row-height;
+        width: parent.width - Theme.space-16 - Theme.icon-size - Theme.space-12 - Theme.space-16;
+        height: 32px;
+        vertical-alignment: TextVerticalAlignment.top;
+        overflow: elide;
+    }
+
+    if action == 1 : Button {
+        text: "Try with its own window";
+        x: parent.width - 380px - Theme.space-16;
+        y: Theme.row-height + 36px;
+    }
+
+    if action == 2 : HorizontalLayout {
+        x: parent.width - 380px - Theme.space-16;
+        y: Theme.row-height + 36px;
+        width: 380px;
+        height: Theme.control-height;
+        alignment: LayoutAlignment.end;
+        spacing: Theme.space-12;
+
+        Button {
+            text: "Keep waiting";
+            clicked => { root.keep-waiting-requested(); }
+        }
+
+        Button {
+            text: "Skip";
+            clicked => { root.skip-requested(); }
+        }
+
+        Button {
+            text: "End it";
+            clicked => { root.end-requested(); }
+        }
+    }
+}
+
+// LeftoverRow: one leftover found after the uninstalls. A tick box
+// (yellow when picked), a glyph, the path, the reason beneath it,
+// the confidence rating, and the size right-aligned. In use items
+// show a lock instead of a tick and stay.
+export component LeftoverRow {
+    in property <string> path: "";
+    in property <string> reason: "";
+    in property <string> kind: "folder";
+    in property <string> icon-letter: "";
+    in property <int> rating: 0;
+    in property <string> size: "";
+    in property <bool> selected: false;
+    in property <bool> locked: false;
+
+    callback toggle-requested();
+
+    property <string> rating-text: rating == 0 ? "Very good"
+        : rating == 1 ? "Good"
+        : rating == 2 ? "Questionable" : "In use";
+    property <color> rating-color: rating == 0 || rating == 1 ? Theme.moss
+        : rating == 2 ? Theme.amber : Theme.muted;
+
+    height: 48px;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+
+    if selected && !locked : Rectangle {
+        width: 4px;
+        height: parent.height;
+        x: 0;
+        background: Theme.tag;
+    }
+
+    // Locked rows show a lock drawn with shapes, like AppRow:
+    // a box glyph would read as a second tick box.
+    if locked : Rectangle {
+        width: 12px;
+        height: 10px;
+        x: Theme.space-16 + (Theme.min-touch - 12px) / 2;
+        y: (parent.height - 10px) / 2 + 2px;
+        background: Theme.muted;
+        border-radius: 1px;
+    }
+
+    if locked : Rectangle {
+        width: 8px;
+        height: 6px;
+        x: Theme.space-16 + (Theme.min-touch - 8px) / 2;
+        y: (parent.height - 10px) / 2 - 2px;
+        border-width: 1px;
+        border-color: Theme.muted;
+        border-radius: 2px;
+        background: transparent;
+    }
+
+    if !locked : CheckBox {
+        checked: root.selected ? 1 : 0;
+        x: Theme.space-16;
+        y: (parent.height - Theme.min-touch) / 2;
+        toggled(value) => {
+            if value == 1 || value == 0 {
+                root.toggle-requested();
+            }
+        }
+    }
+
+    // A letter stands in for the folder and registry icons, as
+    // in the Review sheet; box glyphs render as tick boxes in the
+    // fallback font.
+    Text {
+        text: root.icon-letter;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        color: Theme.muted;
+        x: Theme.space-16 + Theme.min-touch + Theme.space-12;
+        y: 0;
+        width: Theme.icon-size;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.center;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+
+    VerticalLayout {
+        x: Theme.space-16 + Theme.min-touch + Theme.space-12 + Theme.icon-size + Theme.space-12;
+        y: 0;
+        width: max(0px, parent.width - Theme.space-16 - Theme.min-touch - Theme.space-12 - Theme.icon-size - Theme.space-12 - 140px - Theme.space-16 - 100px);
+        height: parent.height;
+        alignment: LayoutAlignment.center;
+        spacing: 0px;
+
+        Text {
+            text: root.path;
+            font-family: Theme.font-family;
+            font-size: Theme.size-body;
+            font-weight: Theme.weight-medium;
+            color: Theme.ink;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: elide;
+        }
+
+        if reason != "" : Text {
+            text: root.reason;
+            font-family: Theme.font-family;
+            font-size: Theme.size-secondary;
+            color: Theme.muted;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: elide;
+        }
+    }
+
+    Text {
+        text: rating-text;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        font-weight: Theme.weight-medium;
+        color: rating-color;
+        x: parent.width - 140px - Theme.space-16 - 100px;
+        y: 0;
+        width: 140px;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.right;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+
+    Text {
+        text: root.size;
+        font-family: Theme.font-family;
+        font-size: Theme.size-body;
+        color: Theme.muted;
+        x: parent.width - 100px;
+        y: 0;
+        width: 100px;
+        height: parent.height;
+        horizontal-alignment: TextHorizontalAlignment.right;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: elide;
+    }
+}
+
+// RunView: the progress list, in place of the Review sheet. The
+// header names the current item and how many are done or failed; a
+// ProgressLine shows how far the run has got. The footer keeps the
+// run moving with Pause after this one and Stop. A note row
+// separates the uninstalls from the caches and files: the leftover
+// search runs between them, and the leftovers themselves appear
+// only on the Finished screen.
+export component RunView inherits Rectangle {
+    in property <[RunItem]> app-items;
+    in property <[RunItem]> rest-items;
+    in-out property <int> current: 0;
+    in-out property <int> done-count: 0;
+    in-out property <int> failed-count: 0;
+    in-out property <int> skipped-count: 0;
+    // 0 running, 1 paused, 2 stopping, 3 finished.
+    in-out property <int> phase: 0;
+    in-out property <string> phase-note: "";
+    in property <string> leftover-note: "Then UpkeepMe looks for anything these apps left behind.";
+    in-out property <bool> pause-after: false;
+    in-out property <bool> shown: false;
+
+    callback pause-after-requested(bool);
+    callback stop-requested();
+    callback try-window-requested(int);
+    callback keep-waiting-requested(int);
+    callback skip-requested(int);
+    callback end-requested(int);
+    callback finished-requested();
+
+    property <int> total: root.app-items.length + root.rest-items.length;
+
+    // The demo run is a fixed script, driven by the Timer below:
+    // each tick moves the current row from Waiting to Removing and
+    // then to its final state. App row 2 (Lumen Photo Editor)
+    // fails and app row 3 (Orbit Meetings) stalls, so every state
+    // is visible. Screenshots with --load-data freeze the script
+    // in place by setting current, the counts, demo-step and
+    // stuck-flag, so the page always shows the same state. The real
+    // runner (Phase 4) drives the same properties from a worker
+    // thread instead of this Timer.
+    in-out property <int> demo-step: 0;
+    in-out property <bool> stuck-flag: false;
+
+    changed phase => {
+        if root.phase == 3 {
+            root.finished-requested();
+        }
+    }
+
+    function tick() {
+        if root.current >= root.total {
+            root.phase = 3;
+            return;
+        }
+        if root.phase == 2 {
+            // Stop: finish the current item safely, then end the
+            // run. The remaining rows stay Waiting.
+            root.done-count += 1;
+            root.current += 1;
+            root.demo-step = 0;
+            root.stuck-flag = false;
+            root.phase = 3;
+            return;
+        }
+        if root.demo-step == 0 {
+            root.demo-step = 1;
+            return;
+        }
+        // The current item has finished removing.
+        root.demo-step = 0;
+        if root.current == 2 {
+            root.failed-count += 1;
+            root.current += 1;
+        } else if root.current == 3 && !root.stuck-flag {
+            // The stall is flagged, never killed: the row shows
+            // Looks stuck until the user picks Keep waiting, Skip
+            // or End it. A further tick in the demo treats it as
+            // skipped so the run can finish on its own.
+            root.stuck-flag = true;
+        } else if root.current == 3 {
+            root.skipped-count += 1;
+            root.stuck-flag = false;
+            root.current += 1;
+        } else {
+            root.done-count += 1;
+            root.current += 1;
+        }
+        if root.pause-after && root.current < root.total {
+            root.phase = 1;
+            root.phase-note = "Paused after this item. Resume when you are ready.";
+        }
+    }
+
+    // Stuck-row decisions, applied in place so the demo works from
+    // the keyboard alone. The callbacks fire as well, for the real
+    // runner to record; in demo mode Rust leaves them as no-ops.
+    function keep-waiting(index: int) {
+        if index == root.current && root.stuck-flag {
+            root.stuck-flag = false;
+            root.demo-step = 1;
+        }
+    }
+
+    function skip-current(index: int) {
+        if index == root.current && root.stuck-flag {
+            root.stuck-flag = false;
+            root.skipped-count += 1;
+            root.current += 1;
+        }
+    }
+
+    Timer {
+        running: root.shown && (root.phase == 0 || root.phase == 2);
+        interval: 700ms;
+        triggered => { root.tick(); }
+    }
+
+    // The parent layout gives the view the content area's
+    // geometry, so the view only sets its own surface and inner
+    // padding, like the Review sheet.
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.line-on-raised;
+    border-radius: Theme.radius-sheet;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-offset-y: 8px;
+    visible: root.shown;
+
+    VerticalLayout {
+        padding: Theme.space-16;
+        spacing: Theme.space-16;
+
+        HorizontalLayout {
+            alignment: LayoutAlignment.space-between;
+            spacing: Theme.space-16;
+
+            Label {
+                text: root.current < root.total
+                    ? "Removing item " + (root.current + 1) + " of " + root.total
+                    : "Run finished";
+                role: 3;
+            }
+
+            Label {
+                text: (done-count > 0 || failed-count > 0 || skipped-count > 0)
+                    ? done-count + " done" + (failed-count > 0 ? ", " + failed-count + " failed" : "") + (skipped-count > 0 ? ", " + skipped-count + " skipped" : "")
+                    : "";
+                role: 1;
+                label-color: Theme.muted;
+                right-aligned: true;
+            }
+        }
+
+        ProgressLine {
+            value: root.total == 0 ? 1.0
+                : (done-count + failed-count + skipped-count) / root.total;
+        }
+
+        if phase-note != "" : Label {
+            text: phase-note;
+            role: 1;
+            label-color: Theme.amber;
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: 0px;
+
+                for item[index] in root.app-items : RunRow {
+                    icon-letter: item.icon-letter;
+                    app: item.app;
+                    name: item.name;
+                    size: item.size;
+                    state: index < root.current ? (index == 2 ? 4 : index == 3 ? 3 : 2)
+                        : index == root.current ? (root.stuck-flag ? 5 : root.demo-step == 1 ? 1 : 0)
+                        : 0;
+                    detail: index == 2 ? "Its uninstaller closed with error 5: access denied. The app is still installed."
+                        : index == 3 && root.stuck-flag ? "No activity for 40 seconds. It may be waiting for an answer in another window."
+                        : "";
+                    action: index == 2 ? 1 : index == 3 && root.stuck-flag ? 2 : 0;
+                    try-window-requested => { root.try-window-requested(index); }
+                    keep-waiting-requested => {
+                        root.keep-waiting(index);
+                        root.keep-waiting-requested(index);
+                    }
+                    skip-requested => {
+                        root.skip-current(index);
+                        root.skip-requested(index);
+                    }
+                    end-requested => {
+                        root.skip-current(index);
+                        root.end-requested(index);
+                    }
+                }
+
+                // The leftover search runs between the uninstalls
+                // and the caches and files.
+                HorizontalLayout {
+                    spacing: Theme.space-16;
+                    padding-left: Theme.space-16 + Theme.icon-size + Theme.space-12;
+                    padding-right: Theme.space-16;
+                    padding-top: Theme.space-8;
+                    padding-bottom: Theme.space-8;
+
+                    Label {
+                        text: leftover-note;
+                        role: 1;
+                        label-color: Theme.muted;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                for item[index] in root.rest-items : RunRow {
+                    icon-letter: item.icon-letter;
+                    app: item.app;
+                    name: item.name;
+                    size: item.size;
+                    state: index + root.app-items.length < root.current ? 2
+                        : index + root.app-items.length == root.current
+                            ? (root.demo-step == 1 ? 1 : 0)
+                        : 0;
+                }
+            }
+        }
+
+        // Footer: keep using the PC while it runs; Pause after this
+        // one and Stop, which finishes the current item safely.
+        HorizontalLayout {
+            alignment: LayoutAlignment.start;
+            spacing: Theme.space-16;
+
+            Label {
+                text: "You can keep using your PC while this runs.";
+                role: 1;
+                label-color: Theme.muted;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: transparent;
+            }
+
+            Button {
+                text: root.phase == 1 ? "Resume" : "Pause after this one";
+                link: true;
+                clicked => {
+                    if root.phase == 1 {
+                        root.phase = 0;
+                        root.pause-after = false;
+                        root.phase-note = "";
+                        root.pause-after-requested(false);
+                    } else {
+                        root.pause-after = !root.pause-after;
+                        root.pause-after-requested(root.pause-after);
+                    }
+                }
+            }
+
+            Button {
+                text: "Stop";
+                enabled: root.phase == 0;
+                clicked => {
+                    root.phase = 2;
+                    root.stop-requested();
+                }
+            }
+        }
+    }
+}
+
+// FinishedView: the result sentence, what failed or needs a
+// restart, and the leftovers as a separate list with a separate
+// button. Nothing here is removed until the user chooses, and the
+// footer says where each kind goes.
+export component FinishedView inherits Rectangle {
+    in property <string> summary: "";
+    in property <string> recycle-note: "";
+    in property <[string]> failures;
+    in property <[LeftoverItem]> leftovers;
+    in property <string> leftovers-title: "";
+    in property <string> leftovers-note: "";
+    in property <string> footer-note: "";
+    in property <string> remove-label: "";
+    in-out property <bool> shown: false;
+
+    callback remove-leftovers-requested();
+    callback leave-requested();
+    callback try-window-requested(int);
+    callback toggle-leftover-requested(int);
+
+    // The parent layout gives the view the content area's
+    // geometry, so the view only sets its own surface and inner
+    // padding, like the Review sheet.
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.line-on-raised;
+    border-radius: Theme.radius-sheet;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-offset-y: 8px;
+    visible: root.shown;
+
+    VerticalLayout {
+        padding: Theme.space-16;
+        spacing: Theme.space-16;
+
+        Label {
+            text: root.summary;
+            role: 3;
+        }
+
+        if recycle-note != "" : Label {
+            text: recycle-note;
+            role: 1;
+            label-color: Theme.muted;
+        }
+
+        Rectangle { height: 1px; background: Theme.line-on-raised; }
+
+        for failure[index] in root.failures : HorizontalLayout {
+            spacing: Theme.space-16;
+
+            Text {
+                text: "×";
+                font-family: Theme.font-family;
+                font-size: Theme.size-body;
+                font-weight: Theme.weight-medium;
+                color: Theme.rust;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+
+            Label {
+                text: failure;
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: "Try with its own window";
+                clicked => { root.try-window-requested(index); }
+            }
+        }
+
+        if failures.length > 0 : Rectangle { height: 1px; background: Theme.line-on-raised; }
+
+        if leftovers.length > 0 : VerticalLayout {
+            spacing: Theme.space-8;
+
+            Label {
+                text: leftovers-title;
+                role: 2;
+            }
+
+            if leftovers-note != "" : Label {
+                text: leftovers-note;
+                role: 1;
+                label-color: Theme.muted;
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                for item[index] in root.leftovers : LeftoverRow {
+                    path: item.path;
+                    reason: item.reason;
+                    kind: item.kind;
+                    rating: item.rating;
+                    size: item.size;
+                    selected: item.selected;
+                    locked: item.locked;
+                    icon-letter: item.icon-letter;
+                    toggle-requested => { root.toggle-leftover-requested(index); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: LayoutAlignment.start;
+            spacing: Theme.space-16;
+
+            if footer-note != "" : Label {
+                text: footer-note;
+                role: 1;
+                label-color: Theme.muted;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: "Leave them and finish";
+                link: true;
+                clicked => { root.leave-requested(); }
+            }
+
+            Button {
+                text: root.remove-label;
+                primary: true;
+                clicked => { root.remove-leftovers-requested(); }
+            }
+        }
+    }
+}
+
+// RunOverlay: a Rectangle component that holds the Run view and
+// its dimming rectangle, so both get absolute geometry against
+// the content area instead of stacking as layout bands, exactly
+// as the Review sheet does inside AppsPage. The caller sets the
+// overlay's width and height from the page's size; the dimming
+// fills the area and the view sits inset by a quiet margin.
+// `shown` gates instantiation, and the view itself is always
+// shown while it exists.
+export component RunOverlay inherits Rectangle {
+    in property <[RunItem]> app-items;
+    in property <[RunItem]> rest-items;
+    in-out property <int> current: 0;
+    in-out property <int> done-count: 0;
+    in-out property <int> failed-count: 0;
+    in-out property <int> skipped-count: 0;
+    in-out property <int> phase: 0;
+    in-out property <string> phase-note: "";
+    in-out property <bool> pause-after: false;
+    in property <bool> shown: false;
+    in-out property <int> demo-step: 0;
+    in-out property <bool> stuck-flag: false;
+
+    callback pause-after-requested(bool);
+    callback stop-requested();
+    callback try-window-requested(int);
+    callback keep-waiting-requested(int);
+    callback skip-requested(int);
+    callback end-requested(int);
+    callback finished-requested();
+    callback back-requested();
+
+    if root.shown : Rectangle {
+        background: Theme.shadow;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    if root.shown : RunView {
+        app-items: root.app-items;
+        rest-items: root.rest-items;
+        current <=> root.current;
+        done-count <=> root.done-count;
+        failed-count <=> root.failed-count;
+        skipped-count <=> root.skipped-count;
+        phase <=> root.phase;
+        phase-note <=> root.phase-note;
+        pause-after <=> root.pause-after;
+        shown: true;
+        demo-step <=> root.demo-step;
+        stuck-flag <=> root.stuck-flag;
+        x: Theme.space-16;
+        y: Theme.space-16;
+        width: parent.width - Theme.space-16 * 2;
+        height: parent.height - Theme.space-16 * 2;
+        pause-after-requested(checked) => { root.pause-after-requested(checked); }
+        stop-requested => { root.stop-requested(); }
+        try-window-requested(index) => { root.try-window-requested(index); }
+        keep-waiting-requested(index) => { root.keep-waiting-requested(index); }
+        skip-requested(index) => { root.skip-requested(index); }
+        end-requested(index) => { root.end-requested(index); }
+        finished-requested => { root.finished-requested(); }
+    }
+}
+
+// FinishedOverlay: same overlay pattern as RunOverlay, for the
+// Finished screen and its dimming rectangle.
+export component FinishedOverlay inherits Rectangle {
+    in property <string> summary: "";
+    in property <string> recycle-note: "";
+    in property <[string]> failures;
+    in property <[LeftoverItem]> leftovers;
+    in property <string> leftovers-title: "";
+    in property <string> leftovers-note: "";
+    in property <string> footer-note: "";
+    in property <string> remove-label: "";
+    in property <bool> shown: false;
+
+    callback remove-leftovers-requested();
+    callback leave-requested();
+    callback try-window-requested(int);
+    callback toggle-leftover-requested(int);
+
+    if root.shown : Rectangle {
+        background: Theme.shadow;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    if root.shown : FinishedView {
+        summary: root.summary;
+        recycle-note: root.recycle-note;
+        failures: root.failures;
+        leftovers: root.leftovers;
+        leftovers-title: root.leftovers-title;
+        leftovers-note: root.leftovers-note;
+        footer-note: root.footer-note;
+        remove-label: root.remove-label;
+        shown: true;
+        x: Theme.space-16;
+        y: Theme.space-16;
+        width: parent.width - Theme.space-16 * 2;
+        height: parent.height - Theme.space-16 * 2;
+        remove-leftovers-requested => { root.remove-leftovers-requested(); }
+        leave-requested => { root.leave-requested(); }
+        try-window-requested(index) => { root.try-window-requested(index); }
+        toggle-leftover-requested(index) => { root.toggle-leftover-requested(index); }
+    }
+}

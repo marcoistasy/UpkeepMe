@@ -1,8 +1,10 @@
 mod demo_apps;
 mod demo_review;
+mod demo_run;
 
 use demo_apps::AppsController;
 use demo_review::ReviewController;
+use demo_run::RunController;
 use slint::ComponentHandle;
 
 slint::include_modules!();
@@ -40,12 +42,16 @@ fn wire_demo(window: &MainWindow) {
     let weak = window.as_weak();
     let controller = std::rc::Rc::new(std::cell::RefCell::new(AppsController::new()));
     let review = std::rc::Rc::new(std::cell::RefCell::new(ReviewController::new()));
+    let run = std::rc::Rc::new(std::cell::RefCell::new(RunController::new()));
     controller.borrow().refresh(window);
     refresh_tray(window, &controller, &review);
     // The Review sheet's models come from the current selection,
     // even before it is opened, so --load-data-free demo runs and
     // screenshot flows see the same data.
     review.borrow().refresh(&controller.borrow(), window);
+    // The Run view and Finished screen are likewise built up front;
+    // they only show when the user starts a run.
+    run.borrow().refresh(window);
 
     macro_rules! wire_mut {
         ($method:ident, $call:expr) => {{
@@ -179,12 +185,102 @@ fn wire_demo(window: &MainWindow) {
         }
     });
 
+    // The Review run button starts the demo run: the sheet closes
+    // and the Run view takes its place, driven by the Slint
+    // Timer. Nothing here uninstalls anything, touches files or
+    // starts processes.
+    let run_start = run.clone();
     let run_weak = weak.clone();
     window.on_review_run_requested(move || {
         if let Some(window) = run_weak.upgrade() {
-            // The Run view arrives with step 4c; for now the run
-            // closes the sheet and leaves the selection in place.
-            window.set_review_shown(false);
+            run_start.borrow().on_start(&window);
+        }
+    });
+
+    let run_finish = run.clone();
+    let run_finish_weak = weak.clone();
+    window.on_run_finished_requested(move || {
+        if let Some(window) = run_finish_weak.upgrade() {
+            run_finish.borrow_mut().on_finished(&window);
+        }
+    });
+
+    let run_stop = run.clone();
+    let run_stop_weak = weak.clone();
+    window.on_run_stop_requested(move || {
+        if let Some(window) = run_stop_weak.upgrade() {
+            run_stop.borrow_mut().on_stop(&window);
+        }
+    });
+
+    // Stuck-row and footer decisions: the Slint view already
+    // applied the demo script's state change; these are no-ops in
+    // demo mode, recorded here for the Phase 4 runner.
+    let noop_run = run.clone();
+    let noop_run_weak = weak.clone();
+    window.on_run_pause_after_requested(move |_| {
+        if noop_run_weak.upgrade().is_some() {
+            noop_run.borrow().on_pause_after();
+        }
+    });
+    let noop_run = run.clone();
+    let noop_run_weak = weak.clone();
+    window.on_run_try_window_requested(move |_| {
+        if noop_run_weak.upgrade().is_some() {
+            noop_run.borrow().on_try_window();
+        }
+    });
+    let noop_run = run.clone();
+    let noop_run_weak = weak.clone();
+    window.on_run_keep_waiting_requested(move |_| {
+        if noop_run_weak.upgrade().is_some() {
+            noop_run.borrow().on_keep_waiting();
+        }
+    });
+    let noop_run = run.clone();
+    let noop_run_weak = weak.clone();
+    window.on_run_skip_requested(move |_| {
+        if noop_run_weak.upgrade().is_some() {
+            noop_run.borrow().on_skip();
+        }
+    });
+    let noop_run = run.clone();
+    let noop_run_weak = weak.clone();
+    window.on_run_end_requested(move |_| {
+        if noop_run_weak.upgrade().is_some() {
+            noop_run.borrow().on_end();
+        }
+    });
+
+    let finished_toggle = run.clone();
+    let finished_toggle_weak = weak.clone();
+    window.on_finished_toggle_leftover_requested(move |index| {
+        if let Some(window) = finished_toggle_weak.upgrade() {
+            finished_toggle
+                .borrow_mut()
+                .on_toggle_leftover(index, &window);
+        }
+    });
+
+    let finished_noop = run.clone();
+    let finished_noop_weak = weak.clone();
+    window.on_finished_remove_leftovers_requested(move || {
+        if finished_noop_weak.upgrade().is_some() {
+            finished_noop.borrow().on_remove_leftovers();
+        }
+    });
+    let finished_noop = run.clone();
+    let finished_noop_weak = weak.clone();
+    window.on_finished_leave_requested(move || {
+        if finished_noop_weak.upgrade().is_some() {
+            finished_noop.borrow().on_leave();
+        }
+    });
+    let finished_noop = run.clone();
+    let finished_noop_weak = weak.clone();
+    window.on_finished_try_window_requested(move |_| {
+        if finished_noop_weak.upgrade().is_some() {
+            finished_noop.borrow().on_try_window();
         }
     });
 
@@ -215,11 +311,8 @@ fn refresh_tray(
     let total = if apps_count == 0 && extras_count == 0 {
         "0 GB".to_string()
     } else {
-        format!(
-            "{}",
-            upkeepme_core::demo::format_size(
-                apps.selected_size_bytes() + extras.extra_size_bytes()
-            )
+        upkeepme_core::demo::format_size(
+            apps.selected_size_bytes() + extras.extra_size_bytes(),
         )
     };
     let mut parts: Vec<String> = Vec::new();

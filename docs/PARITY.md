@@ -18,6 +18,8 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Review sheet: sections by removal kind, per-app method and warnings, remove items, restore point switch | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1 | built |
 | Multi-select: checkboxes, Shift ranges, Ctrl+A, invert | `BulkCrapUninstaller/Functions/AppUninstaller.cs` | 1 | built |
 | Quiet bulk uninstall with skip, end, pause after current, status per app | `UninstallTools/Uninstaller/BulkUninstallTask.cs`, `UninstallTools/Uninstaller/BulkUninstallEntry.cs` | 4 | not started |
+| Run view: progress list in place, Waiting/Removing/Done/Skipped/Failed/Looks stuck, Pause after this one and Stop | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1 | built |
+| Finished screen: freed total with Recycle Bin reported separately, failures and leftovers with confidence ratings | `UninstallTools/Junk/Finders/`, `UninstallTools/Junk/Confidence/` | 1 | built |
 | Leftover search with confidence ratings and reasons | `UninstallTools/Junk/Finders/`, `UninstallTools/Junk/Confidence/` | 5 | not started |
 | Detection of orphaned program folders | `UninstallTools/Junk/ProgramFilesOrphans.cs` | 5 | not started |
 | Startup manager: Run keys, startup folders, scheduled tasks, non-Microsoft services | `UninstallTools/Startup/` | 8 | not started |

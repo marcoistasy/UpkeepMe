@@ -2,12 +2,60 @@
 
 ## Current phase
 
-Phase 1: The whole GUI in demo mode — steps 1, 2, 3, 4a and 4b done
-(theme, base controls, gallery page, window frame, sidebar, tray,
-the Apps page and the Review sheet). Step 4c (Run view and Finished
-screen) next. Phase 0 done and approved.
+Phase 1: The whole GUI in demo mode — steps 1, 2, 3, 4a, 4b and
+4c done (theme, base controls, gallery page, window frame,
+sidebar, tray, the Apps page, the Review sheet, and the Run view
+with the Finished screen). Step 5 (Clean, Storage, Home, Tune-up,
+Startup, Activity, Settings) next. Phase 0 done and approved.
 
 ## Last finished step
+
+Phase 1, step 4c: built the Run view and the Finished screen,
+`crates/app/ui/run.slint`, from section 8, "The tray, Review and
+Run", and the reference pictures `docs/reference-screens/3-run-*`
+and `4-finished-*`. The Review list turns into a progress list in
+place: uninstalls first, then a leftover-search note row, then
+caches and files; each row shows Waiting, Removing, Done, Skipped,
+Failed or Looks stuck. Failures explain themselves in one line
+with a "Try with its own window" next step; the stuck row offers
+Keep waiting, Skip and End it. Footer: Pause after this one (or
+Resume when paused) and Stop, which finishes the current item
+safely. Finished shows the result sentence, the Recycle Bin
+reported separately, the failure with its next step, and the
+leftovers as a separate list with their own button: ticked rows
+carry the yellow edge, ratings read Very good / Good /
+Questionable / In use, "Unknown" sizes stay "Unknown", and the
+In use item shows a lock instead of a tick. Reused Label, Button,
+CheckBox and ProgressLine; two new controls, `RunRow` and
+`LeftoverRow`, added to the gallery. Demo data only:
+`upkeepme_core::demo` carries `demo_run_plan` (the six apps and
+five rest items of the Run picture) and `demo_leftovers` (the five
+Finished-picture leftovers); `crates/app/src/demo_run.rs` builds
+the models, and a Slint `Timer` drives the demo script (Lumen
+Photo Editor fails, Orbit Meetings stalls) so the live run works
+from mouse and keyboard alone with no Rust thread. The views are
+overlays on the Apps page via `RunOverlay`/`FinishedOverlay`,
+like the Review sheet. Screenshots in `docs/screens/`: Run and
+Finished at 1180x760 and 900x600 in light and dark. Verified:
+`slint-viewer --check` exits 0 for all eight `.slint` files,
+`scripts/ci.ps1` passes (fmt, clippy `-D warnings`, 13 tests), and
+the app starts under `--demo` and stays up.
+
+Differences from the plan, recorded rather than built ahead: the
+demo run is a fixed script, not a worker thread (Phase 4); the
+stall is a demo stand-in for BCU's idle test, and a further tick
+treats it as skipped so the run finishes on its own unless the
+user decides; "Try with its own window", "Remove N leftovers" and
+"Leave them and finish" are recorded as no-ops in demo mode; the
+Finished failure row is fixed wording for the one scripted
+failure; and the Recycle Bin figure is the sum of the ticked
+folder leftovers (276 MB), not the reference picture's 5.8 GB,
+which counted the whole tray. The expanded Run rows put the
+action buttons on their own line beneath the detail text, so
+explanations never clip at 900x600; the reference shows them
+beside the text at 1180x760.
+
+## Previous step
 
 Phase 1, step 4b: built the Review sheet, `crates/app/ui/review.slint`,
 from section 8, "The tray, Review and Run", and the reference
@@ -37,13 +85,13 @@ exits 0 for all seven `.slint` files, `scripts/ci.ps1` passes
 `--demo` and stays up.
 
 Differences from the plan, recorded rather than built ahead: the
-run button only closes the sheet for now (the Run view is step
-4c); removing a non-app item removes it from the demo tray, but
-the extras return on the next app restart since they are generated
-demo data, not persisted; and the tray's item list (clicking
-the summary) is still a no-op refresh, since the sheet is the
-item list's home. The Steam warning is fixed wording for every
-Steam app; the same-publisher warning names the first other
+run button only closed the sheet for now (the Run view was step
+4c, now done); removing a non-app item removes it from the demo
+tray, but the extras return on the next app restart since they
+are generated demo data, not persisted; and the tray's item list
+(clicking the summary) is still a no-op refresh, since the sheet
+is the item list's home. The Steam warning is fixed wording for
+every Steam app; the same-publisher warning names the first other
 selected app from that publisher.
 
 ## Previous step
@@ -84,8 +132,8 @@ until icons arrive; the details panel's Lock, Open install folder
 and Copy name buttons only `debug()` for now; Invert is wired in
 Rust but has no UI trigger yet; and a demo rescan flips the scan
 state immediately back to results because there is no async scan.
-The Review and Run sheets behind the tray are step 4b; the other
-pages arrive in step 5.
+The Review and Run sheets behind the tray were steps 4b and 4c;
+the other pages arrive in step 5.
 
 Steps 1 and 2 summary: step 1 built `crates/app/ui/theme.slint`
 (every section 8 colour, type role, spacing step, corner, row height,
@@ -129,11 +177,13 @@ Setup fixes after Phase 0:
 
 ## Open problems
 
-- Step 4c (Run view and Finished screen) is next; do not build the
-  other pages ahead of it. The Review run button currently only
-  closes the sheet, and the tray summary click only refreshes
-  the tray counts.
-- Step 4a differences from the plan are listed under "Last finished
+- Step 5 (Clean, Storage, Home, Tune-up, Startup, Activity,
+  Settings) is next; do not build it ahead of the user asking.
+- Step 4c differences from the plan are listed under "Last finished
+  step" above (demo script instead of a worker thread, no-op
+  leftover decisions, fixed failure wording, Recycle Bin figure
+  from ticked leftovers only).
+- Step 4a differences from the plan are listed under "Previous
   step" above (prefix-only search, details-panel buttons that only
   `debug()`, Invert wired but no UI trigger).
 - Chivo font files are not yet in `ui/fonts/` (see Steps 1 and 2

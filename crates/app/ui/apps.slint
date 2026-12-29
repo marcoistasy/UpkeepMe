@@ -26,6 +26,7 @@ import { Theme } from "theme.slint";
 import { Label, Button, CheckBox, SearchField, Menu, SidePanel, ProgressLine, MenuItem } from "controls.slint";
 import { ListView } from "std-widgets.slint";
 import { ReviewSheet, ReviewItem } from "review.slint";
+import { RunOverlay, FinishedOverlay, RunItem, LeftoverItem } from "run.slint";
 
 export struct AppRecord {
     id: int,
@@ -282,6 +283,41 @@ export component AppsPage {
     in-out property <bool> review-shown: false;
     in-out property <bool> review-restore-point: false;
     in property <bool> review-cover: false;
+
+    // Run view and Finished screen (step 4c), as siblings of the
+    // Review sheet: overlays over the page, fed by the caller.
+    in property <[RunItem]> run-app-items;
+    in property <[RunItem]> run-rest-items;
+    in-out property <int> run-current: 0;
+    in-out property <int> run-done-count: 0;
+    in-out property <int> run-failed-count: 0;
+    in-out property <int> run-skipped-count: 0;
+    in-out property <int> run-phase: 0;
+    in-out property <string> run-phase-note: "";
+    in-out property <bool> run-pause-after: false;
+    in property <bool> run-shown: false;
+    in-out property <int> run-demo-step: 0;
+    in-out property <bool> run-stuck-flag: false;
+    in property <string> finished-summary: "";
+    in property <string> finished-recycle-note: "";
+    in property <[LeftoverItem]> finished-leftovers;
+    in property <string> finished-leftovers-title: "";
+    in property <string> finished-leftovers-note: "";
+    in property <string> finished-footer-note: "";
+    in property <string> finished-remove-label: "";
+    in property <bool> finished-shown: false;
+
+    callback run-pause-after-requested(bool);
+    callback run-stop-requested();
+    callback run-try-window-requested(int);
+    callback run-keep-waiting-requested(int);
+    callback run-skip-requested(int);
+    callback run-end-requested(int);
+    callback run-finished-requested();
+    callback finished-remove-leftovers-requested();
+    callback finished-leave-requested();
+    callback finished-try-window-requested(int);
+    callback finished-toggle-leftover-requested(int);
 
     property <bool> has-details: root.details-index >= 0 && root.details-index < root.apps.length;
 
@@ -750,5 +786,54 @@ export component AppsPage {
         remove-requested(id) => { root.remove-review-item(id); }
         back-requested => { root.review-shown = false; }
         run-requested => { root.review-run-requested(); }
+    }
+
+    // The Run view and Finished screen, as siblings of the Review
+    // sheet: overlays over the page, fed by the caller. Their
+    // geometry is the page's, with a quiet edge around them.
+    RunOverlay {
+        app-items: root.run-app-items;
+        rest-items: root.run-rest-items;
+        current <=> root.run-current;
+        done-count <=> root.run-done-count;
+        failed-count <=> root.run-failed-count;
+        skipped-count <=> root.run-skipped-count;
+        phase <=> root.run-phase;
+        phase-note <=> root.run-phase-note;
+        pause-after <=> root.run-pause-after;
+        shown: root.run-shown;
+        demo-step <=> root.run-demo-step;
+        stuck-flag <=> root.run-stuck-flag;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        pause-after-requested(checked) => { root.run-pause-after-requested(checked); }
+        stop-requested => { root.run-stop-requested(); }
+        try-window-requested(index) => { root.run-try-window-requested(index); }
+        keep-waiting-requested(index) => { root.run-keep-waiting-requested(index); }
+        skip-requested(index) => { root.run-skip-requested(index); }
+        end-requested(index) => { root.run-end-requested(index); }
+        finished-requested => { root.run-finished-requested(); }
+    }
+
+    FinishedOverlay {
+        summary: root.finished-summary;
+        recycle-note: root.finished-recycle-note;
+        failures: [ "Lumen Photo Editor is still installed. Its uninstaller closed with error 5: access denied." ];
+        leftovers: root.finished-leftovers;
+        leftovers-title: root.finished-leftovers-title;
+        leftovers-note: root.finished-leftovers-note;
+        footer-note: root.finished-footer-note;
+        remove-label: root.finished-remove-label;
+        shown: root.finished-shown;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        remove-leftovers-requested => { root.finished-remove-leftovers-requested(); }
+        leave-requested => { root.finished-leave-requested(); }
+        try-window-requested(index) => { root.finished-try-window-requested(index); }
+        toggle-leftover-requested(index) => { root.finished-toggle-leftover-requested(index); }
     }
 }
