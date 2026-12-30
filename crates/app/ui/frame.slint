@@ -209,6 +209,8 @@ export component Tray {
     callback review-requested();
 
     height: shown ? Theme.tray-height : 0;
+    // Out of the Tab order while nothing is selected.
+    visible: self.height > 0;
     vertical-stretch: 0;
     horizontal-stretch: 1;
     animate height { duration: 180ms; easing: ease-out; }
@@ -370,7 +372,11 @@ export component Shell inherits Window {
 
     forward-focus: scope;
 
+    // Holds the window's shortcuts. It shows no outline, so Tab
+    // skips it.
     scope := FocusScope {
+        focus-on-tab-navigation: false;
+
         KeyBinding {
             keys: @keys(Control + Return);
             activated => { root.forwarded-review-requested(); }

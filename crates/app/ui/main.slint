@@ -46,7 +46,7 @@ export component MainWindow inherits Shell {
     in-out property <int> details-index: -1;
     in-out property <int> cursor-index: -1;
     in-out property <int> cursor-id: -1;
-    in-out property <int> scroll-cursor: -1;
+    in-out property <int> scroll-request: 0;
     in-out property <bool> list-active: false;
     in-out property <bool> filter-menu-shown: false;
     in property <[ReviewItem]> uninstall-items;
@@ -91,7 +91,7 @@ export component MainWindow inherits Shell {
     callback sort-requested(int);
     callback filter-changed();
     callback toggle-requested(int);
-    callback range-requested(int, int);
+    callback range-requested(int);
     callback cursor-moved(int);
     callback select-all-requested();
     callback invert-requested();
@@ -134,8 +134,6 @@ export component MainWindow inherits Shell {
     forwarded-tray-cleared => { root.tray-cleared(); }
 
     changed search-text => { root.search-changed(root.search-text); }
-    changed sort-key => { root.sort-requested(root.sort-key); }
-    changed sort-direction => { root.sort-requested(root.sort-key); }
     changed filter-store => { root.filter-changed(); }
     changed filter-steam => { root.filter-changed(); }
     changed filter-registry => { root.filter-changed(); }
@@ -148,7 +146,10 @@ export component MainWindow inherits Shell {
     changed filter-system => { root.filter-changed(); }
     changed filter-quiet => { root.filter-changed(); }
 
-    AppsPage {
+    // The page starts with the focus, so its shortcuts work at once.
+    init => { page.focus-page(); }
+
+    page := AppsPage {
         apps: root.apps;
         total-count: root.total-count;
         page-title: "Apps";
@@ -177,7 +178,7 @@ export component MainWindow inherits Shell {
         details-index <=> root.details-index;
         cursor-index <=> root.cursor-index;
         cursor-id <=> root.cursor-id;
-        scroll-cursor <=> root.scroll-cursor;
+        scroll-request <=> root.scroll-request;
         list-active <=> root.list-active;
         filter-menu-shown <=> root.filter-menu-shown;
         uninstall-items: root.uninstall-items;
@@ -215,7 +216,7 @@ export component MainWindow inherits Shell {
         rescan-requested => { root.rescan-requested(); }
         sort-requested(key) => { root.sort-requested(key); }
         toggle-requested(index) => { root.toggle-requested(index); }
-        range-requested(from, to) => { root.range-requested(from, to); }
+        range-requested(to) => { root.range-requested(to); }
         cursor-moved(index) => { root.cursor-moved(index); }
         select-all-requested => { root.select-all-requested(); }
         invert-requested => { root.invert-requested(); }

@@ -28,9 +28,13 @@
 // focusable, so no Tab stop hides inside a row. Ctrl+F focuses
 // search, Ctrl+A selects the filtered list, F5 rescans, Esc
 // closes the top layer, Ctrl+Enter opens Review.
+//
+// Keys are always compared with Slint's `Key` names (Key.UpArrow,
+// Key.PageDown...). Slint sends private codes for them, so a typed
+// arrow character or a control code never matches.
 
 import { Theme } from "theme.slint";
-import { Label, Button, CheckBox, SearchField, Menu, SidePanel, ProgressLine, MenuItem } from "controls.slint";
+import { Label, Button, CheckBox, SearchField, Menu, SidePanel, ProgressLine, MenuItem, OverlayScope } from "controls.slint";
 import { ListView } from "std-widgets.slint";
 import { ReviewSheet, ReviewItem } from "review.slint";
 import { RunOverlay, FinishedOverlay, RunItem, LeftoverItem } from "run.slint";
@@ -78,6 +82,7 @@ export component AppRow {
 
     callback toggle-requested();
     callback row-clicked();
+    callback range-requested();
 
     in property <bool> narrow: false;
     in property <bool> focus-cursor: false;
@@ -85,9 +90,23 @@ export component AppRow {
     height: compact ? Theme.row-height-compact : Theme.row-height;
     vertical-stretch: 0;
 
+    // Whether Shift was down when the mouse button went down.
+    property <bool> shift-click: false;
+
     hover := TouchArea {
         mouse-cursor: MouseCursor.pointer;
-        clicked => { root.row-clicked(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.shift-click = event.modifiers.shift;
+            }
+        }
+        clicked => {
+            if root.shift-click {
+                root.range-requested();
+            } else {
+                root.row-clicked();
+            }
+        }
     }
 
     Rectangle {
@@ -139,13 +158,32 @@ export component AppRow {
         background: transparent;
     }
 
+    // The tick box only shows the state here: it is `controlled`, so
+    // it never changes `checked` by itself and stays in step with
+    // the model. The TouchArea over it also sees the Shift key.
     if !locked : CheckBox {
         checked: root.selected ? 1 : 0;
+        controlled: true;
         focusable: false;
         x: Theme.space-8;
         y: (parent.height - Theme.min-touch) / 2;
-        toggled(value) => {
-            if value == 1 || value == 0 {
+    }
+
+    if !locked : TouchArea {
+        x: Theme.space-8;
+        y: (parent.height - Theme.min-touch) / 2;
+        width: Theme.min-touch;
+        height: Theme.min-touch;
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.shift-click = event.modifiers.shift;
+            }
+        }
+        clicked => {
+            if root.shift-click {
+                root.range-requested();
+            } else {
                 root.toggle-requested();
             }
         }
@@ -282,7 +320,8 @@ export component AppsPage {
     callback toggle-filter-menu();
     callback sort-requested(int);
     callback toggle-requested(int);
-    callback range-requested(int, int);
+    // Selects from the anchor, which Rust keeps, to this row.
+    callback range-requested(int);
     callback cursor-moved(int);
     callback select-all-requested();
     callback invert-requested();
@@ -294,7 +333,6 @@ export component AppsPage {
     callback remove-review-item(int);
     callback review-run-requested();
 
-    in-out property <int> anchor-index: -1;
     // Focus identity, not just a position: the id of the app the
     // focused row belongs to, so Rust keeps the focus on the same
     // app after sorting or filtering. cursor-index is the position
@@ -307,8 +345,12 @@ export component AppsPage {
     in-out property <bool> list-active: false;
 
     in property <int> selected-count: 0;
-    in-out property <int> scroll-cursor: -1;
-    in-out property <int> page-step: 15;
+    // Counters, because a `changed` handler only sees that a value is
+    // different: adding one always asks again. The list below answers
+    // by scrolling the focused row into view, or by taking the focus.
+    in-out property <int> scroll-request: 0;
+    property <int> focus-request: 0;
+    property <int> page-step: 15;
 
     // Review sheet (step 4b). One model per section, plus the
     // totals and the named run button; Rust builds them from the
@@ -405,15 +447,18 @@ export component AppsPage {
         root.filter-quiet = false;
     }
 
-    function on-row-toggled(index: int) {
-        root.toggle-requested(index);
-        root.anchor-index = index;
+    // Gives the keyboard focus to the list. The list sits inside an
+    // `if`, so it cannot be named from here; it watches the counter.
+    public function focus-list() {
+        root.focus-request += 1;
+    }
+
+    // Gives the keyboard focus to the page, where its shortcuts live.
+    public function focus-page() {
+        scope.focus();
     }
 
     function set-cursor(index: int, extend: bool) {
-        if root.scan-state != 1 && root.scan-state != 4 {
-            return;
-        }
         if root.apps.length == 0 {
             root.cursor-index = -1;
             root.cursor-id = -1;
@@ -421,20 +466,14 @@ export component AppsPage {
         }
         root.cursor-index = clamp(index, 0, root.apps.length - 1);
         root.cursor-id = root.apps[root.cursor-index].id;
-        if extend && root.anchor-index >= 0 {
-            root.range-requested(root.anchor-index, root.cursor-index);
+        root.scroll-request += 1;
+        // Rust owns the focused app and the anchor. A plain move sets
+        // both; a range moves the focus and leaves the anchor.
+        if extend {
+            root.range-requested(root.cursor-index);
         } else {
-            root.anchor-index = root.cursor-index;
+            root.cursor-moved(root.cursor-index);
         }
-        // The ListView cannot be named from here: its id is not
-        // visible from outside the `if` that declares it. The
-        // scroll-cursor property is instead consumed by the
-        // ListView below, which scrolls the cursor row into view.
-        root.scroll-cursor = root.cursor-index;
-        // Rust owns the focus identity: the move is reported so the
-        // controller can keep the app id, not just a position,
-        // for the next sort or filter change.
-        root.cursor-moved(root.cursor-index);
     }
 
     function move-cursor(delta: int, extend: bool) {
@@ -442,22 +481,9 @@ export component AppsPage {
     }
 
     function page-cursor(forward: bool, extend: bool) {
-        if root.scan-state != 1 && root.scan-state != 4 {
-            return;
-        }
-        if root.apps.length == 0 {
-            root.cursor-index = -1;
-            root.cursor-id = -1;
-            return;
-        }
-        // The page steps by the number of rows the viewport shows,
-        // measured by the ListView, and the ListView scrolls the
-        // target into view. A first press lands on the first row.
-        if root.cursor-index < 0 {
-            root.set-cursor(forward ? 0 : root.apps.length - 1, extend);
-        } else {
-            root.set-cursor(root.cursor-index + (forward ? root.page-step : -root.page-step), extend);
-        }
+        // A page is the number of whole rows the viewport shows,
+        // measured by the ListView below.
+        root.move-cursor(forward ? root.page-step : -root.page-step, extend);
     }
 
     function edge-cursor(first: bool, extend: bool) {
@@ -473,9 +499,21 @@ export component AppsPage {
 
     forward-focus: scope;
 
+    // Holds the page's shortcuts and is where the focus starts. It
+    // shows no outline, so Tab skips it. An arrow key pressed here
+    // goes to the list, so the keyboard works from launch.
     scope := FocusScope {
         vertical-stretch: 1;
         horizontal-stretch: 1;
+        focus-on-tab-navigation: false;
+
+        key-pressed(event) => {
+            if self.has-focus && (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                root.focus-list();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
 
         KeyBinding {
             keys: @keys(Control + F);
@@ -498,13 +536,13 @@ export component AppsPage {
         KeyBinding {
             keys: @keys(Escape);
             activated => {
-                if root.review-shown {
-                    root.review-shown = false;
-                } else if root.filter-menu-shown {
+                // Review closes itself: it holds the focus while up.
+                if root.filter-menu-shown {
                     root.toggle-filter-menu();
                 } else if root.details-index >= 0 {
                     root.details-index = -1;
                     root.details-closed();
+                    root.focus-list();
                 }
             }
         }
@@ -540,7 +578,7 @@ export component AppsPage {
                         // it when it holds focus.
                     }
 
-                    Button {
+                    filter-button := Button {
                         text: "Filter";
                         clicked => { root.toggle-filter-menu(); }
                     }
@@ -695,6 +733,7 @@ export component AppsPage {
 
                         CheckBox {
                             checked: root.apps.length == 0 ? 0 : root.selected-count == root.apps.length ? 1 : root.selected-count > 0 ? -1 : 0;
+                            controlled: true;
                             x: Theme.space-8;
                             y: (parent.height - Theme.min-touch) / 2;
                             toggled(value) => {
@@ -755,52 +794,50 @@ export component AppsPage {
                         vertical-stretch: 1;
                         horizontal-stretch: 1;
 
+                        property <int> focus-request: root.focus-request;
+                        changed focus-request => { self.focus(); }
+
                         changed has-focus => {
-                            if self.has-focus {
-                                root.list-active = true;
-                                if root.cursor-index < 0 && root.apps.length > 0 {
-                                    root.set-cursor(0, false);
-                                }
-                            } else {
-                                root.list-active = false;
+                            root.list-active = self.has-focus;
+                            if self.has-focus && root.apps.length > 0 {
+                                root.set-cursor(max(0, root.cursor-index), false);
                             }
                         }
 
                         key-pressed(event) => {
-                            if root.review-shown || root.filter-menu-shown {
-                                return EventResult.reject;
-                            }
-                            if event.text == "\u{2191}" {
+                            if event.text == Key.UpArrow {
                                 root.move-cursor(-1, event.modifiers.shift);
                                 return EventResult.accept;
                             }
-                            if event.text == "\u{2193}" {
+                            if event.text == Key.DownArrow {
                                 root.move-cursor(1, event.modifiers.shift);
                                 return EventResult.accept;
                             }
-                            if event.text == "\u{0012}" {
+                            if event.text == Key.PageUp {
                                 root.page-cursor(false, event.modifiers.shift);
                                 return EventResult.accept;
                             }
-                            if event.text == "\u{0013}" {
+                            if event.text == Key.PageDown {
                                 root.page-cursor(true, event.modifiers.shift);
                                 return EventResult.accept;
                             }
-                            if event.text == "\u{001D}" {
+                            if event.text == Key.Home {
                                 root.edge-cursor(true, event.modifiers.shift);
                                 return EventResult.accept;
                             }
-                            if event.text == "\u{001C}" {
+                            if event.text == Key.End {
                                 root.edge-cursor(false, event.modifiers.shift);
                                 return EventResult.accept;
                             }
-                            if event.text == " " {
+                            // Ctrl+Enter belongs to the window, so
+                            // these two only act without Ctrl.
+                            if event.text == Key.Space && !event.modifiers.control {
                                 if root.cursor-index >= 0 {
-                                    root.on-row-toggled(root.cursor-index);
+                                    root.toggle-requested(root.cursor-index);
                                 }
                                 return EventResult.accept;
                             }
-                            if event.text == "\u{000D}" || event.text == "\u{000A}" {
+                            if event.text == Key.Return && !event.modifiers.control {
                                 if root.cursor-index >= 0 {
                                     root.details-index = root.cursor-index;
                                     root.details-requested(root.details-index);
@@ -814,21 +851,16 @@ export component AppsPage {
                             vertical-stretch: 1;
                             horizontal-stretch: 1;
 
-                            property <int> page-step: root.page-step;
+                            // Page Up and Page Down step by the whole
+                            // rows the viewport shows.
+                            property <int> rows-shown: max(1, floor(self.visible-height / (root.compact ? Theme.row-height-compact : Theme.row-height)));
+                            init => { root.page-step = self.rows-shown; }
+                            changed rows-shown => { root.page-step = self.rows-shown; }
 
-                            // A page is the number of whole rows
-                            // the viewport shows; Page Up and
-                            // Page Down step by it.
-                            changed visible-height => {
-                                let row-height = root.compact ? Theme.row-height-compact : Theme.row-height;
-                                root.page-step = max(1, floor(self.visible-height / row-height));
-                            }
-
-                            property <int> scroll-cursor: root.scroll-cursor;
-
-                            changed scroll-cursor => {
-                                if root.scroll-cursor >= 0 {
-                                    self.ensure-row-visible(root.scroll-cursor, ScrollBehavior.instant);
+                            property <int> scroll-request: root.scroll-request;
+                            changed scroll-request => {
+                                if root.cursor-index >= 0 {
+                                    self.ensure-row-visible(root.cursor-index, ScrollBehavior.instant);
                                 }
                             }
 
@@ -844,13 +876,23 @@ export component AppsPage {
                                 size-text: app.size;
                                 installed-text: app.installed;
                                 focus-cursor: root.list-active && index == root.cursor-index;
+                                // A click also moves the focus here,
+                                // so the arrows go on from this row.
                                 row-clicked => {
-                                    root.cursor-index = index;
-                                    root.cursor-id = app.id;
+                                    root.set-cursor(index, false);
+                                    list-scope.focus();
                                     root.details-index = index;
                                     root.details-requested(index);
                                 }
-                                toggle-requested => { root.on-row-toggled(index); }
+                                toggle-requested => {
+                                    root.set-cursor(index, false);
+                                    list-scope.focus();
+                                    root.toggle-requested(index);
+                                }
+                                range-requested => {
+                                    root.set-cursor(index, true);
+                                    list-scope.focus();
+                                }
                             }
                         }
                     }
@@ -918,6 +960,7 @@ export component AppsPage {
                             clicked => {
                                 root.details-index = -1;
                                 root.details-closed();
+                                root.focus-list();
                             }
                         }
                     }
@@ -935,9 +978,17 @@ export component AppsPage {
     if root.filter-menu-shown : Menu {
         items: root.filter-items;
         shown: true;
-        menu-x: 800px;
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        menu-x: root.width - 240px - Theme.space-32;
         menu-y: Theme.space-24 + 44px;
         selected(index) => { root.apply-filter(index); }
+        closed => {
+            root.toggle-filter-menu();
+            filter-button.focus();
+        }
     }
 
     // The Review sheet covers the content area. It is a sibling of
@@ -949,72 +1000,87 @@ export component AppsPage {
         background: Theme.shadow;
     }
 
-    ReviewSheet {
+    // OverlayScope gives an open layer the focus and keeps Tab in it.
+    OverlayScope {
         shown: root.review-shown;
-        sheet-width: parent.width - Theme.space-16 * 2;
-        sheet-height: parent.height - Theme.space-16 * 2;
-        x: Theme.space-16;
-        y: Theme.space-16;
-        uninstall-items: root.uninstall-items;
-        recycle-items: root.recycle-items;
-        permanent-items: root.permanent-items;
-        total-size: root.review-total;
-        uninstall-total: root.review-uninstall-total;
-        recycle-total: root.review-recycle-total;
-        permanent-total: root.review-permanent-total;
-        run-label: root.review-run-label;
-        restore-point <=> root.review-restore-point;
-        remove-requested(id) => { root.remove-review-item(id); }
-        back-requested => { root.review-shown = false; }
-        run-requested => { root.review-run-requested(); }
+        escaped => { root.review-shown = false; }
+        closed => { root.focus-list(); }
+
+        ReviewSheet {
+            shown: root.review-shown;
+            sheet-width: parent.width - Theme.space-16 * 2;
+            sheet-height: parent.height - Theme.space-16 * 2;
+            x: Theme.space-16;
+            y: Theme.space-16;
+            uninstall-items: root.uninstall-items;
+            recycle-items: root.recycle-items;
+            permanent-items: root.permanent-items;
+            total-size: root.review-total;
+            uninstall-total: root.review-uninstall-total;
+            recycle-total: root.review-recycle-total;
+            permanent-total: root.review-permanent-total;
+            run-label: root.review-run-label;
+            restore-point <=> root.review-restore-point;
+            remove-requested(id) => { root.remove-review-item(id); }
+            back-requested => { root.review-shown = false; }
+            run-requested => { root.review-run-requested(); }
+        }
     }
 
     // The Run view and Finished screen, as siblings of the Review
     // sheet: overlays over the page, fed by the caller. Their
     // geometry is the page's, with a quiet edge around them.
-    RunOverlay {
-        app-items: root.run-app-items;
-        rest-items: root.run-rest-items;
-        current <=> root.run-current;
-        done-count <=> root.run-done-count;
-        failed-count <=> root.run-failed-count;
-        skipped-count <=> root.run-skipped-count;
-        phase <=> root.run-phase;
-        phase-note <=> root.run-phase-note;
-        pause-after <=> root.run-pause-after;
+    OverlayScope {
         shown: root.run-shown;
-        demo-step <=> root.run-demo-step;
-        stuck-flag <=> root.run-stuck-flag;
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-        pause-after-requested(checked) => { root.run-pause-after-requested(checked); }
-        stop-requested => { root.run-stop-requested(); }
-        try-window-requested(index) => { root.run-try-window-requested(index); }
-        keep-waiting-requested(index) => { root.run-keep-waiting-requested(index); }
-        skip-requested(index) => { root.run-skip-requested(index); }
-        end-requested(index) => { root.run-end-requested(index); }
-        finished-requested => { root.run-finished-requested(); }
+
+        RunOverlay {
+            app-items: root.run-app-items;
+            rest-items: root.run-rest-items;
+            current <=> root.run-current;
+            done-count <=> root.run-done-count;
+            failed-count <=> root.run-failed-count;
+            skipped-count <=> root.run-skipped-count;
+            phase <=> root.run-phase;
+            phase-note <=> root.run-phase-note;
+            pause-after <=> root.run-pause-after;
+            shown: root.run-shown;
+            demo-step <=> root.run-demo-step;
+            stuck-flag <=> root.run-stuck-flag;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            pause-after-requested(checked) => { root.run-pause-after-requested(checked); }
+            stop-requested => { root.run-stop-requested(); }
+            try-window-requested(index) => { root.run-try-window-requested(index); }
+            keep-waiting-requested(index) => { root.run-keep-waiting-requested(index); }
+            skip-requested(index) => { root.run-skip-requested(index); }
+            end-requested(index) => { root.run-end-requested(index); }
+            finished-requested => { root.run-finished-requested(); }
+        }
     }
 
-    FinishedOverlay {
-        summary: root.finished-summary;
-        recycle-note: root.finished-recycle-note;
-        failures: [ "Lumen Photo Editor is still installed. Its uninstaller closed with error 5: access denied." ];
-        leftovers: root.finished-leftovers;
-        leftovers-title: root.finished-leftovers-title;
-        leftovers-note: root.finished-leftovers-note;
-        footer-note: root.finished-footer-note;
-        remove-label: root.finished-remove-label;
+    OverlayScope {
         shown: root.finished-shown;
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-        remove-leftovers-requested => { root.finished-remove-leftovers-requested(); }
-        leave-requested => { root.finished-leave-requested(); }
-        try-window-requested(index) => { root.finished-try-window-requested(index); }
-        toggle-leftover-requested(index) => { root.finished-toggle-leftover-requested(index); }
+
+        FinishedOverlay {
+            summary: root.finished-summary;
+            recycle-note: root.finished-recycle-note;
+            failures: [ "Lumen Photo Editor is still installed. Its uninstaller closed with error 5: access denied." ];
+            leftovers: root.finished-leftovers;
+            leftovers-title: root.finished-leftovers-title;
+            leftovers-note: root.finished-leftovers-note;
+            footer-note: root.finished-footer-note;
+            remove-label: root.finished-remove-label;
+            shown: root.finished-shown;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            remove-leftovers-requested => { root.finished-remove-leftovers-requested(); }
+            leave-requested => { root.finished-leave-requested(); }
+            try-window-requested(index) => { root.finished-try-window-requested(index); }
+            toggle-leftover-requested(index) => { root.finished-toggle-leftover-requested(index); }
+        }
     }
 }

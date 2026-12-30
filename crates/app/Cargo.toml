@@ -22,3 +22,8 @@ windows = { version = "0.62", features = ["Win32_Foundation"] }
 
 [build-dependencies]
 slint-build = { version = "=1.19.1" }
+
+# Sends real key events to the window in tests. Same version and
+# licence as slint, and never part of the app itself.
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"

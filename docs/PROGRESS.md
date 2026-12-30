@@ -10,6 +10,37 @@ Startup, Activity, Settings) next. Phase 0 done and approved.
 
 ## Last finished step
 
+Made keyboard control work, and tested it with real key events.
+The list compared keys with typed arrow characters and control
+codes, which Slint never sends; it now uses Slint's `Key` names.
+Also fixed:
+
+- Shift ranges flipped rows on every step. A range now grows and
+  shrinks from its anchor and keeps earlier ticks. Rust owns the
+  anchor, by app. Shift-click works on the row and the tick.
+- Ctrl+Enter in the list opened details instead of Review.
+- Buttons did nothing on Enter or Space.
+- Sorting twice by one column kept reversing the list. `main.slint`
+  no longer calls `sort-requested` when the sort properties change.
+- Ticking replaced the whole list. It now updates rows in place, so
+  the scroll position stays.
+- A tick box clicked once stopped following the model. Boxes bound
+  to a model now set `controlled: true`.
+- The Filter menu was drawn outside the page and had no keys.
+- Review, Run and Finished take the focus when they open, keep Tab
+  inside, and Review gives the focus back (`OverlayScope`).
+
+The keyboard works from launch: an arrow key enters the list.
+
+`crates/app/src/keyboard_tests.rs` holds 20 tests that send keys and
+clicks to the real window through `i-slint-backend-testing`. They
+need no desktop, so they run over remote desktop and in CI. Checked
+on Linux with the Windows-only calls stubbed: 28 tests, formatting
+and clippy pass. Still owed: `scripts/ci.ps1` and a try by hand on
+Windows. The Apps screenshots need retaking.
+
+## Previous step
+
 Rebuilt Apps-list keyboard control to the six rules added to
 section 8, Accessibility. The list is now one Tab stop: a single
 `FocusScope` wraps the `ListView`, and every row tick box is

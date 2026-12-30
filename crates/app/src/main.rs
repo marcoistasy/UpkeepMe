@@ -1,6 +1,8 @@
 mod demo_apps;
 mod demo_review;
 mod demo_run;
+#[cfg(test)]
+mod keyboard_tests;
 
 use demo_apps::AppsController;
 use demo_review::ReviewController;
@@ -143,9 +145,9 @@ fn wire_demo(window: &MainWindow) {
     let range_controller = controller.clone();
     let range_review = review.clone();
     let range_weak = weak.clone();
-    window.on_range_requested(move |from, to| {
+    window.on_range_requested(move |to| {
         if let Some(window) = range_weak.upgrade() {
-            range_controller.borrow_mut().on_range(from, to, &window);
+            range_controller.borrow_mut().on_range(to, &window);
             refresh_tray(&window, &range_controller, &range_review);
             range_review
                 .borrow()

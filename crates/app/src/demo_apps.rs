@@ -7,6 +7,7 @@
 use upkeepme_core::demo::{DemoApp, demo_apps, format_size};
 
 use crate::{AppRecord, MainWindow};
+use slint::Model;
 use slint::ModelRc;
 use slint::VecModel;
 
@@ -19,9 +20,13 @@ pub struct AppsController {
     // by position in the visible list, which changes with sorting
     // and filtering). -1 means the focus has never been placed.
     cursor_app: Option<usize>,
-    // The anchor for Shift+arrow range selection, in visible-list
-    // positions. Kept in sync with the cursor on every plain move.
+    // Where a Shift range starts, by index into `apps`. Every plain
+    // move, tick or click sets it to that row.
     anchor: Option<usize>,
+    // The ticks as they were before the current Shift range began.
+    // Each step of the range starts again from these, so going back
+    // unticks rows and earlier ticks are kept. `None` between ranges.
+    range_base: Option<Vec<bool>>,
 }
 
 impl AppsController {
@@ -33,6 +38,7 @@ impl AppsController {
             sort_direction: -1,
             cursor_app: None,
             anchor: None,
+            range_base: None,
         }
     }
 
@@ -45,6 +51,7 @@ impl AppsController {
     }
 
     pub fn deselect(&mut self, index: usize) {
+        self.range_base = None;
         if let Some(slot) = self.selected.get_mut(index) {
             *slot = false;
         }
@@ -188,12 +195,27 @@ impl AppsController {
         window.set_cursor_id(id);
         window.set_total_count(self.apps.len() as i32);
         window.set_apps(ModelRc::new(VecModel::from(records)));
-        // Scroll after the model swap, and reset first so the
-        // `changed scroll-cursor` handler fires even when the
-        // position is unchanged in the new list.
-        window.set_scroll_cursor(-1);
-        window.set_scroll_cursor(position);
+        // The new list starts at the top; ask it to show the focused
+        // row again.
+        window.set_scroll_request(window.get_scroll_request().wrapping_add(1));
+        self.refresh_summary(window);
+    }
 
+    /// Updates only the ticks, in place. The list keeps its rows and
+    /// its scroll position, unlike `refresh`, which replaces it.
+    fn refresh_ticks(&self, window: &MainWindow) {
+        let rows = window.get_apps();
+        for (position, mut row) in rows.iter().enumerate() {
+            let selected = self.selected[row.id as usize];
+            if row.selected != selected {
+                row.selected = selected;
+                rows.set_row_data(position, row);
+            }
+        }
+        self.refresh_summary(window);
+    }
+
+    fn refresh_summary(&self, window: &MainWindow) {
         let count = self.selected_count();
         let summary = if count == 0 {
             String::new()
@@ -218,20 +240,24 @@ impl AppsController {
     }
 
     pub fn on_search_changed(&mut self, window: &MainWindow) {
+        self.range_base = None;
         self.refresh(window);
     }
 
     pub fn on_filter_changed(&mut self, window: &MainWindow) {
+        self.range_base = None;
         self.refresh(window);
     }
 
     pub fn on_sort_requested(&mut self, key: i32, window: &MainWindow) {
+        self.range_base = None;
         if self.sort_key == key {
             self.sort_direction = -self.sort_direction;
         } else {
             self.sort_key = key;
             self.sort_direction = -1;
         }
+        window.set_sort_key(self.sort_key);
         window.set_sort_direction(self.sort_direction);
         self.refresh(window);
     }
@@ -255,54 +281,66 @@ impl AppsController {
             return;
         }
         self.cursor_app = Some(app_index);
-        self.anchor = Some(visible_index as usize);
+        self.anchor = Some(app_index);
+        self.range_base = None;
         let slot = &mut self.selected[app_index];
         *slot = !*slot;
-        self.refresh(window);
+        self.refresh_ticks(window);
     }
 
-    pub fn on_range(&mut self, from: i32, to: i32, window: &MainWindow) {
+    /// Ticks every row from the anchor to `to`, on top of what was
+    /// ticked before the range began.
+    pub fn on_range(&mut self, to: i32, window: &MainWindow) {
         let visible = self.visible(window);
-        let (from, to) = (from.max(0) as usize, to.max(0) as usize);
-        let (low, high) = (from.min(to), from.max(to));
-        if let Some(&target) = visible.get(to) {
-            self.cursor_app = Some(target);
-        }
-        let value = if low < visible.len() {
-            !self.selected[visible[low]]
-        } else {
-            true
+        let Some(&target) = visible.get(to.max(0) as usize) else {
+            return;
         };
-        for &index in &visible[low..=high.min(visible.len().saturating_sub(1))] {
+        let to = to.max(0) as usize;
+        // An anchor hidden by a filter cannot start a range.
+        let from = self
+            .anchor
+            .and_then(|app| visible.iter().position(|&index| index == app))
+            .unwrap_or(to);
+        self.anchor = Some(visible[from]);
+        self.cursor_app = Some(target);
+        let base = self
+            .range_base
+            .get_or_insert_with(|| self.selected.clone())
+            .clone();
+        self.selected = base;
+        for &index in &visible[from.min(to)..=from.max(to)] {
             if !self.apps[index].locked {
-                self.selected[index] = value;
+                self.selected[index] = true;
             }
         }
-        self.refresh(window);
+        self.refresh_ticks(window);
     }
 
     pub fn on_select_all(&mut self, window: &MainWindow) {
+        self.range_base = None;
         for index in self.visible(window) {
             if !self.apps[index].locked {
                 self.selected[index] = true;
             }
         }
-        self.refresh(window);
+        self.refresh_ticks(window);
     }
 
     pub fn on_invert(&mut self, window: &MainWindow) {
+        self.range_base = None;
         for index in self.visible(window) {
             if !self.apps[index].locked {
                 self.selected[index] = !self.selected[index];
             }
         }
-        self.refresh(window);
+        self.refresh_ticks(window);
     }
 
     pub fn on_clear(&mut self, window: &MainWindow) {
+        self.range_base = None;
         self.selected.fill(false);
         window.set_tray_mode(false);
-        self.refresh(window);
+        self.refresh_ticks(window);
     }
 
     pub fn on_cursor_moved(&mut self, visible_index: i32, window: &MainWindow) {
@@ -312,7 +350,8 @@ impl AppsController {
             return;
         };
         self.cursor_app = Some(app_index);
-        self.anchor = Some(visible_index as usize);
+        self.anchor = Some(app_index);
+        self.range_base = None;
     }
 
     pub fn on_details(&self, _index: i32, _window: &MainWindow) {

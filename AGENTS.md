@@ -44,6 +44,8 @@ The development PC is someone's real computer.
 ## GUI
 
 - Look up every Slint element and property in `ref/slint-docs`. Your memory of Slint is probably out of date.
+- Compare keys with Slint's `Key` names, such as `Key.UpArrow`. Never use a typed arrow or a control code.
+- Test every keyboard or click behaviour in `crates/app/src/keyboard_tests.rs`. These tests send real events and need no desktop, so remote desktop is not a reason to skip them.
 - Use only values from the theme file. No raw colours, sizes or font names in page files.
 - Yellow means selected and nothing else.
 - After each UI change, run `slint-viewer --check`, then take light and dark screenshots. If you can view images, look at them and fix what is wrong before continuing. If you cannot, ask the user to look.

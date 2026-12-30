@@ -218,6 +218,7 @@ version = "0.1.0"
 dependencies = [
  "apps",
  "care",
+ "i-slint-backend-testing",
  "platform",
  "raw-window-handle",
  "safety",
