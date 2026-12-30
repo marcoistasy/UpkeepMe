@@ -31,7 +31,7 @@ impl InventorySource for RealInventorySource {
         for package in platform::read_store_packages()? {
             out.push(RegisteredApp {
                 id: package.package,
-                install_location: package.install_location,
+                install_location: Some(package.package_root_folder),
                 display_icon: None,
                 uninstall_string: None,
                 quiet_uninstall_string: None,

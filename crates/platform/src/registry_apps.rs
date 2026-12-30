@@ -106,11 +106,18 @@ pub struct UninstallEntryRecord {
 
 /// One Store package as recorded in the AppModel Repository
 /// `Packages` key: the package subkey name and its raw
-/// `InstallLocation` value when present.
+/// `PackageRootFolder` value. That is the folder value this
+/// registry key actually carries (verified on a real PC: every
+/// subkey had `PackageRootFolder` and none had `InstallLocation`,
+/// and the values matched `Get-AppxPackage` `InstallLocation`
+/// for the packages installed for the current user). A package
+/// with no readable folder is refused by
+/// [`store_package_record`], naming the package, rather than
+/// being skipped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorePackageRecord {
     pub package: String,
-    pub install_location: Option<String>,
+    pub package_root_folder: String,
 }
 
 /// The state of one uninstall key, as read for a leftover
@@ -412,9 +419,28 @@ pub fn read_uninstall_entries() -> Result<Vec<UninstallEntryRecord>, PlatformErr
 /// The AppModel Repository `Packages` key, under HKCU.
 const STORE_PACKAGES_PATH: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
 
+/// Build one Store package record from its raw
+/// `PackageRootFolder` value. A missing or blank folder refuses
+/// and names the package through `target`: an unknown folder
+/// must never be read as "this package owns nothing".
+pub(crate) fn store_package_record(
+    package: String,
+    folder: Option<String>,
+    target: &str,
+) -> Result<StorePackageRecord, PlatformError> {
+    match folder {
+        Some(folder) if !folder.trim().is_empty() => Ok(StorePackageRecord {
+            package,
+            package_root_folder: folder,
+        }),
+        _ => Err(PlatformError::new("read Store package folder", target)),
+    }
+}
+
 /// Read the Store packages from the AppModel Repository
 /// `Packages` key. A missing key means no recorded Store
-/// packages; any other read error fails the whole inventory.
+/// packages; any other read error, including a package with no
+/// readable folder, fails the whole inventory.
 pub fn read_store_packages() -> Result<Vec<StorePackageRecord>, PlatformError> {
     let target = format!(r"HKEY_CURRENT_USER\{STORE_PACKAGES_PATH}");
     let Some(root) = open_key(
@@ -437,14 +463,9 @@ pub fn read_store_packages() -> Result<Vec<StorePackageRecord>, PlatformError> {
         else {
             continue;
         };
-        out.push(StorePackageRecord {
-            install_location: read_string_value(
-                &entry,
-                "InstallLocation",
-                &format!(r"{target}\{package}"),
-            )?,
-            package,
-        });
+        let package_target = format!(r"{target}\{package}");
+        let folder = read_string_value(&entry, "PackageRootFolder", &package_target)?;
+        out.push(store_package_record(package, folder, &package_target)?);
     }
     Ok(out)
 }
