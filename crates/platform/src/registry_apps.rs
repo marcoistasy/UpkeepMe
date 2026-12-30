@@ -169,6 +169,14 @@ pub(crate) fn uninstall_root_path(_view: RegistryView) -> &'static str {
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
 }
 
+/// The open subpath of one uninstall key: its view's root plus
+/// the leaf subkey. Enumeration and
+/// [`uninstall_entry_state`] both open through this helper, so
+/// a leftover check opens the same key that was read.
+pub(crate) fn uninstall_subpath(view: RegistryView, subkey: &str) -> String {
+    format!(r"{}\{subkey}", uninstall_root_path(view))
+}
+
 /// Open `subpath` under `hive` with `flags`. Returns `Ok(None)`
 /// only when the key is not found; every other failure is an
 /// error carrying the target and the Windows code.
@@ -374,7 +382,7 @@ pub fn read_uninstall_entries() -> Result<Vec<UninstallEntryRecord>, PlatformErr
                 let key_full = key.full_path();
                 let Some(entry) = open_key(
                     hive,
-                    &format!("{root_path}\\{subkey}"),
+                    &uninstall_subpath(view, &subkey),
                     KEY_READ | view_flags(view),
                     &key.full_path(),
                 )?
@@ -446,7 +454,7 @@ pub fn read_store_packages() -> Result<Vec<StorePackageRecord>, PlatformError> {
 /// not exist; any other read error is an error, so the
 /// caller counts an unreadable key as still there.
 pub fn uninstall_entry_state(key: &UninstallKey) -> Result<UninstallEntryState, PlatformError> {
-    let subpath = format!("{}\\{}", uninstall_root_path(key.view), key.subkey);
+    let subpath = uninstall_subpath(key.view, &key.subkey);
     let Some(entry) = open_key(
         key.hive,
         &subpath,

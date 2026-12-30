@@ -7,7 +7,7 @@
 //! key, so both views use the same plain path and only the
 //! flag differs.
 
-use crate::registry_apps::{RegistryView, uninstall_root_path, view_flags};
+use crate::registry_apps::{RegistryView, uninstall_root_path, uninstall_subpath, view_flags};
 use windows::Win32::System::Registry::{KEY_WOW64_32KEY, KEY_WOW64_64KEY};
 
 #[test]
@@ -27,4 +27,19 @@ fn both_views_open_the_plain_uninstall_path_with_only_their_flag() {
         view_flags(RegistryView::View64),
         view_flags(RegistryView::View32)
     );
+}
+
+#[test]
+fn an_uninstall_key_opens_the_same_subpath_it_was_read_from() {
+    // Enumeration opens each entry through `uninstall_subpath`
+    // and `uninstall_entry_state` must use the same helper, so a
+    // leftover check never opens a different key than the one
+    // that was read. The helper is the root plus the subkey,
+    // nothing more.
+    for view in [RegistryView::View64, RegistryView::View32] {
+        assert_eq!(
+            uninstall_subpath(view, r"{1234-TEST}"),
+            format!(r"{}\{{1234-TEST}}", uninstall_root_path(view))
+        );
+    }
 }
