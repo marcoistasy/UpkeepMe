@@ -3,10 +3,10 @@
 ## Current phase
 
 Phase 2: Safety. Phase 1 is approved, including the screenshots in
-`docs/screens`. Phase 0 done and approved. Step 2a (file wrappers
-in `platform`) and step 2b (path checks in `safety`, rules 2 to 5
-and 7) are done. Exclusions, the delete/recycle door and the log
-are not built yet.
+`docs/screens`. Phase 0 done and approved. Steps 2a (file wrappers
+in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7)
+and 2c (exclusions, rule 10) are done. The delete/recycle door and
+the log are not built yet.
 
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
@@ -98,6 +98,51 @@ non-destructive fixture forces an existing-but-unresolvable
 candidate in `safety`; the `Unresolvable` refusal is wired
 from `platform::final_path`, whose three states step 2a
 already covers.
+
+## Step 2c: exclusions (rule 10)
+
+**What landed** (`crates/safety/src/exclusions.rs`, plus
+`check_path_with_exclusions` in `check.rs`): the 16
+`DefaultWhitelistPatterns` from `base.ps1:167`, expanded from
+`SystemLocations` (which gained `APPDATA`), and a user file
+loaded once into an `ExclusionState`. Literal matching runs
+before wildcard interpretation, so a copied path with real
+brackets stays protected; wildcards are PowerShell `-like`
+(`*` crosses separators, `?` one character, `[...]` classes with
+a leading `!`, backtick escapes). A literal root that exists is
+also added in its final spelling, so a junction exclusion
+matches by link and by target. User lines are trimmed, blanks
+and `#` comments skipped, and `%VAR%` references expanded from
+the supplied locations. A missing file means no user patterns;
+a file that exists but cannot be read, or is not BOM'd UTF-16
+or strict UTF-8, sets `retain_all` and excludes every path
+(`RefusalReason::ExclusionsUnreadable` through the combined
+check, `RefusalReason::Excluded` for a matched pattern) --
+rule 10, an unreadable list means nothing is deleted. Stricter
+than Mole: Mole falls back to the ANSI code page for a file
+that is not UTF-8; this port has no code-page decoder, so such
+a file retains everything rather than risking a garbled
+reading that protects nothing.
+
+**Tests:** 14 new in `exclusions_tests.rs` (33 in `safety`
+total), each with refused and allowed cases: the full default
+list and its cleanable parts (`.cargo\registry\cache`,
+`.rustup\downloads` stay cleanable), the Gradle and JetBrains
+wildcards, literal children vs prefix siblings, wildcard
+shapes, env-var expansion, missing and empty files, unreadable
+files (a directory at the file path, invalid UTF-8, a NUL byte),
+UTF-8 / UTF-16 LE / BE readings of a non-ASCII path, a
+bracket-containing file name, and a real junction matched by
+both spellings. No test deletes anything.
+Verified: `cargo fmt --check` and `cargo clippy --workspace
+--all-targets -- -D warnings` pass, and `cargo test` passes
+for `safety` (33), `platform` (36) and `upkeepme-core` (12).
+One pre-existing failure remains in the full workspace run:
+`page_tests::searching_1000_apps_is_quick` times out at
+50 ms only under the parallel suite (it passes alone in
+about 30 ms, and fails identically on the clean tree before
+step 2c). Recorded, not fixed: it is not safety code and
+step 2c must not touch it.
 
 ## Last finished step
 

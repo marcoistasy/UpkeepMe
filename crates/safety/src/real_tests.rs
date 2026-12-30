@@ -15,6 +15,7 @@ fn fake_locations() -> SystemLocations {
         program_data: r"D:\ProgramData".to_owned(),
         user_profile: r"C:\Users\tester".to_owned(),
         local_appdata: r"C:\Users\tester\AppData\Local".to_owned(),
+        appdata: r"C:\Users\tester\AppData\Roaming".to_owned(),
     }
 }
 

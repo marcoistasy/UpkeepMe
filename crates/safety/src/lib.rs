@@ -1,11 +1,13 @@
 //! Protected paths, exclusions, path identity, the only delete
 //! and recycle functions, and the operation log.
 //!
-//! Step 2b implements the path checks only (PLAN section 7,
-//! rules 2 to 5 and 7). Deletion, exclusions and the log arrive
-//! in later steps; nothing here deletes or recycles anything.
+//! Steps 2b and 2c implement the path checks (PLAN section 7,
+//! rules 2 to 5 and 7) and the exclusions (rule 10). The
+//! delete/recycle door and the log arrive in later steps;
+//! nothing here deletes or recycles anything.
 
 pub mod check;
+pub mod exclusions;
 pub mod lexical;
 pub mod lists;
 pub mod locations;
@@ -13,10 +15,15 @@ pub mod locations;
 #[cfg(test)]
 mod check_tests;
 #[cfg(test)]
+mod exclusions_tests;
+#[cfg(test)]
 mod real_tests;
 
 pub use check::check_path;
+pub use check::check_path_with_exclusions;
 pub use check::check_path_with_locations;
+pub use exclusions::ExclusionState;
+pub use exclusions::{DEFAULT_EXCLUSION_SOURCES, default_exclusion_patterns};
 pub use lists::{
     CLEAN_PROTECTED_PATH_SEGMENTS, EXACT_PROTECTED_PATH_SOURCES, PROTECTED_PATH_SEGMENTS,
     PROTECTED_PATH_SOURCES,
@@ -81,4 +88,11 @@ pub enum RefusalReason {
         /// The environment variable that could not be read.
         location: &'static str,
     },
+    /// The path is at or below a user exclusion or one of the
+    /// default exclusions (rule 10).
+    Excluded,
+    /// The exclusion file existed but could not be read. Every
+    /// path is refused until the list is readable again
+    /// (rule 10).
+    ExclusionsUnreadable,
 }

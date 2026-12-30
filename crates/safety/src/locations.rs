@@ -22,6 +22,7 @@ pub struct SystemLocations {
     pub program_data: String,
     pub user_profile: String,
     pub local_appdata: String,
+    pub appdata: String,
 }
 
 impl SystemLocations {
@@ -37,6 +38,7 @@ impl SystemLocations {
             program_data: read_env("ProgramData")?,
             user_profile: read_env("USERPROFILE")?,
             local_appdata: read_env("LOCALAPPDATA")?,
+            appdata: read_env("APPDATA")?,
         })
     }
 
@@ -53,6 +55,7 @@ impl SystemLocations {
             ("ProgramData", &self.program_data),
             ("USERPROFILE", &self.user_profile),
             ("LOCALAPPDATA", &self.local_appdata),
+            ("APPDATA", &self.appdata),
         ] {
             if value.trim().is_empty() {
                 return Err(RefusalReason::SystemLocationUnavailable { location: name });

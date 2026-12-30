@@ -12,7 +12,7 @@
 //! root and `check`).
 //!
 //! `DefaultWhitelistPatterns` (16 entries, `base.ps1:167`) is
-//! deliberately not ported here: it belongs to step 2c, exclusions.
+//! ported in [`crate::exclusions`], step 2c.
 
 use crate::RefusalReason;
 use crate::locations::SystemLocations;

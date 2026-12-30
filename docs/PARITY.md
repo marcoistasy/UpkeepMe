@@ -39,7 +39,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Storage: folder sizes, largest files, treemap | `cmd/analyze/scanner.go`, `dir_enum_windows.go`, `file_id_bitmap.go`, `protect_windows.go` | 1, 7 | screen built in demo, real work not started |
 | Tune-up: drive optimisation, DNS flush, ARP flush, disk health, system image check, SFC, Windows Update check | `bin/optimize.ps1`, `.claude/rules/optimize.md` | 1, 8 | screen built in demo, real work not started |
 | Status: CPU, memory, disk, network, battery, top processes, health score | `cmd/status/metrics_windows.go`, `metrics.go`, `metrics_health.go`, `collection.go` | 1, 8 | screen built in demo, real work not started |
-| Exclusion list obeyed by every deleting feature | `lib/core/base.ps1` | 1, 2 | screen built in demo, real work not started |
+| Exclusion list obeyed by every deleting feature | `lib/core/base.ps1` | 1, 2 | tested (step 2c: defaults, user file, unreadable list retains everything; the delete/recycle door that enforces it is not built yet) |
 | History of every operation | `lib/core/file_ops.ps1` | 1, 2 | screen built in demo, real work not started |
 
 ## From PatchCleanerPS
@@ -54,6 +54,9 @@ The thirteen numbered rules and the Program Files exception are built in
 Phase 2. Step 2a (the `platform` file primitives: identity, final path,
 handle disposition delete and `RecycleItem` recycle) is tested, and
 step 2b (the `safety` path checks for rules 2 to 5 and 7, with the
-typed/resolved judging and the full protected lists) is tested.
-Exclusions, the delete/recycle door and the operation log are not
-built yet; `docs/PROGRESS.md` tracks the rest until Phase 2 is done.
+typed/resolved judging and the full protected lists) is tested, and
+step 2c (exclusions, rule 10: the 16 defaults plus a user file,
+literal-before-wildcard matching, junction canonicalisation, an
+unreadable list retaining everything) is tested. The delete/recycle
+door and the operation log are not built yet;
+`docs/PROGRESS.md` tracks the rest until Phase 2 is done.

@@ -5,8 +5,8 @@
 //! `Test-MoleProtectedPathForm` and `Get-MoleProtectedPathForms`
 //! in `lib/core/base.ps1` (lines 641, 510 and 480). Mole is
 //! GPL-3.0; this is a behaviour port. Step 2b is path checks
-//! only: no deletion, exclusions or log yet, so the whitelist
-//! half of `Test-SafePath` (step 2c) is not here.
+//! only; the whitelist half of `Test-SafePath` is step 2c,
+//! in [`crate::exclusions`] and [`check_path_with_exclusions`].
 //!
 //! Two stricter-than-Mole rules are added, as instructed:
 //! a drive root is refused, and any folder containing a protected
@@ -14,6 +14,7 @@
 //! `CleanProtectedPathSegments` list applies only when the caller
 //! states [`Purpose::Cleaning`]; there is no global switch.
 
+use crate::exclusions::ExclusionState;
 use crate::lexical::{
     folded_eq, has_segment_sequence, is_above, is_at_or_below, is_drive_root, normalize_lexical,
     segments_of, trimmed_variant,
@@ -204,6 +205,36 @@ fn is_teams_cache(normalized: &str, packages: &str) -> bool {
 /// Refuses everything when a location cannot be read.
 pub fn check_path(path: &str, purpose: Purpose) -> Result<(), RefusalReason> {
     check_path_with_locations(path, purpose, &SystemLocations::from_env()?)
+}
+
+/// Check `path` for `purpose` against the supplied locations and
+/// the exclusion state loaded once for the run (rule 10). The
+/// protected rules run first, then the exclusion is judged on
+/// both the spelling given and its final resolved form, as
+/// `Test-SafePath` judges both spellings: a whitelisted root
+/// that is itself a junction matches only its typed spelling,
+/// and a resolved target may fall under an exclusion the typed
+/// spelling misses. An unreadable user list refuses everything
+/// with [`RefusalReason::ExclusionsUnreadable`].
+pub fn check_path_with_exclusions(
+    path: &str,
+    purpose: Purpose,
+    locations: &SystemLocations,
+    exclusions: &ExclusionState,
+) -> Result<(), RefusalReason> {
+    check_path_with_locations(path, purpose, locations)?;
+    if exclusions.retain_all() {
+        return Err(RefusalReason::ExclusionsUnreadable);
+    }
+    let normalized = normalize_lexical(path)?;
+    if exclusions.is_excluded(&normalized) {
+        return Err(RefusalReason::Excluded);
+    }
+    let resolved = resolve_candidate(&normalized)?;
+    if !folded_eq(&resolved, &normalized) && exclusions.is_excluded(&resolved) {
+        return Err(RefusalReason::Excluded);
+    }
+    Ok(())
 }
 
 /// Check `path` for `purpose` against the supplied locations.
