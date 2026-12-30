@@ -21,19 +21,44 @@
 //! stricter than Mole, in the same direction as the drive-root
 //! rule in step 2b.
 //!
+//! Before use, each user line is stripped of surrounding quotes,
+//! has `/` turned into `\`, loses a `\\?\` prefix, has `.` and
+//! `..` segments resolved, and has every `%NAME%` expanded. Variable
+//! names match in any letter case, and any variable that exists is
+//! expanded, as Mole's `[Environment]::ExpandEnvironmentVariables`
+//! does: [`ExclusionState::load`] reads the process environment,
+//! while [`ExclusionState::load_with_env`] takes the values from
+//! the caller, so tests supply their own values instead of
+//! depending on the real machine. A line that still has an unknown
+//! variable, is not a full drive-letter path, or cannot be used
+//! makes the whole list unreadable (`retain_all`, with the line
+//! number recorded in [`ExclusionState::unreadable_line`]) rather
+//! than silently protecting nothing. So does a literal exclusion
+//! that exists but whose final path cannot be resolved, because
+//! its final spelling is unknown.
+//!
 //! Matching judges the literal spelling before wildcard syntax,
 //! so a copied path containing real brackets is protected. A
 //! literal (non-wildcard) root that exists is also added in its
 //! final spelling, so a candidate reached through the junction
-//! itself or through its target is excluded either way.
+//! itself or through its target is excluded either way. A
+//! wildcard pattern is checked against the path and each of its
+//! parents, so a wildcard exclusion covers everything below
+//! what it matches.
 //!
 //! This step builds exclusions only: nothing here deletes or
 //! recycles anything, and the delete/recycle door that calls
 //! these checks arrives later.
 
+use crate::exclusions_env::{EnvLookup, normalize_exclusion_pattern, prepare_user_line};
+use crate::exclusions_text::{decode_user_text, split_lines};
 use crate::lexical::fold_case;
 use crate::locations::SystemLocations;
 use std::path::Path;
+
+/// Re-exported: the wildcard matcher is part of the exclusions API.
+/// See [`crate::exclusions_text`].
+pub use crate::exclusions_text::wildcard_match;
 
 /// One entry of Mole's `$script:DefaultWhitelistPatterns`, before
 /// environment expansion. The expansion uses the caller's
@@ -151,16 +176,19 @@ fn expand_source(source: &ExclusionSource, locations: &SystemLocations) -> Strin
     }
 }
 
-fn location_value(var: &str, locations: &SystemLocations) -> Option<String> {
-    let value = match var {
-        "SYSTEMROOT" => &locations.system_root,
-        "WINDIR" => &locations.windir,
-        "ProgramFiles" => &locations.program_files,
-        "ProgramFiles(x86)" => &locations.program_files_x86,
-        "ProgramData" => &locations.program_data,
-        "USERPROFILE" => &locations.user_profile,
-        "LOCALAPPDATA" => &locations.local_appdata,
-        "APPDATA" => &locations.appdata,
+/// The value of a known location variable, matching the name in
+/// any letter case. An empty value counts as absent, never as a
+/// root that covers a whole drive.
+pub(crate) fn location_value(var: &str, locations: &SystemLocations) -> Option<String> {
+    let value = match fold_case(var).as_str() {
+        "systemroot" => &locations.system_root,
+        "windir" => &locations.windir,
+        "programfiles" => &locations.program_files,
+        "programfiles(x86)" => &locations.program_files_x86,
+        "programdata" => &locations.program_data,
+        "userprofile" => &locations.user_profile,
+        "localappdata" => &locations.local_appdata,
+        "appdata" => &locations.appdata,
         _ => return None,
     };
     if value.trim().is_empty() {
@@ -187,36 +215,130 @@ pub struct ExclusionPattern {
     pub has_wildcard: bool,
 }
 
+/// One pattern ready to build, with the 1-based user-file line
+/// it came from, when it came from the file. Defaults and
+/// [`ExclusionState::from_patterns`] patterns have no line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PatternInput {
+    /// The pattern, already expanded and normalized.
+    pub pattern: String,
+    /// The user-file line number, or `None` for defaults.
+    pub line: Option<usize>,
+}
+
+/// Build rows from already-normalized patterns, adding the final
+/// spelling of every literal root that exists. The resolver
+/// returns `Ok(Some(final))` when the root exists and resolves,
+/// `Ok(None)` when it does not exist, and `Err(())` when it
+/// exists but its final path cannot be read: that last case sets
+/// `retain_all` and records the pattern's line, if it has one.
+/// Production uses [`canonical_root`]; tests inject a resolver
+/// so the unresolvable branch is deterministic.
+pub(crate) fn build_with_resolver(
+    inputs: Vec<PatternInput>,
+    retain_all: bool,
+    unreadable_line: Option<usize>,
+    resolver: &dyn Fn(&str) -> Result<Option<String>, ()>,
+) -> ExclusionState {
+    let mut rows: Vec<ExclusionPattern> = Vec::new();
+    let mut retain_all = retain_all;
+    let mut unreadable_line = unreadable_line;
+    for input in &inputs {
+        if input.pattern.trim_end_matches('\\').is_empty() {
+            continue;
+        }
+        rows.push(make_row(&input.pattern));
+        if has_wildcard(&input.pattern) {
+            continue;
+        }
+        match resolver(&input.pattern) {
+            Ok(Some(canonical)) if !folded_eq(&canonical, input.pattern.trim_end_matches('\\')) => {
+                rows.push(make_row(&canonical));
+            }
+            Ok(_) => {}
+            Err(()) => {
+                retain_all = true;
+                if unreadable_line.is_none() {
+                    unreadable_line = input.line;
+                }
+            }
+        }
+    }
+    ExclusionState {
+        retain_all,
+        unreadable_line,
+        patterns: rows,
+    }
+}
+
 /// The exclusion state read once for a run or a tree walk.
-/// [`retain_all`] is set only when a user file existed but could
-/// not be read; then every path is excluded.
+/// [`retain_all`] is set when a user file existed but could not
+/// be read, when a line in it cannot be used, or when an
+/// excluded folder exists but its final path cannot be resolved;
+/// then every path is excluded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExclusionState {
     retain_all: bool,
+    unreadable_line: Option<usize>,
     patterns: Vec<ExclusionPattern>,
 }
 
 impl ExclusionState {
     /// Load the defaults for `locations`, then the user patterns
-    /// from `file`. A missing file adds nothing. A file that
+    /// from `file`, expanding `%NAME%` from the process
+    /// environment. A missing file adds nothing. A file that
     /// exists but cannot be read, or is not a recognised text
     /// encoding, sets `retain_all`: the defaults are still
     /// present, but every path is excluded.
     pub fn load(file: &Path, locations: &SystemLocations) -> Self {
-        let mut patterns = default_exclusion_patterns(locations);
+        Self::load_with_lookup(file, locations, EnvLookup::from_process(locations))
+    }
+
+    /// Load as [`ExclusionState::load`], but take every
+    /// `%NAME%` value from `env` (a name and a value) instead
+    /// of the process environment. A supplied value wins over
+    /// the known locations, so a test can give `%LocalAppData%`
+    /// its own value; a variable that is neither supplied nor
+    /// known makes the line unreadable. This is how tests supply
+    /// their own values without mutating process-wide state.
+    pub fn load_with_env(file: &Path, locations: &SystemLocations, env: &[(&str, &str)]) -> Self {
+        Self::load_with_lookup(file, locations, EnvLookup::from_supplied(locations, env))
+    }
+
+    fn load_with_lookup(file: &Path, locations: &SystemLocations, lookup: EnvLookup) -> Self {
+        let mut inputs: Vec<PatternInput> = Vec::new();
         let mut retain_all = false;
+        for pattern in default_exclusion_patterns(locations) {
+            match normalize_exclusion_pattern(&pattern) {
+                Ok(normalized) => inputs.push(PatternInput {
+                    pattern: normalized,
+                    line: None,
+                }),
+                Err(()) => retain_all = true,
+            }
+        }
+        let mut unreadable_line: Option<usize> = None;
         match std::fs::read(file) {
             Ok(bytes) => match decode_user_text(&bytes) {
                 Some(text) => {
-                    for line in split_lines(&text) {
-                        let line = line.trim();
+                    for (index, raw_line) in split_lines(&text).into_iter().enumerate() {
+                        let line = raw_line.trim();
                         if line.is_empty() || line.starts_with('#') {
                             continue;
                         }
-                        patterns.push(line.to_owned());
-                        let expanded = expand_env_vars(line, locations);
-                        if expanded != line {
-                            patterns.push(expanded);
+                        match prepare_user_line(line, &lookup) {
+                            Ok(pattern) => inputs.push(PatternInput {
+                                pattern,
+                                line: Some(index + 1),
+                            }),
+                            Err(()) => {
+                                // One unusable line makes the
+                                // whole list unreadable: record
+                                // the first such line and stop.
+                                retain_all = true;
+                                unreadable_line = Some(index + 1);
+                                break;
+                            }
                         }
                     }
                 }
@@ -225,21 +347,50 @@ impl ExclusionState {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => retain_all = true,
         }
-        Self::build(patterns, retain_all)
+        Self::build_with(inputs, retain_all, unreadable_line)
     }
 
-    /// Build a state from patterns already expanded, with no
-    /// `retain_all`. Literal roots that exist are canonicalised,
-    /// as in [`ExclusionState::load`].
+    /// Build a state from patterns already expanded. Each is
+    /// normalized before use, as in [`ExclusionState::load`],
+    /// and a pattern that cannot be normalized makes the state
+    /// retain everything, with no line to record. Literal roots
+    /// that exist are canonicalised, as in
+    /// [`ExclusionState::load`].
     pub fn from_patterns(patterns: Vec<String>) -> Self {
-        Self::build(patterns, false)
+        let mut inputs: Vec<PatternInput> = Vec::new();
+        let mut retain_all = false;
+        for pattern in patterns {
+            if pattern.trim().is_empty() {
+                continue;
+            }
+            match normalize_exclusion_pattern(&pattern) {
+                Ok(normalized) => inputs.push(PatternInput {
+                    pattern: normalized,
+                    line: None,
+                }),
+                Err(()) => retain_all = true,
+            }
+        }
+        Self::build_with(inputs, retain_all, None)
     }
 
-    /// Whether an existing user file could not be read. When
-    /// true, [`is_excluded`](Self::is_excluded) is true for
-    /// every path and nothing may be deleted.
+    /// Whether the exclusion list could not be read, or a line
+    /// in it could not be used, or an excluded folder exists but
+    /// its final path cannot be resolved. When true,
+    /// [`is_excluded`](Self::is_excluded) is true for every
+    /// path and nothing may be deleted.
     pub fn retain_all(&self) -> bool {
         self.retain_all
+    }
+
+    /// The 1-based line number in the user file that made the
+    /// list unreadable, when a bad line (or a line whose folder
+    /// cannot be resolved) caused it. `None` when the list is
+    /// readable, or when the file itself could not be read or
+    /// decoded, or when the cause had no line: the app shows
+    /// this number so the user can find the line to fix.
+    pub fn unreadable_line(&self) -> Option<usize> {
+        self.unreadable_line
     }
 
     /// Whether `path` is at or below any exclusion, or any
@@ -255,7 +406,7 @@ impl ExclusionState {
             if folded_eq(trimmed, &row.root) || folded_prefix(path, &row.prefix) {
                 return true;
             }
-            if row.has_wildcard && wildcard_match(&row.pattern, path) {
+            if row.has_wildcard && wildcard_matches_self_or_parent(&row.pattern, trimmed) {
                 return true;
             }
         }
@@ -268,24 +419,14 @@ impl ExclusionState {
         &self.patterns
     }
 
-    fn build(patterns: Vec<String>, retain_all: bool) -> Self {
-        let mut rows: Vec<ExclusionPattern> = Vec::new();
-        for pattern in patterns {
-            if pattern.trim_end_matches('\\').is_empty() {
-                continue;
-            }
-            rows.push(make_row(&pattern));
-            if !has_wildcard(&pattern)
-                && let Some(canonical) = canonical_root(&pattern)
-                && !folded_eq(&canonical, pattern.trim_end_matches('\\'))
-            {
-                rows.push(make_row(&canonical));
-            }
-        }
-        Self {
-            retain_all,
-            patterns: rows,
-        }
+    fn build_with(
+        inputs: Vec<PatternInput>,
+        retain_all: bool,
+        unreadable_line: Option<usize>,
+    ) -> Self {
+        build_with_resolver(inputs, retain_all, unreadable_line, &|root| {
+            canonical_root(root)
+        })
     }
 }
 
@@ -304,18 +445,22 @@ fn has_wildcard(pattern: &str) -> bool {
 }
 
 /// The final spelling of a literal exclusion root, when it
-/// exists and resolves. A root that is missing or cannot be
-/// resolved contributes only its written spelling.
-fn canonical_root(root: &str) -> Option<String> {
+/// exists and resolves. `Ok(None)` when the root does not exist;
+/// `Err(())` when it exists but its final path cannot be read
+/// (or the spelling cannot be resolved at all), so the caller
+/// treats the whole list as unreadable instead of trusting a
+/// spelling it cannot see through.
+fn canonical_root(root: &str) -> Result<Option<String>, ()> {
     let trimmed = root.trim_end_matches('\\');
     if trimmed.is_empty() {
-        return None;
+        return Ok(None);
     }
     match platform::final_path(trimmed) {
         Ok(platform::final_path::ResolvedPath::Resolved(resolved)) => {
-            Some(resolved.trim_end_matches('\\').to_owned())
+            Ok(Some(resolved.trim_end_matches('\\').to_owned()))
         }
-        _ => None,
+        Ok(platform::final_path::ResolvedPath::NotFound) => Ok(None),
+        Ok(platform::final_path::ResolvedPath::Unresolvable) | Err(_) => Err(()),
     }
 }
 
@@ -327,194 +472,29 @@ fn folded_prefix(path: &str, prefix: &str) -> bool {
     fold_case(path).starts_with(&fold_case(prefix))
 }
 
-/// Expand `%NAME%` references from `locations`, as Mole's
-/// `[Environment]::ExpandEnvironmentVariables` does for the
-/// variables it knows. An unknown name, or a `%` with no closing
-/// `%`, is left as written. An empty name (`%%`) yields one
-/// literal `%`.
-fn expand_env_vars(text: &str, locations: &SystemLocations) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(open) = rest.find('%') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        match after.find('%') {
-            Some(close) if close > 0 => {
-                let name = &after[..close];
-                match location_value(name, locations) {
-                    Some(value) => out.push_str(&value),
-                    None => {
-                        out.push('%');
-                        out.push_str(name);
-                        out.push('%');
-                    }
-                }
-                rest = &after[close + 1..];
-            }
-            Some(_) => {
-                out.push('%');
-                rest = &after[1..];
-            }
-            None => {
-                out.push('%');
-                out.push_str(after);
-                rest = "";
-            }
-        }
+/// Whether `pattern` matches `path` itself or any of its
+/// parents, down to the drive root: a wildcard exclusion
+/// covers everything below what it matches. Literal patterns
+/// already cover their descendants through the prefix test.
+fn wildcard_matches_self_or_parent(pattern: &str, path: &str) -> bool {
+    if wildcard_match(pattern, path) {
+        return true;
     }
-    out.push_str(rest);
-    out
-}
-
-/// Decode a hand-edited user text file: a UTF-16 BOM (either
-/// endianness) or strict UTF-8, with the BOM stripped. Returns
-/// `None` for anything else, including a NUL byte in a
-/// BOM-less file, so the caller retains everything rather
-/// than judging a garbled reading.
-fn decode_user_text(bytes: &[u8]) -> Option<String> {
-    if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
-        return decode_utf16(&bytes[2..], true);
-    }
-    if bytes.len() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF {
-        return decode_utf16(&bytes[2..], false);
-    }
-    if bytes.contains(&0) {
-        return None;
-    }
-    let text = std::str::from_utf8(bytes).ok()?;
-    Some(text.strip_prefix('\u{FEFF}').unwrap_or(text).to_owned())
-}
-
-fn decode_utf16(bytes: &[u8], little_endian: bool) -> Option<String> {
-    if bytes.len() % 2 != 0 {
-        return None;
-    }
-    let mut units = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.as_chunks::<2>().0 {
-        units.push(if little_endian {
-            u16::from_le_bytes([pair[0], pair[1]])
-        } else {
-            u16::from_be_bytes([pair[0], pair[1]])
-        });
-    }
-    String::from_utf16(&units).ok()
-}
-
-/// Split on CRLF, LF and lone CR, as Mole's line reader does.
-fn split_lines(text: &str) -> Vec<&str> {
-    text.split(['\r', '\n']).collect()
-}
-
-/// PowerShell `-like` matching, case-folded: `*` any sequence
-/// (including backslashes), `?` any single character, `[...]` a
-/// class with `a-z` ranges and a leading `!` negating it, and a
-/// backtick escaping the next character. An unclosed `[` is a
-/// literal `[`, so a malformed pattern still matches deterministically.
-pub fn wildcard_match(pattern: &str, text: &str) -> bool {
-    let tokens = tokenize(pattern);
-    let chars: Vec<char> = fold_case(text).chars().collect();
-    // Dynamic programming over tokens x characters: dp[i][j]
-    // means tokens[..i] match chars[..j].
-    let mut dp = vec![vec![false; chars.len() + 1]; tokens.len() + 1];
-    dp[0][0] = true;
-    for i in 1..=tokens.len() {
-        dp[i][0] = dp[i - 1][0] && matches!(tokens[i - 1], Token::AnySequence);
-    }
-    for i in 1..=tokens.len() {
-        for j in 1..=chars.len() {
-            dp[i][j] = match &tokens[i - 1] {
-                Token::AnySequence => dp[i - 1][j] || dp[i][j - 1],
-                Token::AnyChar => dp[i - 1][j - 1],
-                Token::Literal(c) => dp[i - 1][j - 1] && *c == chars[j - 1],
-                Token::Class { negated, ranges } => {
-                    dp[i - 1][j - 1]
-                        && ((*negated)
-                            != ranges
-                                .iter()
-                                .any(|(lo, hi)| *lo <= chars[j - 1] && chars[j - 1] <= *hi))
-                }
+    // Ancestors are the prefixes ending at each separator:
+    // `D:\a\b` gives `D:\` (drive root, separator kept) and
+    // `D:\a` (separator dropped, so a pattern ending in a
+    // segment name can match it).
+    for (index, ch) in path.char_indices() {
+        if ch == '\\' && index >= 2 {
+            let ancestor = if index == 2 {
+                &path[..=index]
+            } else {
+                &path[..index]
             };
-        }
-    }
-    dp[tokens.len()][chars.len()]
-}
-
-enum Token {
-    AnySequence,
-    AnyChar,
-    Literal(char),
-    Class {
-        negated: bool,
-        ranges: Vec<(char, char)>,
-    },
-}
-
-fn tokenize(pattern: &str) -> Vec<Token> {
-    let chars: Vec<char> = fold_case(pattern).chars().collect();
-    let mut tokens = Vec::new();
-    let mut i = 0;
-    while i < chars.len() {
-        match chars[i] {
-            '*' => {
-                tokens.push(Token::AnySequence);
-                i += 1;
-            }
-            '?' => {
-                tokens.push(Token::AnyChar);
-                i += 1;
-            }
-            '`' if i + 1 < chars.len() => {
-                tokens.push(Token::Literal(chars[i + 1]));
-                i += 2;
-            }
-            '`' => {
-                tokens.push(Token::Literal('`'));
-                i += 1;
-            }
-            '[' => match parse_class(&chars, i) {
-                Some((token, next)) => {
-                    tokens.push(token);
-                    i = next;
-                }
-                None => {
-                    tokens.push(Token::Literal('['));
-                    i += 1;
-                }
-            },
-            c => {
-                tokens.push(Token::Literal(c));
-                i += 1;
+            if wildcard_match(pattern, ancestor) {
+                return true;
             }
         }
     }
-    tokens
-}
-
-/// Parse a `[...]` class starting at `start`. Returns the token
-/// and the index just past the closing `]`, or `None` when the
-/// class is never closed.
-fn parse_class(chars: &[char], start: usize) -> Option<(Token, usize)> {
-    let mut i = start + 1;
-    let mut negated = false;
-    if i < chars.len() && chars[i] == '!' {
-        negated = true;
-        i += 1;
-    }
-    let mut ranges: Vec<(char, char)> = Vec::new();
-    let mut first = true;
-    while i < chars.len() {
-        if chars[i] == ']' && !first {
-            return Some((Token::Class { negated, ranges }, i + 1));
-        }
-        first = false;
-        let lo = chars[i];
-        if i + 2 < chars.len() && chars[i + 1] == '-' && chars[i + 2] != ']' {
-            ranges.push((lo, chars[i + 2]));
-            i += 3;
-        } else {
-            ranges.push((lo, lo));
-            i += 1;
-        }
-    }
-    None
+    false
 }

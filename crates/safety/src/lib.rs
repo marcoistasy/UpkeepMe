@@ -8,6 +8,8 @@
 
 pub mod check;
 pub mod exclusions;
+pub mod exclusions_env;
+pub mod exclusions_text;
 pub mod lexical;
 pub mod lists;
 pub mod locations;

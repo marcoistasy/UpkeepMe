@@ -6,7 +6,8 @@ Phase 2: Safety. Phase 1 is approved, including the screenshots in
 `docs/screens`. Phase 0 done and approved. Steps 2a (file wrappers
 in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7),
 2c (exclusions, rule 10) and 2d (the removal door, rules 1, 6, 8,
-9, 11 and 12) are done. The operation log is not built yet.
+9, 11 and 12) are done, plus the step 2d fix, part 1: exclusions
+only (see below). The operation log is not built yet.
 
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
@@ -193,6 +194,65 @@ pre-existing failure remains `page_tests::searching_1000_apps_is_quick`
 Not built: the operation log (rule 13), and the tool's own
 clean-command half of rule 12, which belongs with the clean
 commands in Phase 6.
+
+## Step 2d fix, part 1: exclusions only
+
+**Tests first.** Six new tests written against the old API
+failed before any fix (case-insensitive `%NAME%`, forward
+slashes/quotes/`\\?\`, `.`/`..` resolution, wildcard
+descendants, unknown-variable and relative lines), and the
+two old expectations that encoded the old behaviour changed
+with them. Three more tests for the new API
+(`load_with_env`, `unreadable_line`, the unresolvable-folder
+branch) failed to compile until the API existed. The tests
+cover `%LocalAppData%\Foo`, `%OneDrive%\Work` (supplied by
+the test), `D:/Work`, `"D:\Work"`, `\\?\D:\Work`, and a file
+inside `D:\Code\*\keep`.
+
+**What landed** (`crates/safety/src/exclusions.rs`, split into
+`exclusions_env.rs` (159 lines) and `exclusions_text.rs` (152)
+to keep the main file at 474): `%NAME%` names match in any
+letter case, and any variable that exists is expanded, as
+Mole's `[Environment]::ExpandEnvironmentVariables` does.
+`ExclusionState::load` snapshots the process environment
+(known locations first); `load_with_env` takes caller-supplied
+values instead (supplied values first), so tests supply their
+own values and never mutate process-wide state. Each line is
+prepared before use: surrounding quotes stripped, `/` turned
+into `\`, a `\\?\` prefix removed, and `.`/`..` resolved.
+A line that still has an unknown or unterminated variable, is
+not a full drive-letter path (relative, drive-relative,
+network, alternate-data-stream, a lone drive root, or a `..`
+escaping the root), or otherwise cannot be used, makes the
+whole list unreadable: `retain_all` and the first bad line
+number recorded in `ExclusionState::unreadable_line()`, for
+the app to show. A literal excluded folder that exists but
+whose final path cannot be resolved (`Unresolvable`, or an
+error) does the same, via `canonical_root` returning `Err`
+instead of swallowing it. `from_patterns` normalizes too,
+so a default built from a missing location retains everything
+instead of leaving a `%VAR%` placeholder that matches
+nothing. A wildcard pattern is now checked against the path
+and each of its parents, so it covers everything below what
+it matches; the literal prefix test already did this for
+literal roots. `build_with_resolver` takes the final-path
+resolver as an argument, so the unresolvable branch is
+tested deterministically with an injected resolver (no real
+fixture forces `Unresolvable`: an ACL-deny probe on a temp
+folder did not, as recorded after step 2b).
+
+**Tests:** 9 new in `exclusions_tests.rs` (60 in `safety`
+total, was 51). Verified: `cargo fmt --check` and clippy
+pass; `cargo test -p safety -p platform -p upkeepme-core`
+passes (60, 36, 12). `scripts/ci.ps1` exits 1 only on the
+pre-existing `page_tests::searching_1000_apps_is_quick`
+(86.504 ms against the 50 ms limit under the parallel
+workspace run; 61 other app tests pass, and the test
+passes alone) — recorded after steps 2c and 2d, untouched,
+and unrelated to exclusions. The app starts with `--demo`
+and stays up. Not built here: the operation log, and
+showing `unreadable_line` in the GUI, which belongs with
+the Settings page.
 
 ## Last finished step
 

@@ -61,6 +61,11 @@ unreadable list retaining everything) is tested, and step 2d
 (the removal door, rules 1, 6, 8, 9, 11 and 12: no-follow walk,
 identity rechecks, deepest-first single-entry deletes, owner
 guard, recycle without fallback, and a source scan proving
-only `safety` deletes) is tested. The operation log is not
-built yet; `docs/PROGRESS.md` tracks the rest until Phase 2 is
-done.
+only `safety` deletes) is tested, and the step 2d fix, part 1
+(exclusions: case-insensitive expansion of any existing
+variable, pre-use normalisation of quotes, slashes, `\\?\`
+and `.`/`..`, a bad line or an unresolvable excluded folder
+making the whole list unreadable with its line number
+recorded, and wildcard patterns covering their descendants)
+is tested. The operation log is not built yet;
+`docs/PROGRESS.md` tracks the rest until Phase 2 is done.

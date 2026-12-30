@@ -149,10 +149,11 @@ fn wildcard_shapes_match_power_shell_like_semantics() {
         r"C:\Data\back`tick".to_owned(),
         r"C:\Data\[!x]y".to_owned(),
     ]);
-    // `*` crosses separators.
+    // `*` crosses separators, and a wildcard match covers
+    // everything below it.
     assert!(state.is_excluded(r"C:\Data\one\two\tmp"));
     assert!(state.is_excluded(r"C:\Data\one\tmp"));
-    assert!(!state.is_excluded(r"C:\Data\one\tmp\extra"));
+    assert!(state.is_excluded(r"C:\Data\one\tmp\extra"));
     // `?` is exactly one character.
     assert!(state.is_excluded(r"C:\Data\abc"));
     assert!(state.is_excluded(r"C:\Data\a-c"));
@@ -163,7 +164,9 @@ fn wildcard_shapes_match_power_shell_like_semantics() {
     assert!(state.is_excluded(r"C:\Data\[a]b"));
     assert!(state.is_excluded(r"C:\Data\[a]b\child"));
     assert!(state.is_excluded(r"C:\Data\ab"));
-    assert!(!state.is_excluded(r"C:\Data\a-c\child"));
+    // `a-c` itself matches `a?c`, so everything below it is
+    // covered too.
+    assert!(state.is_excluded(r"C:\Data\a-c\child"));
     // The backtick path matches by the literal test; without
     // the backtick it matches through the -like escape, exactly
     // as Mole's Test-WhitelistPattern behaves.
@@ -191,15 +194,10 @@ fn wildcard_match_handles_unclosed_class_and_empty_star() {
 #[test]
 fn environment_variables_in_user_lines_are_expanded() {
     let root = temp_root("envvars");
-    let state = load_text(
-        &root,
-        "%USERPROFILE%\\Keep\n%LOCALAPPDATA%\\KeepMe\n%NOPE%\\x\n",
-    );
+    let state = load_text(&root, "%USERPROFILE%\\Keep\n%LOCALAPPDATA%\\KeepMe\n");
+    assert!(!state.retain_all());
     assert!(state.is_excluded(r"C:\Users\tester\Keep\sub"));
     assert!(state.is_excluded(r"C:\Users\tester\AppData\Local\KeepMe\sub"));
-    // An unknown variable is left as written, not expanded to
-    // a root that covers a real folder.
-    assert!(state.is_excluded(r"%NOPE%\x"));
     assert!(!state.is_excluded(r"C:\x"));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -384,5 +382,213 @@ fn a_junction_exclusion_matches_by_link_and_by_final_spelling() {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn env_var_names_match_in_any_letter_case() {
+    let root = temp_root("env-case");
+    let state = load_text(
+        &root,
+        "%localappdata%\\Foo\n%LoCaLaPpDaTa%\\Bar\n%userprofile%\\Baz\n%APPDATA%\\Qux\n\"%localappdata%/Quoted\"\n",
+    );
+    assert!(!state.retain_all());
+    assert!(state.is_excluded(r"C:\Users\tester\AppData\Local\Foo\sub"));
+    assert!(state.is_excluded(r"C:\Users\tester\AppData\Local\Bar\sub"));
+    assert!(state.is_excluded(r"C:\Users\tester\Baz\sub"));
+    assert!(state.is_excluded(r"C:\Users\tester\AppData\Roaming\Qux\sub"));
+    assert!(state.is_excluded(r"C:\Users\tester\AppData\Local\Quoted\sub"));
+    assert!(!state.is_excluded(r"C:\Users\tester\AppData\Local\Other\sub"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn forward_slashes_quotes_and_extended_prefix_are_normalized() {
+    let root = temp_root("normalize-spelling");
+    let state = load_text(
+        &root,
+        "D:/Work\n\"D:\\Quoted\"\n\\\\?\\D:\\Extended\n\"\\\\?\\D:\\QuotedExtended\"\nD:/Trailing/\n",
+    );
+    assert!(!state.retain_all());
+    assert!(state.is_excluded(r"D:\Work\file.txt"));
+    assert!(state.is_excluded(r"D:\Quoted\file.txt"));
+    assert!(state.is_excluded(r"D:\Extended\file.txt"));
+    assert!(state.is_excluded(r"D:\QuotedExtended\file.txt"));
+    assert!(state.is_excluded(r"D:\Trailing\file.txt"));
+    assert!(!state.is_excluded(r"D:\WorkOther\file.txt"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn dot_and_dot_dot_segments_are_resolved_before_matching() {
+    let root = temp_root("normalize-dots");
+    let state = load_text(
+        &root,
+        &format!(
+            "{}\n{}\n{}\n",
+            r"D:\Base\Child\..\Keep", r"D:\Base\.\Other", r"D:\Base\Sub\..\Other2\."
+        ),
+    );
+    assert!(!state.retain_all());
+    assert!(state.is_excluded(r"D:\Base\Keep\file.txt"));
+    assert!(!state.is_excluded(r"D:\Base\Child\Keep\file.txt"));
+    assert!(state.is_excluded(r"D:\Base\Other\file.txt"));
+    assert!(state.is_excluded(r"D:\Base\Other2\file.txt"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn wildcard_exclusion_covers_everything_below_a_match() {
+    let state = ExclusionState::from_patterns(vec![r"D:\Code\*\keep".to_owned()]);
+    assert!(!state.retain_all());
+    assert!(state.is_excluded(r"D:\Code\Proj\keep"));
+    assert!(state.is_excluded(r"D:\Code\Proj\keep\file.txt"));
+    assert!(state.is_excluded(r"D:\Code\a\b\keep\nested\file.txt"));
+    assert!(!state.is_excluded(r"D:\Code\Proj\notkeep\file.txt"));
+    assert!(!state.is_excluded(r"D:\Code\Proj\keep-other\file.txt"));
+    assert!(!state.is_excluded(r"D:\Code\keep\file.txt"));
+}
+
+#[test]
+fn unknown_or_unterminated_variable_line_makes_whole_list_unreadable() {
+    let root = temp_root("unknown-var");
+    let state = load_text(&root, "C:\\Safe\\Keep\n%NOPE%\\x\nD:\\Also\\Keep\n");
+    assert!(state.retain_all());
+    assert!(state.is_excluded(r"C:\Safe\Keep\file.txt"));
+    assert!(state.is_excluded(r"D:\Unrelated\file.txt"));
+    assert_eq!(
+        check_path_with_exclusions(
+            r"D:\Safe\file.txt",
+            Purpose::Other,
+            &fake_locations(),
+            &state
+        ),
+        Err(RefusalReason::ExclusionsUnreadable)
+    );
+    let state = load_text(&root, "%USERPROFILE\\Keep\n");
+    assert!(state.retain_all());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn load_text_with_env(root: &Path, text: &str, env: &[(&str, &str)]) -> ExclusionState {
+    let file = root.join("whitelist.txt");
+    write_file(&file, text.as_bytes());
+    ExclusionState::load_with_env(&file, &fake_locations(), env)
+}
+
+#[test]
+fn supplied_environment_expands_any_variable() {
+    let root = temp_root("supplied-env");
+    let state = load_text_with_env(
+        &root,
+        "%OneDrive%\\Work\n%ONEDRIVE%\\Other\n%localappdata%\\Foo\n",
+        &[("OneDrive", r"D:\OneDrive")],
+    );
+    assert!(!state.retain_all());
+    assert!(state.is_excluded(r"D:\OneDrive\Work\sub"));
+    assert!(state.is_excluded(r"D:\OneDrive\Other\sub"));
+    assert!(state.is_excluded(r"C:\Users\tester\AppData\Local\Foo\sub"));
+    assert!(!state.is_excluded(r"D:\OneDrive\Unrelated\sub"));
+    // A supplied value wins over the known locations, so a test
+    // can give %LocalAppData% its own value.
+    let state = load_text_with_env(
+        &root,
+        "%LocalAppData%\\Foo\n",
+        &[("LOCALAPPDATA", r"E:\FakeLocal")],
+    );
+    assert!(!state.retain_all());
+    assert!(state.is_excluded(r"E:\FakeLocal\Foo\sub"));
+    assert!(!state.is_excluded(r"C:\Users\tester\AppData\Local\Foo\sub"));
+    // A variable that is neither supplied nor known is still
+    // unreadable, even when other variables were supplied.
+    let state = load_text_with_env(&root, "%Missing%\\x\n", &[("OneDrive", r"D:\OneDrive")]);
+    assert!(state.retain_all());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn unreadable_line_number_is_recorded() {
+    let root = temp_root("line-number");
+    let state = load_text(&root, "D:\\Good\\Keep\n%NOPE%\\x\nD:\\Also\\Good\n");
+    assert!(state.retain_all());
+    assert_eq!(state.unreadable_line(), Some(2));
+    let state = load_text(&root, "Work\\Keep\n");
+    assert!(state.retain_all());
+    assert_eq!(state.unreadable_line(), Some(1));
+    let state = load_text(&root, "D:\\Good\\Keep\n");
+    assert!(!state.retain_all());
+    assert_eq!(state.unreadable_line(), None);
+    let _ = std::fs::remove_dir_all(&root);
+    // A file that cannot be read at all has no line to show.
+    let root = temp_root("line-number-dir");
+    std::fs::create_dir(root.join("whitelist.txt")).expect("make directory at file path");
+    let state = ExclusionState::load(&root.join("whitelist.txt"), &fake_locations());
+    assert!(state.retain_all());
+    assert_eq!(state.unreadable_line(), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn existing_excluded_folder_that_cannot_resolve_makes_list_unreadable() {
+    use crate::exclusions::{PatternInput, build_with_resolver};
+    // The resolver stands in for `platform::final_path`: `Err(())`
+    // is its `Unresolvable` (or error) state, an existing folder
+    // whose final spelling cannot be read.
+    let state = build_with_resolver(
+        vec![PatternInput {
+            pattern: r"D:\Existing\Keep".to_owned(),
+            line: Some(3),
+        }],
+        false,
+        None,
+        &|_path| Err(()),
+    );
+    assert!(state.retain_all());
+    assert_eq!(state.unreadable_line(), Some(3));
+    assert!(state.is_excluded(r"D:\Anything\at-all"));
+    // A folder that does not exist is not a problem: only its
+    // written spelling is known, and that is enough.
+    let state = build_with_resolver(
+        vec![PatternInput {
+            pattern: r"D:\Missing\Keep".to_owned(),
+            line: Some(1),
+        }],
+        false,
+        None,
+        &|_path| Ok(None),
+    );
+    assert!(!state.retain_all());
+    assert!(state.is_excluded(r"D:\Missing\Keep\file.txt"));
+    // A resolvable folder also adds its final spelling.
+    let state = build_with_resolver(
+        vec![PatternInput {
+            pattern: r"D:\Link\Keep".to_owned(),
+            line: Some(1),
+        }],
+        false,
+        None,
+        &|_path| Ok(Some(r"D:\Final\Keep".to_owned())),
+    );
+    assert!(!state.retain_all());
+    assert!(state.is_excluded(r"D:\Final\Keep\file.txt"));
+}
+
+#[test]
+fn relative_or_unusable_line_makes_whole_list_unreadable() {
+    let root = temp_root("bad-lines");
+    for line in [
+        r"Work\Keep",
+        r"C:Work",
+        r"\Work",
+        r"\\server\share",
+        r"D:",
+        r"D:\Work:stream",
+        r"D:\..\Work",
+        "\"\"",
+    ] {
+        let state = load_text(&root, line);
+        assert!(state.retain_all(), "line {line:?} must retain everything");
+        assert!(state.is_excluded(r"D:\Unrelated\file.txt"), "line {line:?}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
