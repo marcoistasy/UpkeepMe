@@ -112,7 +112,7 @@ pub(crate) fn normalize(path: &str) -> Result<String, PlatformError> {
                 parts.pop();
             }
             seg => {
-                if seg.ends_with('.') || seg.ends_with(' ') {
+                if seg.ends_with('.') || seg.ends_with(' ') || is_reserved_device_name(seg) {
                     return Err(PlatformError::new("normalize path", path));
                 }
                 parts.push(seg);
@@ -129,6 +129,37 @@ pub(crate) fn normalize(path: &str) -> Result<String, PlatformError> {
         return Ok(out);
     }
     Ok(out)
+}
+
+/// Whether a segment names a reserved Windows device (`CON`, `PRN`,
+/// `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with or without an
+/// extension). Such spellings are refused rather than opened, so a
+/// device can never be mistaken for a file in a folder.
+fn is_reserved_device_name(segment: &str) -> bool {
+    let stem = segment.split('.').next().unwrap_or("");
+    let upper = stem.trim_end_matches(['.', ' ']).to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || matches!(
+            upper.as_str(),
+            "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        )
 }
 
 #[cfg(test)]

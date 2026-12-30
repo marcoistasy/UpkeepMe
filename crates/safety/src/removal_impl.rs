@@ -125,6 +125,11 @@ pub(crate) fn remove_validated_tree_inner(
                 },
             ));
         }
+        // The owner may have started since the check above, so
+        // re-prove it is not running just before each entry.
+        if let Err(err) = ensure_owner_may_remove(owner, &entry.path) {
+            return Err(partial(removed, total, bytes_removed, &entry.path, err));
+        }
         if let Err(err) = check_now(ctx, &entry.path, tree.purpose()) {
             return Err(partial(removed, total, bytes_removed, &entry.path, err));
         }
@@ -159,6 +164,9 @@ pub(crate) fn remove_validated_tree_inner(
                 path: tree.path().to_owned(),
             },
         ));
+    }
+    if let Err(err) = ensure_owner_may_remove(owner, tree.path()) {
+        return Err(partial(removed, total, bytes_removed, tree.path(), err));
     }
     if let Err(err) = check_now(ctx, tree.path(), tree.purpose()) {
         return Err(partial(removed, total, bytes_removed, tree.path(), err));

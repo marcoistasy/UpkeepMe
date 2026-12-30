@@ -55,6 +55,9 @@ mod removal_log_tests;
 mod removal_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
+mod review_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod test_support;
 
 pub use check::check_path;

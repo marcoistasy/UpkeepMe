@@ -22,6 +22,7 @@ pub trait OwnerCheck {
 /// either no app owns the item ([`OwnerGuard::NoOwner`]) or
 /// which check to use ([`OwnerGuard::Check`]). There is no
 /// silent default, so a caller cannot forget the rule 11 guard.
+#[derive(Clone, Copy)]
 pub enum OwnerGuard<'a> {
     /// No app owns the item: nothing can be running that would
     /// hold its cache.

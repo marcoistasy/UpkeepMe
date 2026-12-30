@@ -85,6 +85,35 @@ pub(crate) fn normalize_folder_path(raw: &str) -> Option<String> {
         if segment.is_empty() || segment == "." || segment == ".." {
             return None;
         }
+        // A reserved device name (CON, NUL, COM1, ...) is not a
+        // folder an app can be installed into.
+        let stem = segment.split('.').next().unwrap_or("");
+        let upper = stem.trim_end_matches(['.', ' ']).to_ascii_uppercase();
+        if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || matches!(
+                upper.as_str(),
+                "COM1"
+                    | "COM2"
+                    | "COM3"
+                    | "COM4"
+                    | "COM5"
+                    | "COM6"
+                    | "COM7"
+                    | "COM8"
+                    | "COM9"
+                    | "LPT1"
+                    | "LPT2"
+                    | "LPT3"
+                    | "LPT4"
+                    | "LPT5"
+                    | "LPT6"
+                    | "LPT7"
+                    | "LPT8"
+                    | "LPT9"
+            )
+        {
+            return None;
+        }
     }
     Some(text)
 }

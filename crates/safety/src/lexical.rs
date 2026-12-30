@@ -120,6 +120,9 @@ pub(crate) fn normalize_lexical(raw: &str) -> Result<String, RefusalReason> {
             ".." => {
                 parts.pop();
             }
+            other if is_reserved_device_name(other) => {
+                return Err(RefusalReason::UnsafeAlias);
+            }
             other => parts.push(other),
         }
     }
@@ -162,6 +165,40 @@ fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     } else {
         None
     }
+}
+
+/// Whether a segment names a reserved Windows device: `CON`,
+/// `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`,
+/// with or without an extension (`CON.txt` is still `CON`).
+/// Windows reserves these names in every folder, so a spelling
+/// naming one is ambiguous and refused (fail closed). `COM10`
+/// and `LPT10` are ordinary names.
+pub(crate) fn is_reserved_device_name(segment: &str) -> bool {
+    let stem = segment.split('.').next().unwrap_or("");
+    let stem = stem.trim_end_matches(['.', ' ']);
+    let upper = stem.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || matches!(
+            upper.as_str(),
+            "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        )
 }
 
 /// The spelling obtained by trimming trailing dots and spaces off
