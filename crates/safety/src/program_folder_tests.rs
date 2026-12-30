@@ -881,14 +881,42 @@ fn recycle_blocks_when_the_owner_is_running() {
 fn real_app_list_can_be_read_without_changing_anything() {
     // Read-only: enumerate the real uninstall entries and Store
     // packages. Nothing is written, and no folder is touched.
+    // An empty list proves nothing, so every uninstall root
+    // that exists must return exactly as many entries as it
+    // has subkeys, and every Store package must have a folder:
+    // a package read through the wrong value name (or a root
+    // opened through the wrong view) fails here, not silently.
+    let counts = platform::uninstall_root_counts().expect("count real uninstall roots");
+    assert!(
+        !counts.is_empty(),
+        "at least one uninstall root must exist on a real PC"
+    );
     let entries = platform::read_uninstall_entries().expect("read real uninstall entries");
-    for entry in &entries {
-        assert!(!entry.key.to_string().is_empty());
-        assert!(!entry.key.subkey.is_empty());
+    for count in &counts {
+        let actual = entries
+            .iter()
+            .filter(|entry| entry.key.hive == count.hive && entry.key.view == count.view)
+            .count();
+        assert_eq!(
+            actual, count.subkey_count,
+            "uninstall root {count:?} must return as many entries as it has subkeys"
+        );
     }
+    assert!(
+        !entries.is_empty(),
+        "the real uninstall list must not be empty"
+    );
     let packages = platform::read_store_packages().expect("read real Store packages");
+    assert!(
+        !packages.is_empty(),
+        "the real Store package list must not be empty"
+    );
     for package in &packages {
         assert!(!package.package.is_empty());
+        assert!(
+            !package.package_root_folder.trim().is_empty(),
+            "Store package {package:?} must have a folder"
+        );
     }
 }
 

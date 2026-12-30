@@ -366,6 +366,43 @@ fn subkey_names(key: &OwnedKey, target: &str) -> Result<Vec<String>, PlatformErr
     Ok(names)
 }
 
+/// How many subkeys one uninstall root has, as opened
+/// through the same view flag and plain path as
+/// [`read_uninstall_entries`]. Roots that do not exist are
+/// omitted; a root that exists is always listed, so a caller
+/// can prove an entry list is complete for that root instead
+/// of trusting an empty list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UninstallRootCount {
+    pub hive: RegistryHive,
+    pub view: RegistryView,
+    pub subkey_count: usize,
+}
+
+/// Count the subkeys of every uninstall root that exists,
+/// through the same opening method as
+/// [`read_uninstall_entries`]. A missing root contributes
+/// nothing; any other read error fails the whole count.
+pub fn uninstall_root_counts() -> Result<Vec<UninstallRootCount>, PlatformError> {
+    let mut out = Vec::new();
+    for hive in [RegistryHive::LocalMachine, RegistryHive::CurrentUser] {
+        for view in [RegistryView::View64, RegistryView::View32] {
+            let root_path = uninstall_root_path(view);
+            let target = format!("{hive:?}\\{root_path} ({view:?})");
+            let Some(root) = open_key(hive, root_path, KEY_READ | view_flags(view), &target)?
+            else {
+                continue;
+            };
+            out.push(UninstallRootCount {
+                hive,
+                view,
+                subkey_count: subkey_names(&root, &target)?.len(),
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// Read every uninstall entry from all four uninstall roots.
 /// A missing root contributes nothing; any other read error
 /// fails the whole inventory, because an incomplete list must

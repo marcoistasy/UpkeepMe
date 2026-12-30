@@ -42,7 +42,8 @@ pub use final_path::{ResolvedPath, final_path, is_link, resolve_safe};
 pub use recycle::recycle;
 pub use registry_apps::{
     RegistryHive, RegistryView, StorePackageRecord, UninstallEntryRecord, UninstallEntryState,
-    UninstallKey, read_store_packages, read_uninstall_entries, uninstall_entry_state,
+    UninstallKey, UninstallRootCount, read_store_packages, read_uninstall_entries,
+    uninstall_entry_state, uninstall_root_counts,
 };
 
 use windows::Win32::Foundation::HWND;
