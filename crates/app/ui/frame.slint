@@ -222,8 +222,11 @@ export component Tray {
         background: Theme.surface;
     }
 
+    // The divider separates the tray from the content above it, so
+    // it sits at the tray's top edge.
     Rectangle {
         x: 0;
+        y: 0;
         width: parent.width;
         height: 1px;
         background: Theme.line;
@@ -269,9 +272,9 @@ export component Tray {
 
     HorizontalLayout {
         x: 112px;
-        y: 0;
+        y: (Theme.tray-height - Theme.control-height) / 2;
         width: parent.width - 112px - Theme.space-16;
-        height: Theme.tray-height;
+        height: Theme.control-height;
         alignment: LayoutAlignment.start;
         spacing: Theme.space-16;
         padding-left: Theme.space-16;

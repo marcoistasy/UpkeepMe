@@ -10,6 +10,25 @@ Startup, Activity, Settings) next. Phase 0 done and approved.
 
 ## Last finished step
 
+Fixed two layout bugs, nothing else. Tray: the divider line had no
+`y`, so it fell to the bottom edge of the tray instead of the top
+edge; it is now pinned to `y: 0`. The tray's `HorizontalLayout` had
+`y: 0` and full tray height, so its children sat at the top; the
+layout is now centred vertically at `control-height`. Run view: an
+expanded `RunRow` was 132 px high while the "Try with its own
+window" button sits at `row-height + 36px` with a 36 px height, so
+its bottom edge reached the next row; the row is now
+`row-height + 36px + control-height` (116 px) high, and the detail
+line is centred in its 44 px band so it clears the button. Screenshots
+refreshed in `docs/screens/`: `run-*` at 1180x760 and 900x600 in
+light and dark, and `frame-1180x760-*` (the tray itself is only
+verifiable standalone, since `slint-viewer --screenshot` captures
+before the 180 ms rise completes). Verified: `slint-viewer --check`
+exits 0 for all eight `.slint` files, `scripts/ci.ps1` passes (fmt,
+clippy `-D warnings`, 28 app tests and 8 core tests), and the app
+starts under `--demo` and stays up. Demo data only; no behaviour
+changed.
+
 Made keyboard control work, and tested it with real key events.
 The list compared keys with typed arrow characters and control
 codes, which Slint never sends; it now uses Slint's `Key` names.

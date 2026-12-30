@@ -107,7 +107,7 @@ export component RunRow {
         : state == 5 ? "⚠"
         : state == 3 ? "–" : "○";
 
-    height: expanded ? 132px : Theme.row-height;
+    height: expanded ? Theme.row-height + 36px + Theme.control-height : Theme.row-height;
     vertical-stretch: 0;
     horizontal-stretch: 1;
 
@@ -199,10 +199,10 @@ export component RunRow {
         font-size: Theme.size-secondary;
         color: Theme.muted;
         x: Theme.space-16 + Theme.icon-size + Theme.space-12;
-        y: Theme.row-height;
+        y: Theme.row-height + 4px;
         width: parent.width - Theme.space-16 - Theme.icon-size - Theme.space-12 - Theme.space-16;
-        height: 32px;
-        vertical-alignment: TextVerticalAlignment.top;
+        height: Theme.row-height;
+        vertical-alignment: TextVerticalAlignment.center;
         overflow: elide;
     }
 
