@@ -65,8 +65,12 @@ pub struct UninstallKey {
 }
 
 impl UninstallKey {
-    /// The full registry path of this key, for example
-    /// `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{...}`.
+    /// The physical registry path of this key, for example
+    /// `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{...}`
+    /// for a 32-bit entry. Opening it uses the plain
+    /// `Uninstall` path with the view flag (see
+    /// [`uninstall_root_path`]), which resolves to this same
+    /// physical key; the display path is not the open path.
     pub fn full_path(&self) -> String {
         let hive = match self.hive {
             RegistryHive::LocalMachine => "HKEY_LOCAL_MACHINE",
@@ -140,7 +144,7 @@ impl Drop for OwnedKey {
 }
 
 /// The `REG_SAM_FLAGS` view selector for `view`.
-fn view_flags(view: RegistryView) -> windows::Win32::System::Registry::REG_SAM_FLAGS {
+pub(crate) fn view_flags(view: RegistryView) -> windows::Win32::System::Registry::REG_SAM_FLAGS {
     match view {
         RegistryView::View64 => KEY_WOW64_64KEY,
         RegistryView::View32 => KEY_WOW64_32KEY,
@@ -154,12 +158,15 @@ fn hive_root(hive: RegistryHive) -> HKEY {
     }
 }
 
-/// The subkey path of an uninstall root under its hive.
-fn uninstall_root_path(view: RegistryView) -> &'static str {
-    match view {
-        RegistryView::View64 => r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        RegistryView::View32 => r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-    }
+/// The subkey path of an uninstall root under its hive. Both
+/// views open the plain `Uninstall` path; the view is selected
+/// only by the flag in [`view_flags`]. Pairing
+/// `KEY_WOW64_32KEY` with a `WOW6432Node` path would redirect
+/// twice, so the 32-bit view never names `WOW6432Node` here.
+/// This is the opening Mole's `Get-UninstallInventoryFingerprint`
+/// uses: `OpenBaseKey(hive, Registry32)` on this same path.
+pub(crate) fn uninstall_root_path(_view: RegistryView) -> &'static str {
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
 }
 
 /// Open `subpath` under `hive` with `flags`. Returns `Ok(None)`
