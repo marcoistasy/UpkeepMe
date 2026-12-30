@@ -14,17 +14,29 @@ pub mod lexical;
 pub mod lists;
 pub mod locations;
 pub mod removal;
+pub mod removal_error;
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod check_tests;
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod exclusions_tests;
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod one_door_tests;
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod real_tests;
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod removal_context_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod removal_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod test_support;
 
 pub use check::check_path;
 pub use check::check_path_with_exclusions;
@@ -37,8 +49,8 @@ pub use lists::{
 };
 pub use locations::SystemLocations;
 pub use removal::{
-    OwnerCheck, RemovalError, RemovalKind, RemovalOutcome, TreeEntry, ValidatedTree, remove_item,
-    remove_validated_tree, validate_tree,
+    CancelSignal, OwnerCheck, OwnerGuard, RemovalContext, RemovalError, RemovalKind,
+    RemovalOutcome, TreeEntry, ValidatedTree, remove_item, remove_validated_tree, validate_tree,
 };
 
 /// What the caller is about to do. The clean-only protected

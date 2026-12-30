@@ -8,6 +8,7 @@
 //! the `safety` door itself is allowed only the two platform
 //! primitives it rechecks through.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 /// Call shapes that delete or recycle, in any crate. Bare words
@@ -32,6 +33,14 @@ const FORBIDDEN: &[&str] = &[
     "::recycle(",
     "Remove-Item",
     "RegDelete",
+    // Raw Win32 deletion entry points: no crate may call these
+    // except through the `platform` primitives, which the
+    // platform scan confines to its primitive files.
+    "DeleteFile",
+    "RemoveDirectory",
+    "MoveFile",
+    "SetFileInformationByHandle",
+    "SHDeleteKey",
 ];
 
 /// The `platform` files that implement the raw primitives. No
@@ -84,6 +93,33 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The forbidden token on `line`, if any. In Safety mode the
+/// door's own two `platform` primitives are stripped first, so
+/// the door itself is not flagged for its own calls. A braced
+/// `platform::{...}` import of `recycle` or `delete_entry` is
+/// a violation in every mode except Safety's door calls: the
+/// plain `platform::recycle` text would miss an import that
+/// binds the primitive under a bare name.
+fn violation_token(line: &str, mode: Mode) -> Option<&'static str> {
+    let line = if mode == Mode::Safety {
+        Cow::Owned(
+            line.replace("platform::delete_entry", "")
+                .replace("platform::recycle", ""),
+        )
+    } else {
+        Cow::Borrowed(line)
+    };
+    for token in FORBIDDEN {
+        if line.contains(token) {
+            return Some(token);
+        }
+    }
+    if line.contains("platform::{") && (line.contains("recycle") || line.contains("delete_entry")) {
+        return Some("platform::{recycle|delete_entry}");
+    }
+    None
+}
+
 /// Violations found in `crate_dir`, plus the files scanned, so a
 /// test can prove the scan was not empty.
 fn scan(crate_dir: &Path, mode: Mode) -> (Vec<PathBuf>, Vec<String>) {
@@ -101,26 +137,62 @@ fn scan(crate_dir: &Path, mode: Mode) -> (Vec<PathBuf>, Vec<String>) {
             panic!("rule 1 scan must be able to read {}: {err}", file.display())
         });
         for (index, raw_line) in text.lines().enumerate() {
-            let line = if mode == Mode::Safety {
-                raw_line
-                    .replace("platform::delete_entry", "")
-                    .replace("platform::recycle", "")
-            } else {
-                raw_line.to_owned()
-            };
-            for token in FORBIDDEN {
-                if line.contains(token) {
-                    violations.push(format!(
-                        "{}:{}: contains deletion call `{token}`: {}",
-                        file.display(),
-                        index + 1,
-                        line.trim()
-                    ));
-                }
+            if let Some(token) = violation_token(raw_line, mode) {
+                violations.push(format!(
+                    "{}:{}: contains deletion call `{token}`: {}",
+                    file.display(),
+                    index + 1,
+                    raw_line.trim()
+                ));
             }
         }
     }
     (files, violations)
+}
+
+#[test]
+fn rule_1_search_catches_win32_names_and_braced_platform_imports() {
+    for token in [
+        "DeleteFile",
+        "RemoveDirectory",
+        "MoveFile",
+        "SetFileInformationByHandle",
+        "SHDeleteKey",
+    ] {
+        assert!(
+            FORBIDDEN.contains(&token),
+            "rule 1 search must include {token}"
+        );
+        assert_eq!(
+            violation_token(&format!("unsafe {{ {token}(handle) }}"), Mode::Strict),
+            Some(token)
+        );
+    }
+    assert_eq!(
+        violation_token("use platform::{recycle, FileIdentity};", Mode::Strict),
+        Some("platform::{recycle|delete_entry}")
+    );
+    assert_eq!(
+        violation_token("use platform::{delete_entry};", Mode::Strict),
+        Some("platform::{recycle|delete_entry}")
+    );
+    assert_eq!(
+        violation_token("use platform::{FileIdentity, PathSnapshot};", Mode::Strict),
+        None
+    );
+    // The door's own qualified calls are allowed in Safety mode.
+    assert_eq!(
+        violation_token("platform::delete_entry(&path, leaf)?;", Mode::Safety),
+        None
+    );
+    assert_eq!(
+        violation_token("platform::recycle(&path, &snap)?;", Mode::Safety),
+        None
+    );
+    assert_eq!(
+        violation_token("platform::recycle(&path, &snap)?;", Mode::Strict),
+        Some("platform::recycle")
+    );
 }
 
 #[test]

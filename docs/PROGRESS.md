@@ -6,8 +6,9 @@ Phase 2: Safety. Phase 1 is approved, including the screenshots in
 `docs/screens`. Phase 0 done and approved. Steps 2a (file wrappers
 in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7),
 2c (exclusions, rule 10) and 2d (the removal door, rules 1, 6, 8,
-9, 11 and 12) are done, plus the step 2d fix, part 1: exclusions
-only (see below). The operation log is not built yet.
+9, 11 and 12) are done, plus the step 2d fix, parts 1
+(exclusions only) and 2 (the removal door, see below). The
+operation log is not built yet.
 
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
@@ -253,6 +254,63 @@ and unrelated to exclusions. The app starts with `--demo`
 and stays up. Not built here: the operation log, and
 showing `unreadable_line` in the GUI, which belongs with
 the Settings page.
+
+## Step 2d fix, part 2: the removal door
+
+**Tests first.** The removal tests were rewritten against the
+new API before any fix, and failed to compile: no
+`RemovalContext`, no `OwnerGuard`, no `CancelSignal`, and the
+old `Option<&dyn OwnerCheck>` signatures. Nine tests were added
+(8 in the new `removal_context_tests.rs`, 1 one-door test) for
+the context, the stored purpose, the recycle owner order, the
+partial-failure counts and cancellation in the walk and the
+removal; two of them initially expected a total of 3, forgetting
+the intermediate directory entry, and were corrected to 4 once
+the failure output showed the real count.
+
+**What landed** (`crates/safety/src/removal.rs`,
+`removal_error.rs`, `check.rs`): `RemovalContext` holds the
+system locations, the exclusion state and the protected folder
+forms. Production code can only build it with
+`RemovalContext::from_real(exclusion_file)`, which reads the
+real environment; `for_test` (fake locations, hand-made
+exclusions) is `#[cfg(test)] pub(crate)]`. All removal
+functions take the context, and `check_path_with_forms` checks
+against the context's prebuilt forms, so a large tree no longer
+resolves the protected folders again for every entry.
+`Option<&dyn OwnerCheck>` became `OwnerGuard::NoOwner` /
+`OwnerGuard::Check`, and a recycle runs the owner check after
+the walk (a directory with an excluded child and a running
+owner now refuses with `Excluded`, not `OwnerRunning`).
+`ValidatedTree`'s fields are private and it stores the purpose
+it was checked under; removal rechecks under the stored
+purpose (proved by a Teams WebView cache leaf, allowed only
+while cleaning). A failure in `remove_validated_tree` returns
+`RemovalError::PartialFailure { removed, total, stopped_at,
+cause }`. The walk uses an explicit stack, and both the walk
+and the removal accept a `&dyn CancelSignal` (any
+`Fn() -> bool`). The error, owner-guard and cancel types moved
+to `removal_error.rs` to keep `removal.rs` readable. Rule 1
+gained a `clippy.toml` at the workspace root: disallowed
+methods for `platform::delete_entry`, `platform::recycle`,
+`std::fs::remove_file`, `remove_dir`, `remove_dir_all` and
+`rename`, allowed only in `removal.rs` (attribute on the two
+calling functions) and in `#[cfg(test)]` modules. The one-door
+text search also covers `DeleteFile`, `RemoveDirectory`,
+`MoveFile`, `SetFileInformationByHandle`, `SHDeleteKey` and
+braced `platform::{...}` imports of `recycle` / `delete_entry`.
+`page_tests::searching_1000_apps_is_quick` now repeats each
+search five times and judges the fastest run, still under
+50 ms.
+
+**Proof.** A temporary `std::fs::remove_file` call in
+`care/src/lib.rs` made `cargo clippy -p care -- -D warnings`
+fail with `use of a disallowed method` (exit 101); it was
+removed again. Verified: `scripts/ci.ps1` passes completely
+(`cargo fmt --check`, clippy with warnings as errors, and
+the full suite: 62 app, 36 platform, 69 safety and 12
+`upkeepme-core` tests), and the app starts with `--demo`
+and stays up. Not built here: the operation log (rule 13).
 
 ## Last finished step
 

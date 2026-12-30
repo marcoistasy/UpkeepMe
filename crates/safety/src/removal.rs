@@ -1,30 +1,39 @@
-//! The one delete and recycle door: PLAN section 7, rules 1, 6, 8,
-//! 9, 11 and 12.
+//! The one delete and recycle door: PLAN section 7, rules 1, 6,
+//! 8, 9, 11 and 12.
 //!
 //! Port of `Remove-SafeItem`, `Remove-SafeDirectoryTree`,
 //! `Get-SafeDirectoryTreeItems` and `Move-MoleItemToRecycleBin` in
 //! Mole's `lib/core/file_ops.ps1` (lines 652, 459, 362 and 559).
 //! Mole is GPL-3.0; this is a behaviour port, not a translation.
 //!
-//! Every removal goes through here. The caller states the kind,
-//! the purpose, the locations and the exclusion state read once
-//! for the run; this module checks the path (typed and resolved
-//! spelling, exclusions included), binds the target and its
-//! ancestors to their volume and file IDs, walks a directory
-//! without following links and checks every entry, then removes
-//! one entry at a time, deepest first, rechecking protection and
-//! identity immediately before each entry and before the root.
-//! A recycle goes to the Recycle Bin only: when it fails the item
-//! is kept, never deleted instead. The operation log (rule 13)
-//! is a later step; nothing here writes one.
+//! Every removal goes through here, through one
+//! [`RemovalContext`] built once for the run. The context holds
+//! the real system locations, the exclusion state and the
+//! protected folder forms built from them, so a large tree is
+//! checked against the forms once, not resolved again for every
+//! entry. Production code builds a context only with
+//! [`RemovalContext::from_real`] (the real PC plus the exclusion
+//! file); a context from fake locations and hand-made exclusions
+//! exists only in tests. The caller states the kind and the
+//! purpose, and states the owner explicitly with
+//! [`OwnerGuard`]: either no app owns the item, or which check
+//! to use. A directory is walked without following links and
+//! every entry is checked and bound before anything is removed,
+//! then entries go one at a time, deepest first, rechecking
+//! protection and identity immediately before each entry and
+//! before the root. A recycle goes to the Recycle Bin only: when
+//! it fails the item is kept, never deleted instead, and its
+//! owner check runs after the walk, not before it. The operation
+//! log (rule 13) is a later step; nothing here writes one.
 
-use crate::check::check_path_with_exclusions;
+use crate::Purpose;
+use crate::check::ProtectedForms;
+use crate::check::{build_protected_forms, check_path_with_forms};
 use crate::exclusions::ExclusionState;
 use crate::locations::SystemLocations;
-use crate::{Purpose, RefusalReason};
+pub use crate::removal_error::{CancelSignal, OwnerCheck, OwnerGuard, RemovalError};
 use platform::file_identity::{snapshot, snapshot_still_matches};
 use platform::{FileIdentity, PathSnapshot, PlatformError};
-use std::fmt;
 use std::path::Path;
 
 /// What the caller wants done with a checked entry.
@@ -36,15 +45,60 @@ pub enum RemovalKind {
     Recycle,
 }
 
-/// Whether the app that owns a cache is running.
-///
-/// `Some(true)` means the owner is running, `Some(false)` means it
-/// is not, and `None` means the process list could not be read.
-/// Rule 11 treats the unknown case as running: removal is blocked
-/// unless the implementation can prove `Some(false)`.
-pub trait OwnerCheck {
-    /// Whether the owning app is running, or `None` when unknown.
-    fn owner_running(&self) -> Option<bool>;
+/// Everything a removal needs, built once for the run: the
+/// system locations, the exclusion state and the protected
+/// folder forms built from those locations. Production code
+/// can only build one with [`RemovalContext::from_real`]; a
+/// context from fake locations and hand-made exclusions is
+/// available to tests only.
+pub struct RemovalContext {
+    locations: SystemLocations,
+    exclusions: ExclusionState,
+    forms: ProtectedForms,
+}
+
+impl RemovalContext {
+    /// Build a context from the real PC: the locations from the
+    /// process environment and the exclusions from `exclusion_file`
+    /// (a missing file means no user patterns). The protected
+    /// folder forms are built once here, from those locations.
+    pub fn from_real(exclusion_file: &Path) -> Result<Self, RemovalError> {
+        let locations = SystemLocations::from_env()?;
+        let exclusions = ExclusionState::load(exclusion_file, &locations);
+        let forms = build_protected_forms(&locations)?;
+        Ok(Self {
+            locations,
+            exclusions,
+            forms,
+        })
+    }
+
+    /// Build a context from supplied locations and exclusions.
+    /// Test-only: production code must not be able to hand the
+    /// door fake locations or hand-made exclusions.
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        locations: SystemLocations,
+        exclusions: ExclusionState,
+    ) -> Result<Self, RemovalError> {
+        locations.validate()?;
+        let forms = build_protected_forms(&locations)?;
+        Ok(Self {
+            locations,
+            exclusions,
+            forms,
+        })
+    }
+
+    /// The locations this context was built from.
+    pub fn locations(&self) -> &SystemLocations {
+        &self.locations
+    }
+
+    /// The exclusion state this context was built with.
+    pub fn exclusions(&self) -> &ExclusionState {
+        &self.exclusions
+    }
 }
 
 /// What one successful removal did.
@@ -79,78 +133,59 @@ pub struct TreeEntry {
 /// for [`remove_validated_tree`]. The removal rechecks every entry
 /// before acting, so a tree validated earlier is still safe to
 /// act on, and a change between validation and removal stops it.
+///
+/// The fields are private: the purpose the tree was checked
+/// under is stored here, and [`remove_validated_tree`] rechecks
+/// under that stored purpose, so a tree checked for cleaning
+/// cannot be removed under looser rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedTree {
     /// The normalized path of the root.
-    pub path: String,
+    path: String,
     /// The root's whole ancestor chain, leaf last.
-    pub root_snapshot: PathSnapshot,
+    root_snapshot: PathSnapshot,
     /// Whether the root itself is a link: it is then removed as
     /// a leaf, and `entries` is empty (rule 6).
-    pub root_is_link: bool,
+    root_is_link: bool,
     /// Every descendant, in walk order. Removal re-sorts
     /// deepest first.
-    pub entries: Vec<TreeEntry>,
+    entries: Vec<TreeEntry>,
+    /// The purpose this tree was checked under.
+    purpose: Purpose,
 }
 
-/// Why a removal did not happen, or stopped part-way.
-#[derive(Debug, PartialEq)]
-pub enum RemovalError {
-    /// A protection or exclusion check refused the path.
-    Refused(RefusalReason),
-    /// The path or an entry changed since it was checked, so the
-    /// reviewed target is no longer the one on disk (rules 8, 9).
-    Changed {
-        /// The path whose identity no longer matches.
-        path: String,
-    },
-    /// The owning app is running, or the process list could not
-    /// be read and the owner therefore counts as running (rule 11).
-    OwnerRunning {
-        /// The path that was kept.
-        path: String,
-    },
-    /// A Windows call failed. The operation, target and Windows
-    /// error code are preserved from `platform`.
-    Platform(PlatformError),
-}
+impl ValidatedTree {
+    /// The normalized path of the root.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
 
-impl fmt::Display for RemovalError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Refused(reason) => write!(f, "removal refused ({reason:?})"),
-            Self::Changed { path } => {
-                write!(f, "path changed since it was checked: {path}")
-            }
-            Self::OwnerRunning { path } => {
-                write!(
-                    f,
-                    "owner is running or the process list could not be read: {path}"
-                )
-            }
-            Self::Platform(err) => write!(f, "{err}"),
-        }
+    /// Every descendant, in walk order.
+    pub fn entries(&self) -> &[TreeEntry] {
+        &self.entries
+    }
+
+    /// Whether the root itself is a link.
+    pub fn root_is_link(&self) -> bool {
+        self.root_is_link
+    }
+
+    /// The purpose this tree was checked under. Removal rechecks
+    /// under this purpose, whatever the caller now thinks it is.
+    pub fn purpose(&self) -> Purpose {
+        self.purpose
     }
 }
 
-impl std::error::Error for RemovalError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Platform(err) => Some(err),
-            _ => None,
-        }
-    }
-}
-
-impl From<RefusalReason> for RemovalError {
-    fn from(reason: RefusalReason) -> Self {
-        Self::Refused(reason)
-    }
-}
-
-impl From<PlatformError> for RemovalError {
-    fn from(err: PlatformError) -> Self {
-        Self::Platform(err)
+/// Wrap a failure during [`remove_validated_tree`] with the
+/// progress made so far, so the caller learns how many entries
+/// went, the total, where it stopped and why.
+fn partial(removed: usize, total: usize, stopped_at: &str, cause: RemovalError) -> RemovalError {
+    RemovalError::PartialFailure {
+        removed,
+        total,
+        stopped_at: stopped_at.to_owned(),
+        cause: Box::new(cause),
     }
 }
 
@@ -159,21 +194,21 @@ impl From<PlatformError> for RemovalError {
 /// guard as each step requires. A directory is validated first,
 /// then removed deepest first; a recycle of a directory is
 /// validated the same way and then moved as one shell item.
-/// `owner` is consulted once, before anything is removed, and
-/// blocks removal unless it proves `Some(false)`.
+/// The owner guard is consulted after any walk, and blocks
+/// removal unless it proves `Some(false)`.
 pub fn remove_item(
+    ctx: &RemovalContext,
     path: &str,
     kind: RemovalKind,
     purpose: Purpose,
-    locations: &SystemLocations,
-    exclusions: &ExclusionState,
-    owner: Option<&dyn OwnerCheck>,
+    owner: OwnerGuard<'_>,
+    cancel: &dyn CancelSignal,
 ) -> Result<RemovalOutcome, RemovalError> {
     match kind {
-        RemovalKind::Recycle => remove_recycle(path, purpose, locations, exclusions, owner),
+        RemovalKind::Recycle => remove_recycle(ctx, path, purpose, owner, cancel),
         RemovalKind::DeletePermanently => {
-            let tree = validate_tree(path, purpose, locations, exclusions)?;
-            remove_validated_tree(&tree, purpose, locations, exclusions, owner)
+            let tree = validate_tree(ctx, path, purpose, cancel)?;
+            remove_validated_tree(ctx, &tree, owner, cancel)
         }
     }
 }
@@ -184,14 +219,20 @@ pub fn remove_item(
 /// validates as a tree with no entries; a directory's entries
 /// list links as leaves and never descend into them (rule 6).
 /// Any refused or unverifiable entry fails the whole walk, so a
-/// caller never acts on a partial listing.
+/// caller never acts on a partial listing. The purpose is
+/// stored in the returned tree.
 pub fn validate_tree(
+    ctx: &RemovalContext,
     path: &str,
     purpose: Purpose,
-    locations: &SystemLocations,
-    exclusions: &ExclusionState,
+    cancel: &dyn CancelSignal,
 ) -> Result<ValidatedTree, RemovalError> {
-    check_now(path, purpose, locations, exclusions)?;
+    if cancel.cancelled() {
+        return Err(RemovalError::Cancelled {
+            path: path.to_owned(),
+        });
+    }
+    check_now(ctx, path, purpose)?;
     // The leaf may be a link (Mole binds the walk root with the
     // leaf flag on); an ancestor link always refuses (rule 6).
     let root_snapshot = snapshot(path, true)?;
@@ -203,52 +244,110 @@ pub fn validate_tree(
             root_snapshot,
             root_is_link: kind == EntryKind::Link,
             entries: Vec::new(),
+            purpose,
         });
     }
     let mut entries = Vec::new();
-    walk(&root_path, purpose, locations, exclusions, &mut entries)?;
+    walk(ctx, &root_path, purpose, cancel, &mut entries)?;
     Ok(ValidatedTree {
         path: root_path,
         root_snapshot,
         root_is_link: false,
         entries,
+        purpose,
     })
 }
 
 /// Remove a tree validated by [`validate_tree`], deepest first,
 /// one entry at a time. Each entry and the root are rechecked for
 /// protection, exclusions and identity immediately before their
-/// removal, and the owner guard is consulted once before any
-/// entry goes. The first failure stops the removal: entries
-/// already removed stay removed, the rest and the root stay. A
-/// root that gained a file since the walk therefore fails at the
-/// root and stays, with the new file in it (rule 9).
+/// removal, under the purpose stored in the tree, and the owner
+/// guard is consulted before any entry goes. The first failure
+/// stops the removal as a [`RemovalError::PartialFailure`]:
+/// entries already removed stay removed, the rest and the root
+/// stay. A root that gained a file since the walk therefore
+/// fails at the root and stays, with the new file in it (rule 9).
+#[allow(clippy::disallowed_methods)]
 pub fn remove_validated_tree(
+    ctx: &RemovalContext,
     tree: &ValidatedTree,
-    purpose: Purpose,
-    locations: &SystemLocations,
-    exclusions: &ExclusionState,
-    owner: Option<&dyn OwnerCheck>,
+    owner: OwnerGuard<'_>,
+    cancel: &dyn CancelSignal,
 ) -> Result<RemovalOutcome, RemovalError> {
-    check_now(&tree.path, purpose, locations, exclusions)?;
-    recheck_snapshot(&tree.root_snapshot)?;
-    ensure_owner_may_remove(owner, &tree.path)?;
+    let total = tree.entries.len() + 1;
+    if cancel.cancelled() {
+        return Err(partial(
+            0,
+            total,
+            &tree.path,
+            RemovalError::Cancelled {
+                path: tree.path.clone(),
+            },
+        ));
+    }
+    if let Err(err) = check_now(ctx, &tree.path, tree.purpose) {
+        return Err(partial(0, total, &tree.path, err));
+    }
+    if let Err(err) = recheck_snapshot(&tree.root_snapshot) {
+        return Err(partial(0, total, &tree.path, err));
+    }
+    if let Err(err) = ensure_owner_may_remove(owner, &tree.path) {
+        return Err(partial(0, total, &tree.path, err));
+    }
     // A child's path is strictly longer than its parent's, so
     // length descending is deepest first.
     let mut ordered: Vec<&TreeEntry> = tree.entries.iter().collect();
     ordered.sort_by_key(|entry| std::cmp::Reverse(entry.path.len()));
     let mut removed = 0;
     for entry in ordered {
-        check_now(&entry.path, purpose, locations, exclusions)?;
-        recheck_snapshot(&entry.snapshot)?;
-        let leaf = leaf_identity(&entry.snapshot)?;
-        platform::delete_entry(&entry.path, leaf)?;
+        if cancel.cancelled() {
+            return Err(partial(
+                removed,
+                total,
+                &entry.path,
+                RemovalError::Cancelled {
+                    path: entry.path.clone(),
+                },
+            ));
+        }
+        if let Err(err) = check_now(ctx, &entry.path, tree.purpose) {
+            return Err(partial(removed, total, &entry.path, err));
+        }
+        if let Err(err) = recheck_snapshot(&entry.snapshot) {
+            return Err(partial(removed, total, &entry.path, err));
+        }
+        let leaf = match leaf_identity(&entry.snapshot) {
+            Ok(leaf) => leaf,
+            Err(err) => return Err(partial(removed, total, &entry.path, err)),
+        };
+        if let Err(err) = platform::delete_entry(&entry.path, leaf) {
+            return Err(partial(removed, total, &entry.path, err.into()));
+        }
         removed += 1;
     }
-    check_now(&tree.path, purpose, locations, exclusions)?;
-    recheck_snapshot(&tree.root_snapshot)?;
-    let leaf = leaf_identity(&tree.root_snapshot)?;
-    platform::delete_entry(&tree.path, leaf)?;
+    if cancel.cancelled() {
+        return Err(partial(
+            removed,
+            total,
+            &tree.path,
+            RemovalError::Cancelled {
+                path: tree.path.clone(),
+            },
+        ));
+    }
+    if let Err(err) = check_now(ctx, &tree.path, tree.purpose) {
+        return Err(partial(removed, total, &tree.path, err));
+    }
+    if let Err(err) = recheck_snapshot(&tree.root_snapshot) {
+        return Err(partial(removed, total, &tree.path, err));
+    }
+    let leaf = match leaf_identity(&tree.root_snapshot) {
+        Ok(leaf) => leaf,
+        Err(err) => return Err(partial(removed, total, &tree.path, err)),
+    };
+    if let Err(err) = platform::delete_entry(&tree.path, leaf) {
+        return Err(partial(removed, total, &tree.path, err.into()));
+    }
     removed += 1;
     Ok(RemovalOutcome {
         path: tree.path.clone(),
@@ -258,26 +357,33 @@ pub fn remove_validated_tree(
     })
 }
 
+#[allow(clippy::disallowed_methods)]
 fn remove_recycle(
+    ctx: &RemovalContext,
     path: &str,
     purpose: Purpose,
-    locations: &SystemLocations,
-    exclusions: &ExclusionState,
-    owner: Option<&dyn OwnerCheck>,
+    owner: OwnerGuard<'_>,
+    cancel: &dyn CancelSignal,
 ) -> Result<RemovalOutcome, RemovalError> {
-    check_now(path, purpose, locations, exclusions)?;
+    check_now(ctx, path, purpose)?;
     // The leaf flag off: recycling a link would act on its
     // target, so a link root refuses here (rule 6).
     let root_snapshot = snapshot(path, false)?;
-    ensure_owner_may_remove(owner, &root_snapshot.path)?;
     // A directory is re-validated in full before the shell call,
     // as Mole rebinds the tree before moving it. A failure keeps
     // the item: there is no fallback to permanent deletion.
     if metadata_kind(&root_snapshot.path)? == EntryKind::Directory {
-        validate_tree(path, purpose, locations, exclusions)?;
+        validate_tree(ctx, path, purpose, cancel)?;
         recheck_snapshot(&root_snapshot)?;
     }
-    check_now(&root_snapshot.path, purpose, locations, exclusions)?;
+    check_now(ctx, &root_snapshot.path, purpose)?;
+    // The owner check runs after the walk, not before it.
+    ensure_owner_may_remove(owner, &root_snapshot.path)?;
+    if cancel.cancelled() {
+        return Err(RemovalError::Cancelled {
+            path: root_snapshot.path.clone(),
+        });
+    }
     let recycled_to = platform::recycle(&root_snapshot.path, &root_snapshot)?;
     Ok(RemovalOutcome {
         path: root_snapshot.path,
@@ -287,35 +393,46 @@ fn remove_recycle(
     })
 }
 
-/// Recursively list `dir`, checking and binding each child. Links
-/// are listed as leaves and never descended into (rule 6); a
-/// real directory is descended into only after its own check and
-/// binding pass.
+/// List `root` without following links, checking and binding
+/// each child, using an explicit stack instead of recursion.
+/// Links are listed as leaves and never descended into
+/// (rule 6); a real directory is pushed onto the stack only
+/// after its own check and binding pass. Cancellation is
+/// checked for every directory and every entry.
 fn walk(
-    dir: &str,
+    ctx: &RemovalContext,
+    root: &str,
     purpose: Purpose,
-    locations: &SystemLocations,
-    exclusions: &ExclusionState,
+    cancel: &dyn CancelSignal,
     entries: &mut Vec<TreeEntry>,
 ) -> Result<(), RemovalError> {
-    let read = std::fs::read_dir(dir).map_err(|err| io_error("list directory", dir, err))?;
-    for item in read {
-        let item = item.map_err(|err| io_error("list directory", dir, err))?;
-        let file_name = item.file_name();
-        let Some(name) = file_name.to_str() else {
-            return Err(PlatformError::new("read directory entry name", dir).into());
-        };
-        let child = format!("{dir}\\{name}");
-        check_now(&child, purpose, locations, exclusions)?;
-        let child_snapshot = snapshot(&child, true)?;
-        let kind = metadata_kind(&child)?;
-        entries.push(TreeEntry {
-            path: child.clone(),
-            snapshot: child_snapshot,
-            is_directory: kind == EntryKind::Directory,
-        });
-        if kind == EntryKind::Directory {
-            walk(&child, purpose, locations, exclusions, entries)?;
+    let mut stack: Vec<String> = vec![root.to_owned()];
+    while let Some(dir) = stack.pop() {
+        if cancel.cancelled() {
+            return Err(RemovalError::Cancelled { path: dir });
+        }
+        let read = std::fs::read_dir(&dir).map_err(|err| io_error("list directory", &dir, err))?;
+        for item in read {
+            let item = item.map_err(|err| io_error("list directory", &dir, err))?;
+            let file_name = item.file_name();
+            let Some(name) = file_name.to_str() else {
+                return Err(PlatformError::new("read directory entry name", &dir).into());
+            };
+            let child = format!("{dir}\\{name}");
+            if cancel.cancelled() {
+                return Err(RemovalError::Cancelled { path: child });
+            }
+            check_now(ctx, &child, purpose)?;
+            let child_snapshot = snapshot(&child, true)?;
+            let kind = metadata_kind(&child)?;
+            entries.push(TreeEntry {
+                path: child.clone(),
+                snapshot: child_snapshot,
+                is_directory: kind == EntryKind::Directory,
+            });
+            if kind == EntryKind::Directory {
+                stack.push(child);
+            }
         }
     }
     Ok(())
@@ -358,8 +475,10 @@ fn leaf_identity(snapshot: &PathSnapshot) -> Result<&FileIdentity, RemovalError>
 /// Rule 11: block unless the guard proves the owner is not
 /// running. An unreadable process list (`None`) counts as
 /// running, exactly like `Some(true)`.
-fn ensure_owner_may_remove(owner: Option<&dyn OwnerCheck>, path: &str) -> Result<(), RemovalError> {
-    if owner.is_some_and(|guard| guard.owner_running() != Some(false)) {
+fn ensure_owner_may_remove(owner: OwnerGuard<'_>, path: &str) -> Result<(), RemovalError> {
+    if let OwnerGuard::Check(guard) = owner
+        && guard.owner_running() != Some(false)
+    {
         return Err(RemovalError::OwnerRunning {
             path: path.to_owned(),
         });
@@ -367,14 +486,12 @@ fn ensure_owner_may_remove(owner: Option<&dyn OwnerCheck>, path: &str) -> Result
     Ok(())
 }
 
-fn check_now(
-    path: &str,
-    purpose: Purpose,
-    locations: &SystemLocations,
-    exclusions: &ExclusionState,
-) -> Result<(), RemovalError> {
-    Ok(check_path_with_exclusions(
-        path, purpose, locations, exclusions,
+fn check_now(ctx: &RemovalContext, path: &str, purpose: Purpose) -> Result<(), RemovalError> {
+    Ok(check_path_with_forms(
+        path,
+        purpose,
+        &ctx.forms,
+        &ctx.exclusions,
     )?)
 }
 

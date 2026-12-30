@@ -17,12 +17,16 @@ mod paths;
 mod win32;
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod delete_recycle_tests;
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod file_identity_tests;
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod final_path_tests;
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod test_support;
 
 pub use delete_entry::delete_entry;

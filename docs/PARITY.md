@@ -67,5 +67,11 @@ variable, pre-use normalisation of quotes, slashes, `\\?\`
 and `.`/`..`, a bad line or an unresolvable excluded folder
 making the whole list unreadable with its line number
 recorded, and wildcard patterns covering their descendants)
-is tested. The operation log is not built yet;
+is tested, and the step 2d fix, part 2 (the removal door
+around one `RemovalContext` with the protected forms built
+once, `OwnerGuard` stating the owner explicitly, the purpose
+stored in a private-field `ValidatedTree`, `PartialFailure`
+reporting, a stack walk with cancellation, and a
+`clippy.toml` Rule 1 lint plus the wider one-door text
+search) is tested. The operation log is not built yet;
 `docs/PROGRESS.md` tracks the rest until Phase 2 is done.

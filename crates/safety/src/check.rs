@@ -207,34 +207,55 @@ pub fn check_path(path: &str, purpose: Purpose) -> Result<(), RefusalReason> {
     check_path_with_locations(path, purpose, &SystemLocations::from_env()?)
 }
 
+/// Check `path` for `purpose` against already-built protected
+/// `forms` (from [`build_protected_forms`]) and the exclusion
+/// state loaded once for the run (rule 10). The protected rules
+/// run first, then the exclusion is judged on both the spelling
+/// given and its final resolved form, as `Test-SafePath`
+/// judges both spellings: a whitelisted root that is itself a
+/// junction matches only its typed spelling, and a resolved
+/// target may fall under an exclusion the typed spelling misses.
+/// An unreadable user list refuses everything with
+/// [`RefusalReason::ExclusionsUnreadable`]. Building the forms
+/// once and reusing them is what lets the removal door check a
+/// large tree without resolving the protected folders again
+/// for every entry.
+pub(crate) fn check_path_with_forms(
+    path: &str,
+    purpose: Purpose,
+    forms: &ProtectedForms,
+    exclusions: &ExclusionState,
+) -> Result<(), RefusalReason> {
+    let normalized = normalize_lexical(path)?;
+    judge_spelling(&normalized, purpose, forms)?;
+    let resolved = resolve_candidate(&normalized)?;
+    if !folded_eq(&resolved, &normalized) {
+        judge_spelling(&resolved, purpose, forms)?;
+    }
+    if exclusions.retain_all() {
+        return Err(RefusalReason::ExclusionsUnreadable);
+    }
+    if exclusions.is_excluded(&normalized) {
+        return Err(RefusalReason::Excluded);
+    }
+    if !folded_eq(&resolved, &normalized) && exclusions.is_excluded(&resolved) {
+        return Err(RefusalReason::Excluded);
+    }
+    Ok(())
+}
+
 /// Check `path` for `purpose` against the supplied locations and
 /// the exclusion state loaded once for the run (rule 10). The
-/// protected rules run first, then the exclusion is judged on
-/// both the spelling given and its final resolved form, as
-/// `Test-SafePath` judges both spellings: a whitelisted root
-/// that is itself a junction matches only its typed spelling,
-/// and a resolved target may fall under an exclusion the typed
-/// spelling misses. An unreadable user list refuses everything
-/// with [`RefusalReason::ExclusionsUnreadable`].
+/// protected forms are built once for this one check.
 pub fn check_path_with_exclusions(
     path: &str,
     purpose: Purpose,
     locations: &SystemLocations,
     exclusions: &ExclusionState,
 ) -> Result<(), RefusalReason> {
-    check_path_with_locations(path, purpose, locations)?;
-    if exclusions.retain_all() {
-        return Err(RefusalReason::ExclusionsUnreadable);
-    }
-    let normalized = normalize_lexical(path)?;
-    if exclusions.is_excluded(&normalized) {
-        return Err(RefusalReason::Excluded);
-    }
-    let resolved = resolve_candidate(&normalized)?;
-    if !folded_eq(&resolved, &normalized) && exclusions.is_excluded(&resolved) {
-        return Err(RefusalReason::Excluded);
-    }
-    Ok(())
+    locations.validate()?;
+    let forms = build_protected_forms(locations)?;
+    check_path_with_forms(path, purpose, &forms, exclusions)
 }
 
 /// Check `path` for `purpose` against the supplied locations.

@@ -1,0 +1,17 @@
+# Rule 1 (PLAN section 7): only `safety` may delete or recycle,
+# through the `platform` primitives, and only
+# `crates/safety/src/removal.rs` may call those primitives.
+# Tests build and clean up fixtures in folders they created, so
+# every `#[cfg(test)]` module carries
+# `#[allow(clippy::disallowed_methods)]`; removal.rs carries
+# the same allow on the two functions that call the primitives.
+# Every other crate, and every other file in `safety`, is
+# linted by this list.
+disallowed-methods = [
+    { path = "platform::delete_entry", reason = "only safety::removal may call the platform delete primitive" },
+    { path = "platform::recycle", reason = "only safety::removal may call the platform recycle primitive" },
+    { path = "std::fs::remove_file", reason = "only safety may delete files" },
+    { path = "std::fs::remove_dir", reason = "only safety may delete folders" },
+    { path = "std::fs::remove_dir_all", reason = "only safety may delete folders recursively" },
+    { path = "std::fs::rename", reason = "only safety may move files" },
+]
