@@ -537,21 +537,26 @@ fn headings_and_notes_never_join_the_tray() {
 }
 
 /// Phase 1: typing in search answers within 50 ms with 1,000 apps. This
-/// times the filter and the new list, without drawing. Each search is
-/// repeated five times and the fastest run is judged: a slow run under
-/// the parallel test suite is scheduling, not the search.
+/// times the filter and the new list, without drawing. Each search text
+/// is repeated five times and its fastest run is judged: a slow run
+/// under the parallel test suite is scheduling, not the search. Every
+/// search text's fastest run must be under 50 ms, not just the
+/// fastest one overall.
 #[test]
 fn searching_1000_apps_is_quick() {
     let app = App::start_in(DemoState::Results);
-    let mut fastest = std::time::Duration::MAX;
     for text in ["h", "ha", "har", "harb", ""] {
+        let mut fastest = std::time::Duration::MAX;
         for _ in 0..5 {
             let start = std::time::Instant::now();
             app.window.set_search_text(text.into());
             app.window.invoke_search_changed(text.into());
             fastest = fastest.min(start.elapsed());
         }
+        println!("fastest search for {text:?}: {fastest:?}");
+        assert!(
+            fastest.as_millis() < 50,
+            "fastest search for {text:?}: {fastest:?}"
+        );
     }
-    println!("fastest search: {fastest:?}");
-    assert!(fastest.as_millis() < 50, "{fastest:?}");
 }
