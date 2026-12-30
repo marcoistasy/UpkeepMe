@@ -18,4 +18,9 @@ disallowed-methods = [
     { path = "std::fs::remove_dir", reason = "only safety may delete folders" },
     { path = "std::fs::remove_dir_all", reason = "only safety may delete folders recursively" },
     { path = "std::fs::rename", reason = "only safety may move files" },
+    { path = "std::fs::write", reason = "only safety may overwrite a file" },
+    { path = "std::fs::copy", reason = "only safety may copy a file over another" },
+    { path = "std::fs::hard_link", reason = "only safety may create links" },
+    { path = "std::fs::File::create", reason = "only safety may truncate a file" },
+    { path = "std::fs::set_permissions", reason = "only safety may change file attributes" },
 ]

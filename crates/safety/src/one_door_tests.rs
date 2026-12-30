@@ -22,6 +22,8 @@ const FORBIDDEN: &[&str] = &[
     "remove_file(",
     "remove_dir(",
     "remove_dir_all(",
+    "::rename",
+    "rename(",
     "File::delete",
     "Directory::Delete",
     "SHFileOperation",
@@ -33,14 +35,50 @@ const FORBIDDEN: &[&str] = &[
     "::recycle(",
     "Remove-Item",
     "RegDelete",
+    "RegSetValue",
+    "RegCreateKey",
+    "RegDeleteKey",
+    // Overwriting writes and other file-mutating calls. The only
+    // production use is the operation log in `op_log_write.rs`,
+    // which the Safety scan exempts file-by-file below.
+    "File::create",
+    "fs::write(",
+    "OpenOptions",
+    "write_all(",
+    "fs::copy(",
+    "hard_link(",
+    "set_permissions",
+    "create_dir_all",
+    // Test fixtures make and remove junctions with `mklink` /
+    // `rmdir`; production code may not spawn them.
+    "mklink",
+    "\"rmdir\"",
     // Raw Win32 deletion entry points: no crate may call these
     // except through the `platform` primitives, which the
     // platform scan confines to its primitive files.
     "DeleteFile",
     "RemoveDirectory",
+    "MoveFileEx",
     "MoveFile",
     "SetFileInformationByHandle",
     "SHDeleteKey",
+];
+
+/// The one safety production file allowed to move, create or
+/// overwrite a file, and only for the operation log: it appends
+/// records with `OpenOptions` (append, never truncate),
+/// creates the log's parent directory after the safety check,
+/// and renames the log to `.old` on rotation. Every other
+/// safety production file must contain none of these.
+const LOG_WRITER_FILE: &str = "op_log_write.rs";
+
+/// The write-side tokens allowed in [`LOG_WRITER_FILE`].
+const LOG_WRITER_TOKENS: &[&str] = &[
+    "::rename",
+    "rename(",
+    "OpenOptions",
+    "write_all(",
+    "create_dir_all",
 ];
 
 /// The `platform` files that implement the raw primitives. No
@@ -138,6 +176,12 @@ fn scan(crate_dir: &Path, mode: Mode) -> (Vec<PathBuf>, Vec<String>) {
         });
         for (index, raw_line) in text.lines().enumerate() {
             if let Some(token) = violation_token(raw_line, mode) {
+                if mode == Mode::Safety
+                    && file.file_name().and_then(|n| n.to_str()) == Some(LOG_WRITER_FILE)
+                    && LOG_WRITER_TOKENS.contains(&token)
+                {
+                    continue;
+                }
                 violations.push(format!(
                     "{}:{}: contains deletion call `{token}`: {}",
                     file.display(),
@@ -180,6 +224,25 @@ fn rule_1_search_catches_win32_names_and_braced_platform_imports() {
         violation_token("use platform::{FileIdentity, PathSnapshot};", Mode::Strict),
         None
     );
+    // Write-side and registry-write tokens are caught too.
+    for (line, token) in [
+        ("std::fs::rename(path, &old)", "::rename"),
+        ("std::fs::write(path, bytes)", "fs::write("),
+        ("File::create(path)", "File::create"),
+        ("OpenOptions::new().create(true)", "OpenOptions"),
+        ("std::fs::copy(a, b)", "fs::copy("),
+        ("RegSetValueW(key, name)", "RegSetValue"),
+        ("RegCreateKeyExW(key, sub)", "RegCreateKey"),
+        ("MoveFileExW(a, b)", "MoveFileEx"),
+        ("std::fs::set_permissions(p, perms)", "set_permissions"),
+        (r#"Command::new("cmd").args(["/c", "mklink"])"#, "mklink"),
+    ] {
+        assert_eq!(
+            violation_token(line, Mode::Strict),
+            Some(token),
+            "line {line:?} must be caught as {token:?}"
+        );
+    }
     // The door's own qualified calls are allowed in Safety mode.
     assert_eq!(
         violation_token("platform::delete_entry(&path, leaf)?;", Mode::Safety),

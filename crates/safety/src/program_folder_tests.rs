@@ -1064,7 +1064,7 @@ fn review_a_candidate_through_a_junction_whose_final_spelling_is_outside_is_refu
         return;
     }
     let candidate = format!(r"{link}\app.exe");
-    let candidate_dir = format!(r"{link}");
+    let candidate_dir = link.clone();
     let result = check(
         &fx,
         &candidate_dir,

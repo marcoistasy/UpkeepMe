@@ -520,7 +520,7 @@ fn review_log_appends_twice_without_truncating_and_rotates_to_one_old() {
         std::fs::metadata(format!("{log_path}.old"))
             .expect("old")
             .len(),
-        crate::op_log::MAX_LOG_BYTES as u64 + 1
+        crate::op_log::MAX_LOG_BYTES + 1
     );
     std::fs::write(
         &log_path,
@@ -585,6 +585,7 @@ fn review_log_path_with_a_line_break_in_its_name_fails_closed() {
 }
 
 #[test]
+#[allow(clippy::permissions_set_readonly_false)]
 fn review_read_only_log_file_loses_the_record_but_not_the_removal() {
     let tree = TempTree::new();
     let log_path = tree.path("ops.log");
