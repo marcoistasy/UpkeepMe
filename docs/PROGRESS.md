@@ -10,27 +10,64 @@ Startup, Activity, Settings) next. Phase 0 done and approved.
 
 ## Last finished step
 
+Rebuilt Apps-list keyboard control to the six rules added to
+section 8, Accessibility. The list is now one Tab stop: a single
+`FocusScope` wraps the `ListView`, and every row tick box is
+`focusable: false`, so Tab lands on the list once, at the last
+focused row, and Tab again leaves it. The scope owns Up, Down,
+Page Up, Page Down, Home and End (Page steps by the whole rows
+the viewport shows), Space ticks, Shift+Up and Shift+Down
+extend the range, and Enter opens details. Focus draws a 2 px
+Petrol outline on the focused row, distinct from the yellow
+selection edge. The focus is tracked by app id in Rust
+(`AppsController::cursor_app`, resolved by
+`resolve_cursor_position`): sorting or filtering keeps focus on
+the same app, or moves it to the first row when that app is
+hidden. The SearchField's own `key-pressed` intercepts Ctrl+A
+and selects the text before any outer binding can fire. Demo
+data only; no new controls. Screenshots in `docs/screens/`:
+`kb-focused*`, `kb-range`, `kb-paged` at 1180x760 light and
+dark, plus `kb-900x600` light and dark. Verified:
+`slint-viewer --check` exits 0 for all eight `.slint` files,
+`scripts/ci.ps1` passes (fmt, clippy `-D warnings`, 16 tests),
+and the app starts under `--demo` and stays up.
+
+Unfinished or different from the plan: the six rules could not
+be driven live in this session. The desktop is an RDP session,
+so synthetic input never reaches the winit window (the viewer
+stayed up and responded, but neither clicks nor keys landed;
+the foreground handle never stayed with it). The rules were
+verified instead by `slint-viewer --load-data` screenshots of
+each state and by Rust unit tests for the cursor-resolution
+logic. Live key-by-key testing on a physical desktop is still
+owed. The Page Up/Page Down step uses the viewport height in
+whole rows, measured from the ListView's `visible-height`; if
+that measure is stale on a resize, the step is approximate.
+
+## Previous step
+
 Fixed arrow-key navigation in the Apps list. The navigation
 handler previously lived only on the page-level `FocusScope`,
 but Tab lands focus on each row's nested `CheckBox` `FocusScope`,
 which rejected Up/Down/Enter and never reached the page scope.
-`CheckBox` now forwards Up/Down as `navigate-requested` and Enter
-as `activate-requested` from its own `FocusScope`; `AppRow`
-forwards them to `move-cursor` and the row toggle, and the page
-scope keeps its handler for when focus is elsewhere. The
-2 px Petrol left edge still marks the cursor row and stays
-distinct from the yellow selection edge. No new controls; demo
-data only. Screenshots in `docs/screens/`: `apps-cursor-*` and
-the plain Apps page at 1180x760 and 900x600 in light and dark.
-Verified: `slint-viewer --check` exits 0 for all eight `.slint`
-files, `scripts/ci.ps1` passes (fmt, clippy `-D warnings`, 13
-tests), and the app starts under `--demo` and stays up.
+`CheckBox` forwarded Up/Down and Enter from its own
+`FocusScope`; `AppRow` forwarded them to `move-cursor` and the
+row toggle, and the page scope kept its handler for when focus
+was elsewhere. The 2 px Petrol left edge marked the cursor
+row and stayed distinct from the yellow selection edge. No new
+controls; demo data only. Screenshots in `docs/screens/`:
+`apps-cursor-*` and the plain Apps page at 1180x760 and
+900x600 in light and dark. Verified: `slint-viewer --check`
+exits 0 for all eight `.slint` files, `scripts/ci.ps1` passes
+(fmt, clippy `-D warnings`, 13 tests), and the app starts under
+`--demo` and stays up.
 
-Unfinished or different from the plan: the cursor does not reset
-on search, filter or sort changes, so it can point past the
-end of a shortened list until the next arrow press clamps it.
-Enter on a locked row is a no-op through the Rust controller, as
-with the tick box.
+Unfinished or different from the plan: the cursor did not reset
+on search, filter or sort changes, so it could point past the
+end of a shortened list until the next arrow press clamped it.
+Enter on a locked row was a no-op through the Rust controller,
+as with the tick box. Both were fixed by the keyboard-control
+rebuild above.
 
 ## Previous step
 
@@ -268,7 +305,9 @@ Setup fixes after Phase 0:
   4c is listed under "Last finished step" above.
 - Step 4a differences from the plan are listed under "Previous
   step" above (prefix-only search, details-panel buttons that only
-  `debug()`, Invert wired but no UI trigger).
+  `debug()`, Invert wired but no UI trigger). The keyboard-control
+  rebuild fixed the cursor-reset and Enter-on-locked-row issues
+  recorded there.
 - Chivo font files are not yet in `ui/fonts/` (see Steps 1 and 2
   summary).
 - Phase 0's crates other than the demo-data module are still empty

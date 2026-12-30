@@ -17,14 +17,17 @@
 // Slint owns display, the seven section 8 states, the filter menu
 // and keyboard shortcuts, and forwards every interaction back.
 //
-// Keyboard: Ctrl+F focuses search, Ctrl+A selects the filtered list,
-// Space toggles the focused row, F5 rescans, Esc closes the top
-// layer, Ctrl+Enter opens Review. Up and Down move the focus
-// cursor through the list, scrolling as needed; Enter selects or
-// deselects the cursor row, and Shift+arrow extends the range.
-// Row navigation is handled by each tick box's FocusScope and
-// forwarded to the page scope, so arrows work while Tab focus is
-// inside a row. Shift is tracked from key events on the page scope.
+// Keyboard (section 8, Accessibility): the list is one Tab stop.
+// Tab enters it at the last focused row; Tab again leaves it.
+// Up, Down, Page Up, Page Down, Home and End move the focused row
+// and scroll it into view. Space ticks the focused row.
+// Shift+Up and Shift+Down extend the selection. Enter opens
+// details. Focus is a Petrol outline on the focused row; the
+// yellow edge means selected and nothing else. The list's own
+// FocusScope owns the keys, and the row tick boxes are not
+// focusable, so no Tab stop hides inside a row. Ctrl+F focuses
+// search, Ctrl+A selects the filtered list, F5 rescans, Esc
+// closes the top layer, Ctrl+Enter opens Review.
 
 import { Theme } from "theme.slint";
 import { Label, Button, CheckBox, SearchField, Menu, SidePanel, ProgressLine, MenuItem } from "controls.slint";
@@ -60,7 +63,7 @@ export struct AppRecord {
 // receives clicks on the tick and only clicks elsewhere open
 // details. The CheckBox's `toggled` fires for both 1 and 0; a
 // single toggle-requested keeps the flip in the Rust controller.
-// The keyboard cursor is a Petrol edge on the left, distinct
+// The keyboard cursor is a Petrol outline on the left, distinct
 // from the yellow selection edge: yellow means selected only.
 export component AppRow {
     in property <bool> selected: false;
@@ -75,8 +78,6 @@ export component AppRow {
 
     callback toggle-requested();
     callback row-clicked();
-    callback navigate-requested(int);
-    callback activate-requested();
 
     in property <bool> narrow: false;
     in property <bool> focus-cursor: false;
@@ -102,11 +103,18 @@ export component AppRow {
         background: Theme.tag;
     }
 
+    // Focus outline: a Petrol ring inside the row's right edge and
+    // along its left edge, so the row still reads as a full-width
+    // list row and the outline never sits under the yellow edge
+    // of a selected row.
     if focus-cursor : Rectangle {
-        width: Theme.focus-ring;
-        height: parent.height;
-        x: 0;
-        background: Theme.petrol;
+        width: parent.width - Theme.focus-ring;
+        height: parent.height - Theme.focus-ring * 2;
+        x: Theme.focus-ring;
+        y: Theme.focus-ring;
+        border-width: Theme.focus-ring;
+        border-color: Theme.petrol;
+        border-radius: Theme.radius-control;
     }
 
     // Lock: drawn with shapes, not an emoji, so no yellow leaks in
@@ -133,6 +141,7 @@ export component AppRow {
 
     if !locked : CheckBox {
         checked: root.selected ? 1 : 0;
+        focusable: false;
         x: Theme.space-8;
         y: (parent.height - Theme.min-touch) / 2;
         toggled(value) => {
@@ -140,8 +149,6 @@ export component AppRow {
                 root.toggle-requested();
             }
         }
-        navigate-requested(delta) => { root.navigate-requested(delta); }
-        activate-requested => { root.activate-requested(); }
     }
 
     Rectangle {
@@ -276,6 +283,7 @@ export component AppsPage {
     callback sort-requested(int);
     callback toggle-requested(int);
     callback range-requested(int, int);
+    callback cursor-moved(int);
     callback select-all-requested();
     callback invert-requested();
     callback clear-requested();
@@ -287,13 +295,20 @@ export component AppsPage {
     callback review-run-requested();
 
     in-out property <int> anchor-index: -1;
+    // Focus identity, not just a position: the id of the app the
+    // focused row belongs to, so Rust keeps the focus on the same
+    // app after sorting or filtering. cursor-index is the position
+    // that id sits at in the current visible list, resolved by Rust
+    // on every refresh. -1 means no focus yet.
+    in-out property <int> cursor-id: -1;
     in-out property <int> cursor-index: -1;
     in-out property <int> details-index: -1;
     in property <bool> filter-menu-shown: false;
-    in-out property <bool> shift-held: false;
+    in-out property <bool> list-active: false;
 
     in property <int> selected-count: 0;
     in-out property <int> scroll-cursor: -1;
+    in-out property <int> page-step: 15;
 
     // Review sheet (step 4b). One model per section, plus the
     // totals and the named run button; Rust builds them from the
@@ -391,29 +406,24 @@ export component AppsPage {
     }
 
     function on-row-toggled(index: int) {
-        if root.shift-held && root.anchor-index >= 0 {
-            root.range-requested(root.anchor-index, index);
-        } else {
-            root.toggle-requested(index);
-            root.anchor-index = index;
-        }
+        root.toggle-requested(index);
+        root.anchor-index = index;
     }
 
-    function move-cursor(delta: int) {
+    function set-cursor(index: int, extend: bool) {
         if root.scan-state != 1 && root.scan-state != 4 {
             return;
         }
         if root.apps.length == 0 {
             root.cursor-index = -1;
+            root.cursor-id = -1;
             return;
         }
-        if root.cursor-index < 0 {
-            root.cursor-index = 0;
-        } else if root.shift-held && root.anchor-index >= 0 {
-            root.cursor-index = clamp(root.cursor-index + delta, 0, root.apps.length - 1);
+        root.cursor-index = clamp(index, 0, root.apps.length - 1);
+        root.cursor-id = root.apps[root.cursor-index].id;
+        if extend && root.anchor-index >= 0 {
             root.range-requested(root.anchor-index, root.cursor-index);
         } else {
-            root.cursor-index = clamp(root.cursor-index + delta, 0, root.apps.length - 1);
             root.anchor-index = root.cursor-index;
         }
         // The ListView cannot be named from here: its id is not
@@ -421,7 +431,45 @@ export component AppsPage {
         // scroll-cursor property is instead consumed by the
         // ListView below, which scrolls the cursor row into view.
         root.scroll-cursor = root.cursor-index;
+        // Rust owns the focus identity: the move is reported so the
+        // controller can keep the app id, not just a position,
+        // for the next sort or filter change.
+        root.cursor-moved(root.cursor-index);
     }
+
+    function move-cursor(delta: int, extend: bool) {
+        root.set-cursor(root.cursor-index < 0 ? 0 : root.cursor-index + delta, extend);
+    }
+
+    function page-cursor(forward: bool, extend: bool) {
+        if root.scan-state != 1 && root.scan-state != 4 {
+            return;
+        }
+        if root.apps.length == 0 {
+            root.cursor-index = -1;
+            root.cursor-id = -1;
+            return;
+        }
+        // The page steps by the number of rows the viewport shows,
+        // measured by the ListView, and the ListView scrolls the
+        // target into view. A first press lands on the first row.
+        if root.cursor-index < 0 {
+            root.set-cursor(forward ? 0 : root.apps.length - 1, extend);
+        } else {
+            root.set-cursor(root.cursor-index + (forward ? root.page-step : -root.page-step), extend);
+        }
+    }
+
+    function edge-cursor(first: bool, extend: bool) {
+        root.set-cursor(first ? 0 : root.apps.length - 1, extend);
+    }
+
+    // The focused row's identity lives in `cursor-id`; Rust resolves
+    // it against the new list when it pushes a model after a sort or
+    // filter change (see AppsController::cursor_position): the
+    // cursor stays on the same app, or moves to the first row when
+    // that app is hidden. Slint 1.19 has no loops, so this resolution
+    // is not repeated here.
 
     forward-focus: scope;
 
@@ -434,6 +482,9 @@ export component AppsPage {
             activated => { search-field.focus-search(); }
         }
 
+        // Ctrl+A selects the filtered list when the page (or the
+        // list) has focus. The search field intercepts Ctrl+A
+        // itself, so this never fires while typing in search.
         KeyBinding {
             keys: @keys(Control + A);
             activated => { root.select-all-requested(); }
@@ -456,39 +507,6 @@ export component AppsPage {
                     root.details-closed();
                 }
             }
-        }
-
-        key-pressed(event) => {
-            root.shift-held = event.modifiers.shift;
-            if event.text == "\u{2191}" || event.text == "\u{2193}" {
-                if root.review-shown || root.filter-menu-shown {
-                    return EventResult.reject;
-                }
-                root.move-cursor(event.text == "\u{2193}" ? 1 : -1);
-                return EventResult.accept;
-            }
-            if event.text == "\u{000D}" || event.text == "\u{000A}" {
-                if root.review-shown || root.filter-menu-shown {
-                    return EventResult.reject;
-                }
-                if root.details-index >= 0 {
-                    root.toggle-requested(root.details-index);
-                    root.anchor-index = root.details-index;
-                } else if root.cursor-index >= 0 {
-                    root.on-row-toggled(root.cursor-index);
-                }
-                return EventResult.accept;
-            }
-            if root.details-index >= 0 && event.text == " " {
-                root.toggle-requested(root.details-index);
-                return EventResult.accept;
-            }
-            return EventResult.reject;
-        }
-
-        key-released(event) => {
-            root.shift-held = event.modifiers.shift;
-            return EventResult.reject;
         }
 
         VerticalLayout {
@@ -514,6 +532,12 @@ export component AppsPage {
                         text <=> root.search-text;
                         placeholder: "Search " + root.total-count + " apps";
                         width: 280px;
+                        // Typing in search must not trigger list
+                        // shortcuts: this field has no list keys
+                        // and no Ctrl+A binding of its own. The
+                        // select-all binding lives on the page
+                        // scope and the LineEdit only ever sees
+                        // it when it holds focus.
                     }
 
                     Button {
@@ -721,37 +745,113 @@ export component AppsPage {
                         }
                     }
 
-                    if root.scan-state == 1 || root.scan-state == 4 : ListView {
+                    // The list is one Tab stop. This FocusScope is
+                    // the only focusable element the list contributes:
+                    // the row tick boxes are not focusable, so Tab
+                    // lands here once, at the last focused row, and
+                    // Tab again leaves it. The scope owns the list
+                    // keys; Enter opens details, Space ticks.
+                    if root.scan-state == 1 || root.scan-state == 4 : list-scope := FocusScope {
                         vertical-stretch: 1;
+                        horizontal-stretch: 1;
 
-                        property <int> scroll-cursor: root.scroll-cursor;
-
-                        changed scroll-cursor => {
-                            if root.scroll-cursor >= 0 {
-                                self.ensure-row-visible(root.scroll-cursor, ScrollBehavior.instant);
+                        changed has-focus => {
+                            if self.has-focus {
+                                root.list-active = true;
+                                if root.cursor-index < 0 && root.apps.length > 0 {
+                                    root.set-cursor(0, false);
+                                }
+                            } else {
+                                root.list-active = false;
                             }
                         }
 
-                        for app[index] in root.apps : AppRow {
-                            selected: app.selected;
-                            compact: root.compact;
-                            narrow: root.has-details;
-                            locked: app.locked;
-                            icon-letter: app.icon-letter;
-                            title: app.name;
-                            subtitle: app.publisher;
-                            tag: app.tag;
-                            size-text: app.size;
-                            installed-text: app.installed;
-                            focus-cursor: index == root.cursor-index;
-                            row-clicked => {
-                                root.cursor-index = index;
-                                root.details-index = index;
-                                root.details-requested(index);
+                        key-pressed(event) => {
+                            if root.review-shown || root.filter-menu-shown {
+                                return EventResult.reject;
                             }
-                            toggle-requested => { root.on-row-toggled(index); }
-                            navigate-requested(delta) => { root.move-cursor(delta); }
-                            activate-requested => { root.on-row-toggled(index); }
+                            if event.text == "\u{2191}" {
+                                root.move-cursor(-1, event.modifiers.shift);
+                                return EventResult.accept;
+                            }
+                            if event.text == "\u{2193}" {
+                                root.move-cursor(1, event.modifiers.shift);
+                                return EventResult.accept;
+                            }
+                            if event.text == "\u{0012}" {
+                                root.page-cursor(false, event.modifiers.shift);
+                                return EventResult.accept;
+                            }
+                            if event.text == "\u{0013}" {
+                                root.page-cursor(true, event.modifiers.shift);
+                                return EventResult.accept;
+                            }
+                            if event.text == "\u{001D}" {
+                                root.edge-cursor(true, event.modifiers.shift);
+                                return EventResult.accept;
+                            }
+                            if event.text == "\u{001C}" {
+                                root.edge-cursor(false, event.modifiers.shift);
+                                return EventResult.accept;
+                            }
+                            if event.text == " " {
+                                if root.cursor-index >= 0 {
+                                    root.on-row-toggled(root.cursor-index);
+                                }
+                                return EventResult.accept;
+                            }
+                            if event.text == "\u{000D}" || event.text == "\u{000A}" {
+                                if root.cursor-index >= 0 {
+                                    root.details-index = root.cursor-index;
+                                    root.details-requested(root.details-index);
+                                }
+                                return EventResult.accept;
+                            }
+                            return EventResult.reject;
+                        }
+
+                        ListView {
+                            vertical-stretch: 1;
+                            horizontal-stretch: 1;
+
+                            property <int> page-step: root.page-step;
+
+                            // A page is the number of whole rows
+                            // the viewport shows; Page Up and
+                            // Page Down step by it.
+                            changed visible-height => {
+                                let row-height = root.compact ? Theme.row-height-compact : Theme.row-height;
+                                root.page-step = max(1, floor(self.visible-height / row-height));
+                            }
+
+                            property <int> scroll-cursor: root.scroll-cursor;
+
+                            changed scroll-cursor => {
+                                if root.scroll-cursor >= 0 {
+                                    self.ensure-row-visible(root.scroll-cursor, ScrollBehavior.instant);
+                                }
+                            }
+
+                            for app[index] in root.apps : AppRow {
+                                selected: app.selected;
+                                compact: root.compact;
+                                narrow: root.has-details;
+                                locked: app.locked;
+                                icon-letter: app.icon-letter;
+                                title: app.name;
+                                subtitle: app.publisher;
+                                tag: app.tag;
+                                size-text: app.size;
+                                installed-text: app.installed;
+                                focus-cursor: root.list-active && index == root.cursor-index;
+                                row-clicked => {
+                                    root.cursor-index = index;
+                                    root.cursor-id = app.id;
+                                    root.details-index = index;
+                                    root.details-requested(index);
+                                }
+                                toggle-requested => { root.on-row-toggled(index); }
+                            }
                         }
                     }
                 }

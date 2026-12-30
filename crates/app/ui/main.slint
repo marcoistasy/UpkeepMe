@@ -45,6 +45,9 @@ export component MainWindow inherits Shell {
     in-out property <bool> filter-quiet: false;
     in-out property <int> details-index: -1;
     in-out property <int> cursor-index: -1;
+    in-out property <int> cursor-id: -1;
+    in-out property <int> scroll-cursor: -1;
+    in-out property <bool> list-active: false;
     in-out property <bool> filter-menu-shown: false;
     in property <[ReviewItem]> uninstall-items;
     in property <[ReviewItem]> recycle-items;
@@ -89,6 +92,7 @@ export component MainWindow inherits Shell {
     callback filter-changed();
     callback toggle-requested(int);
     callback range-requested(int, int);
+    callback cursor-moved(int);
     callback select-all-requested();
     callback invert-requested();
     callback clear-requested();
@@ -172,6 +176,9 @@ export component MainWindow inherits Shell {
         filter-quiet <=> root.filter-quiet;
         details-index <=> root.details-index;
         cursor-index <=> root.cursor-index;
+        cursor-id <=> root.cursor-id;
+        scroll-cursor <=> root.scroll-cursor;
+        list-active <=> root.list-active;
         filter-menu-shown <=> root.filter-menu-shown;
         uninstall-items: root.uninstall-items;
         recycle-items: root.recycle-items;
@@ -209,6 +216,7 @@ export component MainWindow inherits Shell {
         sort-requested(key) => { root.sort-requested(key); }
         toggle-requested(index) => { root.toggle-requested(index); }
         range-requested(from, to) => { root.range-requested(from, to); }
+        cursor-moved(index) => { root.cursor-moved(index); }
         select-all-requested => { root.select-all-requested(); }
         invert-requested => { root.invert-requested(); }
         clear-requested => { root.clear-requested(); }

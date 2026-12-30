@@ -371,6 +371,8 @@ Use sentence case, plain verbs and the same word throughout: Uninstall, Clean, D
 
 Every control works from the keyboard, with a visible 2 px Petrol focus ring. Ctrl+F searches, Ctrl+A selects the filtered list, Space toggles, F5 rescans, Ctrl+Enter opens Review and Esc closes the top layer. Give every icon-only control an accessible name. Test at 100, 150 and 200 percent scaling.
 
+The Apps list is one Tab stop: Tab enters it at the last focused row, and Tab again leaves it. Up, Down, Page Up, Page Down, Home and End move the focused row and scroll it into view. Space ticks the focused row. Shift+Up and Shift+Down extend the selection. Enter opens details. Focus and selection look different: a Petrol outline for focus, yellow for selected. Focus stays on the same app after sorting or filtering. If that app is hidden, it moves to the first row. Typing in the search field must not trigger list shortcuts. There, Ctrl+A selects the text.
+
 ### Slint notes
 
 - Slint changed a lot in 2026. **Check `ref/slint-docs` before using any element, property or callback.** Do not rely on memory

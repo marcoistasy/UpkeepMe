@@ -117,18 +117,15 @@ export component Button {
 // CheckBox: three states. `checked` is -1 for partial, 0 for off,
 // 1 for on. Yellow fill means selected and nothing else. Locked rows
 // pass `enabled: false` and show the lock instead of the box.
-//
-// Navigation callbacks let a list row handle Up/Down and Enter
-// while its tick box has keyboard focus. Without them, arrows
-// would be rejected by this scope and never reach the page scope
-// that owns the list cursor.
+// `focusable: false` removes the tick box from the Tab order; list
+// rows use it so a whole list is a single Tab stop (section 8,
+// Accessibility) and the list's own FocusScope owns the keys.
 export component CheckBox {
     in-out property <int> checked: 0;
     in property <bool> enabled: true;
+    in property <bool> focusable: true;
 
     callback toggled(int);
-    callback navigate-requested(int);
-    callback activate-requested();
 
     preferred-width: Theme.min-touch;
     preferred-height: Theme.min-touch;
@@ -139,7 +136,7 @@ export component CheckBox {
     accessible-checkable: true;
     accessible-enabled: root.enabled;
 
-    focus-scope := FocusScope {
+    if root.focusable : focus-scope := FocusScope {
         width: Theme.min-touch;
         height: Theme.min-touch;
         key-pressed(event) => {
@@ -148,26 +145,20 @@ export component CheckBox {
                 root.checked = root.checked == 1 ? 0 : 1;
                 return EventResult.accept;
             }
-            if event.text == "\u{2191}" || event.text == "\u{2193}" {
-                root.navigate-requested(event.text == "\u{2193}" ? 1 : -1);
-                return EventResult.accept;
-            }
-            if event.text == "\u{000D}" || event.text == "\u{000A}" {
-                root.activate-requested();
-                return EventResult.accept;
-            }
             return EventResult.reject;
         }
-    }
 
-    if focus-scope.has-focus : Rectangle {
-        width: Theme.min-touch + Theme.focus-ring * 2;
-        height: Theme.min-touch + Theme.focus-ring * 2;
-        x: -Theme.focus-ring;
-        y: -Theme.focus-ring;
-        border-width: Theme.focus-ring;
-        border-color: Theme.petrol;
-        border-radius: Theme.radius-control + Theme.focus-ring;
+        // The ring is drawn from inside the scope: a conditional
+        // element's id is not visible from its siblings.
+        if self.has-focus : Rectangle {
+            width: Theme.min-touch + Theme.focus-ring * 2;
+            height: Theme.min-touch + Theme.focus-ring * 2;
+            x: -Theme.focus-ring;
+            y: -Theme.focus-ring;
+            border-width: Theme.focus-ring;
+            border-color: Theme.petrol;
+            border-radius: Theme.radius-control + Theme.focus-ring;
+        }
     }
 
     TouchArea {
@@ -292,6 +283,10 @@ export component Switch {
 
 // SearchField: a LineEdit styled from the theme, with a leading icon
 // glyph. `text` is two-way so pages can bind it to their filter state.
+// Ctrl+A selects the text while the field has focus (section 8,
+// Accessibility). A LineEdit's own key handling consumes Ctrl+A before
+// an outer scope's binding can see it, so the binding is declared on
+// the field itself and selects the text.
 export component SearchField {
     in-out property <string> text: "";
     in property <string> placeholder: "Search";
@@ -315,6 +310,13 @@ export component SearchField {
         enabled: root.enabled;
         font-family: Theme.font-family;
         font-size: Theme.size-body;
+        key-pressed(event) => {
+            if event.modifiers.control && event.text == "a" {
+                line-edit.select-all();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
     }
 
     // The LineEdit draws its own fluent frame; this border sits on

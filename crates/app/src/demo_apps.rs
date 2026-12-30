@@ -15,6 +15,13 @@ pub struct AppsController {
     selected: Vec<bool>,
     sort_key: i32,
     sort_direction: i32,
+    // The app the keyboard focus sits on, by index into `apps` (not
+    // by position in the visible list, which changes with sorting
+    // and filtering). -1 means the focus has never been placed.
+    cursor_app: Option<usize>,
+    // The anchor for Shift+arrow range selection, in visible-list
+    // positions. Kept in sync with the cursor on every plain move.
+    anchor: Option<usize>,
 }
 
 impl AppsController {
@@ -24,6 +31,8 @@ impl AppsController {
             selected: vec![false; 1000],
             sort_key: 0,
             sort_direction: -1,
+            cursor_app: None,
+            anchor: None,
         }
     }
 
@@ -150,6 +159,20 @@ impl AppsController {
         }
     }
 
+    // The focused row in the current visible list, by position.
+    // The focus stays on the same app after sorting or filtering:
+    // if that app is still visible, its position is found by app
+    // identity; if it is hidden, the focus moves to the first row.
+    // Slint 1.19 has no loops, so this Rust resolution is the only
+    // place that rule is applied.
+    fn cursor_position(&self, window: &MainWindow) -> (i32, i32) {
+        let visible = self.visible(window);
+        let Some(position) = resolve_cursor_position(self.cursor_app, &visible) else {
+            return (-1, -1);
+        };
+        (position as i32, visible[position] as i32)
+    }
+
     pub fn refresh(&self, window: &MainWindow) {
         let indices = self.visible(window);
         let records: Vec<AppRecord> = indices
@@ -160,8 +183,16 @@ impl AppsController {
                 record
             })
             .collect();
+        let (position, id) = self.cursor_position(window);
+        window.set_cursor_index(position);
+        window.set_cursor_id(id);
         window.set_total_count(self.apps.len() as i32);
         window.set_apps(ModelRc::new(VecModel::from(records)));
+        // Scroll after the model swap, and reset first so the
+        // `changed scroll-cursor` handler fires even when the
+        // position is unchanged in the new list.
+        window.set_scroll_cursor(-1);
+        window.set_scroll_cursor(position);
 
         let count = self.selected_count();
         let summary = if count == 0 {
@@ -223,6 +254,8 @@ impl AppsController {
         if self.apps[app_index].locked {
             return;
         }
+        self.cursor_app = Some(app_index);
+        self.anchor = Some(visible_index as usize);
         let slot = &mut self.selected[app_index];
         *slot = !*slot;
         self.refresh(window);
@@ -232,6 +265,9 @@ impl AppsController {
         let visible = self.visible(window);
         let (from, to) = (from.max(0) as usize, to.max(0) as usize);
         let (low, high) = (from.min(to), from.max(to));
+        if let Some(&target) = visible.get(to) {
+            self.cursor_app = Some(target);
+        }
         let value = if low < visible.len() {
             !self.selected[visible[low]]
         } else {
@@ -269,12 +305,36 @@ impl AppsController {
         self.refresh(window);
     }
 
+    pub fn on_cursor_moved(&mut self, visible_index: i32, window: &MainWindow) {
+        // The page reports positions in the visible (filtered) list.
+        let visible = self.visible(window);
+        let Some(&app_index) = visible.get(visible_index as usize) else {
+            return;
+        };
+        self.cursor_app = Some(app_index);
+        self.anchor = Some(visible_index as usize);
+    }
+
     pub fn on_details(&self, _index: i32, _window: &MainWindow) {
         // The page shows the panel from its own state; Rust has
         // nothing to compute for a demo.
     }
 
     pub fn on_details_closed(&self, _window: &MainWindow) {}
+}
+
+/// The position of the focused app in the visible list, or 0 when
+/// the app is hidden or there is no focus yet, or `None` when the
+/// list is empty. Used by `AppsController::cursor_position`.
+fn resolve_cursor_position(focused: Option<usize>, visible: &[usize]) -> Option<usize> {
+    if visible.is_empty() {
+        return None;
+    }
+    Some(
+        focused
+            .and_then(|app| visible.iter().position(|&index| index == app))
+            .unwrap_or(0),
+    )
 }
 
 fn parse_date(installed: &str) -> i32 {
@@ -315,6 +375,31 @@ mod tests {
         assert_eq!(parse_date("2 Sep 2025"), 2025_0902);
         assert_eq!(parse_date("Unknown"), 0);
         assert_eq!(parse_date(""), 0);
+    }
+
+    // The cursor keeps its app across sorting: after re-sorting the
+    // visible list, the same app is still focused, at its new
+    // position. The resolver above is the logic that
+    // `cursor_position` applies.
+    #[test]
+    fn cursor_position_follows_the_same_app_after_sorting() {
+        let sorted = vec![10, 30, 20];
+        assert_eq!(resolve_cursor_position(Some(30), &sorted), Some(1));
+        assert_eq!(resolve_cursor_position(Some(20), &sorted), Some(2));
+        assert_eq!(resolve_cursor_position(Some(10), &sorted), Some(0));
+    }
+
+    #[test]
+    fn cursor_position_moves_to_first_row_when_app_is_hidden() {
+        let sorted = vec![10, 30, 20];
+        assert_eq!(resolve_cursor_position(Some(99), &sorted), Some(0));
+        assert_eq!(resolve_cursor_position(None, &sorted), Some(0));
+    }
+
+    #[test]
+    fn cursor_position_is_none_for_an_empty_list() {
+        assert_eq!(resolve_cursor_position(Some(30), &[]), None);
+        assert_eq!(resolve_cursor_position(None, &[]), None);
     }
 
     #[test]

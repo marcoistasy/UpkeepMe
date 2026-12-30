@@ -17,6 +17,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Search, filters, sorting, optional columns, per-app details | `UninstallTools/ApplicationUninstallerEntry.cs`, `UninstallTools/UninstallerType.cs` | 1, 3 | built |
 | Review sheet: sections by removal kind, per-app method and warnings, remove items, restore point switch | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1 | built |
 | Multi-select: checkboxes, Shift ranges, Ctrl+A, invert | `BulkCrapUninstaller/Functions/AppUninstaller.cs` | 1 | tested |
+| Keyboard: single Tab stop for the Apps list, arrows/Page/Home/End move and scroll, Space ticks, Shift+arrows extend, Enter opens details, focus stays on the same app after sorting or filtering, search-field Ctrl+A selects text | `docs/PLAN.md` section 8, Accessibility | 1 | built |
 | Quiet bulk uninstall with skip, end, pause after current, status per app | `UninstallTools/Uninstaller/BulkUninstallTask.cs`, `UninstallTools/Uninstaller/BulkUninstallEntry.cs` | 4 | not started |
 | Run view: progress list in place, Waiting/Removing/Done/Skipped/Failed/Looks stuck, Pause after this one and Stop | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1 | built |
 | Finished screen: freed total with Recycle Bin reported separately, failures and leftovers with confidence ratings | `UninstallTools/Junk/Finders/`, `UninstallTools/Junk/Confidence/` | 1 | built |

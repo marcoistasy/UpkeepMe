@@ -161,6 +161,16 @@ fn wire_demo(window: &MainWindow) {
         }
     });
 
+    let cursor_controller = controller.clone();
+    let cursor_weak = weak.clone();
+    window.on_cursor_moved(move |index| {
+        if let Some(window) = cursor_weak.upgrade() {
+            cursor_controller
+                .borrow_mut()
+                .on_cursor_moved(index, &window);
+        }
+    });
+
     let search_controller = controller.clone();
     let search_weak = weak.clone();
     window.on_search_changed(move |_| {
