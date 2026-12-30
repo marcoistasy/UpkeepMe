@@ -19,7 +19,7 @@ clear/restore, `GetFileInformationByHandle` identity reads and
 `()`-returning recycle are gone. What landed:
 
 1. **Paths.** `strip_prefix_ci` uses `path.get(..n)` (no panic on
-   `C:\Ã©`, `C:\CachÃ©\x`, `C:\æ—¥æœ¬èªž`). `normalize` refuses `/`,
+   `C:\é`, `C:\Caché\x`, `C:\日本語`). `normalize` refuses `/`,
    NUL, any `:` after the drive, a non-letter drive, and any
    segment ending in a dot or a space. Opens use the `\\?\\`
    form of the normalized path.
@@ -41,7 +41,7 @@ clear/restore, `GetFileInformationByHandle` identity reads and
    `SHUpdateRecycleBinIcon` remains omitted (not in the
    `windows` 0.62 bindings, cosmetic).
 
-Verified on this Windows machine: `scripts/ci.ps1` passes â€”
+Verified on this Windows machine: `scripts/ci.ps1` passes —
 `cargo fmt --check`, `cargo clippy --workspace --all-targets
 -- -D warnings`, and the full workspace test suite (34 platform
 tests). `safety` is still an empty stub and nothing calls the

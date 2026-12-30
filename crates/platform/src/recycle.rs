@@ -53,15 +53,21 @@ const TRANSFER_BINDING_GUID: GUID = GUID::from_u128(0xd5e346a1_f753_4932_b403_45
 
 /// Move `path` to the Recycle Bin, returning the recycled path
 /// read back with `SIGDN_FILESYSPATH`. Refuses, leaving the entry
-/// in place, when the path cannot be normalized, is a junction or
-/// symbolic link, sits on anything other than a local fixed
-/// drive, or when `expected` no longer matches the entry just
-/// before `RecycleItem` runs. Fails when the shell refuses the
-/// recycle (with the shell's real error code), returns no
-/// recycled item, or the entry is still there afterwards — a
-/// partial recycle is reported as a failure, never as success.
+/// in place, when the path cannot be normalized, when `expected`
+/// was taken for a different path than the normalized `path` or
+/// with `allow_leaf_link` set (recycling a link would act on its
+/// target), when the path is a junction or symbolic link, when
+/// it sits on anything other than a local fixed drive, or when
+/// `expected` no longer matches the entry just before
+/// `RecycleItem` runs. Fails when the shell refuses the recycle
+/// (with the shell's real error code), returns no recycled item,
+/// or the entry is still there afterwards — a partial recycle
+/// is reported as a failure, never as success.
 pub fn recycle(path: &str, expected: &PathSnapshot) -> Result<String, PlatformError> {
     let full = normalize(path)?;
+    if expected.path != full || expected.allow_leaf_link {
+        return Err(PlatformError::new("recycle snapshot mismatch", path));
+    }
 
     // Mole requires a local fixed drive (`DriveType.Fixed`).
     // Anything else — removable, network, CD-ROM, unknown — is

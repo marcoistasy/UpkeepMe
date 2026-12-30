@@ -1,4 +1,4 @@
-﻿//! Tests for `delete_entry` and `recycle`. Ported cases from Mole's
+//! Tests for `delete_entry` and `recycle`. Ported cases from Mole's
 //! `tests/Core.Tests.ps1` ("Never deletes a folder recursively",
 //! "Removes an empty read-only folder", "Fails on an entry that is
 //! already gone") and `tests/Recycle.Tests.ps1`. All work inside a
@@ -196,6 +196,40 @@ fn recycle_refuses_when_snapshot_no_longer_matches() {
     assert_eq!(
         std::fs::read_to_string(&file).expect("replacement survives"),
         "replacement"
+    );
+}
+
+#[test]
+fn recycle_refuses_snapshot_taken_for_a_different_path() {
+    let tree = TempTree::new();
+    let file = tree.file("recycled.txt", "data");
+    let other = tree.file("other.txt", "other");
+    let snap = snapshot(&other, false).expect("snapshot of the other file");
+    assert_ne!(snap.path, file);
+    assert!(
+        recycle(&file, &snap).is_err(),
+        "a snapshot for another path must refuse the recycle"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("file survives"),
+        "data"
+    );
+    assert!(tree.exists("other.txt"), "other file survives too");
+}
+
+#[test]
+fn recycle_refuses_snapshot_with_allow_leaf_link() {
+    let tree = TempTree::new();
+    let file = tree.file("leaf-link-snapshot.txt", "data");
+    let snap = snapshot(&file, true).expect("snapshot allowing a leaf link");
+    assert!(snap.allow_leaf_link());
+    assert!(
+        recycle(&file, &snap).is_err(),
+        "recycling with allow_leaf_link set must be refused"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("file survives"),
+        "data"
     );
 }
 
