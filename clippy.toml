@@ -1,10 +1,12 @@
 # Rule 1 (PLAN section 7): only `safety` may delete or recycle,
-# through the `platform` primitives, and only
-# `crates/safety/src/removal.rs` may call those primitives.
+# through the `platform` primitives. The door's work lives in
+# `crates/safety/src/removal_impl.rs` (the two functions that
+# call the primitives, each with the allow) and
+# `crates/safety/src/op_log_write.rs` (the one rename allowed,
+# the log rotation in `rotate_if_needed`).
 # Tests build and clean up fixtures in folders they created, so
 # every `#[cfg(test)]` module carries
-# `#[allow(clippy::disallowed_methods)]`; removal.rs carries
-# the same allow on the two functions that call the primitives.
+# `#[allow(clippy::disallowed_methods)]`.
 # Every other crate, and every other file in `safety`, is
 # linted by this list.
 disallowed-methods = [

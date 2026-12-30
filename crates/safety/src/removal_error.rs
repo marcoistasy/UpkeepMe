@@ -82,6 +82,10 @@ pub enum RemovalError {
         removed: usize,
         /// The total to remove: every entry plus the root.
         total: usize,
+        /// Bytes removed before the failure, recorded during
+        /// the walk. `None` means a removed entry's size was
+        /// unknown (a link), never zero for an unknown size.
+        bytes_removed: Option<u64>,
         /// The path the removal stopped at.
         stopped_at: String,
         /// Why it stopped.
@@ -107,12 +111,19 @@ impl fmt::Display for RemovalError {
             Self::PartialFailure {
                 removed,
                 total,
+                bytes_removed,
                 stopped_at,
                 cause,
-            } => write!(
-                f,
-                "removal stopped at {stopped_at} after removing {removed} of {total} entries: {cause}"
-            ),
+            } => {
+                let bytes = match bytes_removed {
+                    Some(bytes) => format!(" ({bytes} bytes removed)"),
+                    None => " (bytes removed unknown)".to_owned(),
+                };
+                write!(
+                    f,
+                    "removal stopped at {stopped_at} after removing {removed} of {total} entries{bytes}: {cause}"
+                )
+            }
         }
     }
 }

@@ -93,6 +93,18 @@ pub fn context_with_locations(locations: SystemLocations) -> RemovalContext {
     RemovalContext::for_test(locations, no_exclusions()).expect("build test removal context")
 }
 
+/// A test context with a log in the caller's own temporary folder
+/// and a fixed run ID, for the operation-log tests.
+pub fn context_with_log(log_path: &str) -> RemovalContext {
+    RemovalContext::for_test_with_log(
+        fake_locations(),
+        no_exclusions(),
+        std::path::Path::new(log_path),
+        "test-run",
+    )
+    .expect("build test removal context with log")
+}
+
 /// Remove with no owner and a cancel signal that never fires.
 pub fn remove(
     ctx: &RemovalContext,

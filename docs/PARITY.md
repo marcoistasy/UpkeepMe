@@ -40,7 +40,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Tune-up: drive optimisation, DNS flush, ARP flush, disk health, system image check, SFC, Windows Update check | `bin/optimize.ps1`, `.claude/rules/optimize.md` | 1, 8 | screen built in demo, real work not started |
 | Status: CPU, memory, disk, network, battery, top processes, health score | `cmd/status/metrics_windows.go`, `metrics.go`, `metrics_health.go`, `collection.go` | 1, 8 | screen built in demo, real work not started |
 | Exclusion list obeyed by every deleting feature | `lib/core/base.ps1` | 1, 2 | tested (step 2c: defaults, user file, unreadable list retains everything; step 2d door enforces it on every removal) |
-| History of every operation | `lib/core/file_ops.ps1` | 1, 2 | screen built in demo, real work not started |
+| History of every operation | `lib/core/log.ps1` | 1, 2 | screen built in demo; operation log (rule 13) built and tested in step 2e in `safety`, not yet connected to the Activity page |
 
 ## From PatchCleanerPS
 
@@ -73,5 +73,12 @@ once, `OwnerGuard` stating the owner explicitly, the purpose
 stored in a private-field `ValidatedTree`, `PartialFailure`
 reporting, a stack walk with cancellation, and a
 `clippy.toml` Rule 1 lint plus the wider one-door text
-search) is tested. The operation log is not built yet;
-`docs/PROGRESS.md` tracks the rest until Phase 2 is done.
+search) is tested, and step 2e (the operation log, rule
+13: one escaped tab-separated record per removal written by
+the door itself, sizes recorded during the walk with
+freed and recycled bytes separate, a reader that skips and
+counts damaged lines, unsafe log paths refused, rotation
+strictly over 5 MB to one `.old` file with the only rename
+in the crate) is tested. The log is not connected to the
+app yet; `docs/PROGRESS.md` tracks the rest until Phase 2
+is done.

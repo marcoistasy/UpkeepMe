@@ -5,10 +5,16 @@
 Phase 2: Safety. Phase 1 is approved, including the screenshots in
 `docs/screens`. Phase 0 done and approved. Steps 2a (file wrappers
 in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7),
-2c (exclusions, rule 10) and 2d (the removal door, rules 1, 6, 8,
-9, 11 and 12) are done, plus the step 2d fix, parts 1
-(exclusions only) and 2 (the removal door, see below). The
-operation log is not built yet.
+2c (exclusions, rule 10), 2d (the removal door, rules 1, 6, 8,
+9, 11 and 12) and 2e (the operation log, rule 13) are done,
+plus the step 2d fix, parts 1 (exclusions only) and 2 (the
+removal door, see below). Before 2e, the
+`searching_1000_apps_is_quick` test was made stricter as its
+own commit (fastest of five runs per search text, every one
+under 50 ms), and the demo Apps controller was changed in a
+separate commit so the test passes under the parallel suite.
+The operation log is built but not connected to the app: the
+Activity page keeps its demo data.
 
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
@@ -311,6 +317,90 @@ removed again. Verified: `scripts/ci.ps1` passes completely
 the full suite: 62 app, 36 platform, 69 safety and 12
 `upkeepme-core` tests), and the app starts with `--demo`
 and stays up. Not built here: the operation log (rule 13).
+
+## Step 2e: the operation log (rule 13)
+
+**Mole special cases listed before coding**, from
+`Write-MoleOperation`, `ConvertTo-MoleLogValue`,
+`Assert-MoleSafeLogPath` and `Add-MoleOperationText` in
+`ref/mole/lib/core/log.ps1`: control characters
+(`U+0000`–`001F`, `0x7F`) are escaped (`\t`, `\n`, `\r`, else
+`\xNN` lowercase) so a name cannot forge a record, while
+backslashes stay literal; a log path is refused when empty,
+when any existing ancestor is a reparse point, or when the
+file itself is a reparse point or a folder; a write is a
+no-op under `MO_NO_OPLOG=1` or for an empty path, labels
+itself with the command and run ID from the environment,
+writes an empty detail as `-`, and makes the detail
+parenthesis-free (`(` → `[`, `)` → `]`) so a reader can
+split it from a path with parentheses; only on the first
+write does it create the parent directory, rotate a file
+strictly over 5 MB to `.old`, and add a session header;
+every failure is swallowed except a debug line, and appends
+retry only `IOException`, five times, sleeping
+`20 × attempt` ms, in UTF-8 with no BOM.
+
+**Tests first.** `op_log_tests.rs` and `removal_log_tests.rs`
+were written against the new API and failed to compile
+before any implementation (no `op_log` module, no
+`bytes_freed` / `bytes_recycled` / `log_written` on
+`RemovalOutcome`, no `RemovalContext::for_test_with_log`).
+After the first implementation pass, 8 of 94 safety tests
+failed; five were real bugs (a lost record was not counted
+when the path check failed before the retry loop, a
+single-digit `\x` escape was accepted, directory entries
+made a byte total unknown, a link root reported `Some(0)`
+bytes, and a failed rotation test searched raw text for a
+path whose backslashes are stored escaped) and three were
+test fixtures, all fixed and recorded here rather than
+weakened.
+
+**What landed** (`crates/safety/src/op_log.rs`,
+`op_log_write.rs`, and the door in `removal.rs`,
+`removal_impl.rs`, `removal_walk.rs`): one tab-separated
+record per removal — version, UTC timestamp
+(`YYYY-MM-DDTHH:MM:SSZ`), run ID, action (`removed`,
+`recycled`, `skipped`, `failed`), path, size, entries
+removed out of the total, and the result or reason — with
+every field escaped (controls as `\t`/`\n`/`\r`/`\xNN`,
+backslashes as `\\`), so `read_log` reads a record back
+exactly, including brackets, quotes and non-English
+letters, skips and counts damaged lines, and never loses
+the rest. The sizes are recorded during the walk
+(`TreeEntry::size`, `ValidatedTree::total_size`); freed
+bytes and recycled bytes are separate fields on
+`RemovalOutcome`, and a partial failure carries
+`bytes_removed` and says so in its log detail. A refusal,
+owner block or cancellation before any entry goes logs as
+`skipped`; anything else that fails logs as `failed`.
+`RemovalContext` owns the log and run ID
+(`from_real` writes `USERPROFILE\.config\upkeepme\operations.log`
+under a fresh run ID; tests use a log in their own
+temporary folder), and `remove_item` / `remove_validated_tree`
+write the record themselves, exactly once; `validate_tree`
+writes none. A write that fails after the five short
+retries (20–80 ms) never fails the removal: it is counted
+in `RemovalContext::log_lost_count()` and reported as
+`log_written: false` on success. The log path is refused
+when empty, relative, a folder, a link, or below a link.
+Rotation is strictly over 5 MB to one `.old` file and is
+the only rename in the crate, in `rotate_if_needed` in
+`op_log_write.rs`, with a comment explaining why; a failed
+rotation still writes the record. No new dependency, and
+nothing is connected to the app.
+
+**Tests:** 12 in `op_log_tests.rs` and 13 in
+`removal_log_tests.rs` (94 in `safety` total): escape and
+round-trip round trips, damaged-line skipping, unsafe
+paths including a junction parent and a junction as the
+file, parent-directory creation, rotation at exactly
+5 MB and over it, a failed rotation still recording, UTC
+formatting, per-action records with sizes, partial-failure
+and owner-block logging, unknown sizes, a log that cannot
+be written, and validation writing nothing. Verified:
+`scripts/ci.ps1` passes (see the final run in this
+session's report). Not built here: connecting the log to
+the Activity page, which stays on demo data.
 
 ## Last finished step
 

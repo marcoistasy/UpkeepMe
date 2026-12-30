@@ -219,6 +219,7 @@ fn a_child_swapped_after_validation_reports_partial_failure() {
         Err(RemovalError::PartialFailure {
             removed: 0,
             total: 2,
+            bytes_removed: Some(0),
             stopped_at: child.clone(),
             cause: Box::new(RemovalError::Changed {
                 path: child.clone()
@@ -244,12 +245,14 @@ fn a_folder_that_gained_a_file_after_the_walk_reports_partial_failure() {
         Err(RemovalError::PartialFailure {
             removed,
             total,
+            bytes_removed,
             stopped_at,
             cause,
         }) => {
             // The walked file went; the root, now non-empty, did not.
             assert_eq!(removed, 1);
             assert_eq!(total, 2);
+            assert_eq!(bytes_removed, Some(6));
             assert_eq!(stopped_at, root);
             assert!(
                 matches!(*cause, RemovalError::Platform(_)),
@@ -285,6 +288,7 @@ fn owner_running_or_unknown_blocks_removal_until_it_is_clear() {
         Err(RemovalError::PartialFailure {
             removed: 0,
             total: 1,
+            bytes_removed: Some(0),
             stopped_at: file.clone(),
             cause: Box::new(RemovalError::OwnerRunning { path: file.clone() }),
         })
@@ -302,6 +306,7 @@ fn owner_running_or_unknown_blocks_removal_until_it_is_clear() {
         Err(RemovalError::PartialFailure {
             removed: 0,
             total: 1,
+            bytes_removed: Some(0),
             stopped_at: file.clone(),
             cause: Box::new(RemovalError::OwnerRunning { path: file.clone() }),
         })

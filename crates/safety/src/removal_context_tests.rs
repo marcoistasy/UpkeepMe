@@ -158,6 +158,7 @@ fn partial_failure_reports_the_first_entry_that_went_and_the_one_it_stopped_at()
             // Entries: deep\child.txt, deep, x.txt, plus the root.
             removed: 1,
             total: 4,
+            bytes_removed: Some(8),
             stopped_at: short.clone(),
             cause: Box::new(RemovalError::Changed {
                 path: short.clone()
@@ -207,6 +208,7 @@ fn a_cancelled_removal_stops_partway_and_reports_progress() {
             // Entries: deep\child.txt, deep, x.txt, plus the root.
             removed: 1,
             total: 4,
+            bytes_removed: Some(4),
             stopped_at: short.clone(),
             cause: Box::new(RemovalError::Cancelled {
                 path: short.clone()

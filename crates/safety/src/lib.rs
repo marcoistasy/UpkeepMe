@@ -4,7 +4,8 @@
 //! Steps 2b and 2c implement the path checks (PLAN section 7,
 //! rules 2 to 5 and 7) and the exclusions (rule 10). Step 2d
 //! builds the delete/recycle door in [`removal`] (rules 1, 6,
-//! 8, 9, 11 and 12); the operation log arrives in a later step.
+//! 8, 9, 11 and 12), and step 2e adds the operation log of
+//! rule 13 in [`op_log`], written by the door itself.
 
 pub mod check;
 pub mod exclusions;
@@ -13,8 +14,12 @@ pub mod exclusions_text;
 pub mod lexical;
 pub mod lists;
 pub mod locations;
+pub mod op_log;
+pub mod op_log_write;
 pub mod removal;
 pub mod removal_error;
+mod removal_impl;
+mod removal_walk;
 
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
@@ -27,10 +32,16 @@ mod exclusions_tests;
 mod one_door_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
+mod op_log_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod real_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod removal_context_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod removal_log_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod removal_tests;
@@ -48,6 +59,10 @@ pub use lists::{
     PROTECTED_PATH_SOURCES,
 };
 pub use locations::SystemLocations;
+pub use op_log::{
+    LogAction, LogError, LogRead, MAX_LOG_BYTES, OperationLog, OperationRecord,
+    assert_safe_log_path, escape_log_value, format_record, now_utc, read_log,
+};
 pub use removal::{
     CancelSignal, OwnerCheck, OwnerGuard, RemovalContext, RemovalError, RemovalKind,
     RemovalOutcome, TreeEntry, ValidatedTree, remove_item, remove_validated_tree, validate_tree,
