@@ -108,6 +108,52 @@ fn delete_entry_fails_on_missing_entry() {
 }
 
 #[test]
+fn delete_entry_fails_while_a_file_is_locked_exclusively() {
+    // A handle opened with no share modes locks the file against
+    // any other open, including the DELETE open delete_entry
+    // makes. The delete must fail and keep the file; once the
+    // handle closes, the same delete succeeds.
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_MODE, OPEN_EXISTING,
+    };
+    use windows::core::PCWSTR;
+    let tree = TempTree::new();
+    let file = tree.file("locked.txt", "data");
+    let buffer: Vec<u16> = format!(r"\\?\{}", file)
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let handle = unsafe {
+        CreateFileW(
+            PCWSTR::from_raw(buffer.as_ptr()),
+            windows::Win32::Foundation::GENERIC_READ.0,
+            FILE_SHARE_MODE(0),
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        )
+    }
+    .expect("open file exclusively");
+    let expected = expected_identity(&file);
+    assert!(
+        delete_entry(&file, &expected).is_err(),
+        "delete of a locked file must fail"
+    );
+    let handle: HANDLE = handle;
+    unsafe {
+        let _ = windows::Win32::Foundation::CloseHandle(handle);
+    }
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("locked file survives"),
+        "data"
+    );
+    delete_entry(&file, &expected_identity(&file)).expect("delete after the lock is released");
+    assert!(!tree.exists("locked.txt"));
+}
+
+#[test]
 fn delete_entry_removes_read_only_file_and_empty_read_only_folder() {
     // Port of 'Removes an empty read-only folder' and the read-only
     // file cases.
