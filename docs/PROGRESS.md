@@ -4,9 +4,9 @@
 
 Phase 2: Safety. Phase 1 is approved, including the screenshots in
 `docs/screens`. Phase 0 done and approved. Steps 2a (file wrappers
-in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7)
-and 2c (exclusions, rule 10) are done. The delete/recycle door and
-the log are not built yet.
+in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7),
+2c (exclusions, rule 10) and 2d (the removal door, rules 1, 6, 8,
+9, 11 and 12) are done. The operation log is not built yet.
 
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
@@ -143,6 +143,56 @@ One pre-existing failure remains in the full workspace run:
 about 30 ms, and fails identically on the clean tree before
 step 2c). Recorded, not fixed: it is not safety code and
 step 2c must not touch it.
+
+## Step 2d: removal door (rules 1, 6, 8, 9, 11 and 12)
+
+**What landed** (`crates/safety/src/removal.rs`): the one
+delete/recycle door, ported from Mole's `Remove-SafeItem`,
+`Remove-SafeDirectoryTree`, `Get-SafeDirectoryTreeItems` and
+`Move-MoleItemToRecycleBin` (`lib/core/file_ops.ps1`). `remove_item`
+checks protection and exclusions, binds the target and its
+ancestors with `platform::snapshot`, and then either validates
+the tree and removes it one entry at a time, deepest first
+(length descending), rechecking protection, exclusions and
+identity immediately before each entry and the root, or
+recycles it as one shell item with the leaf-link flag off. A
+directory is validated first, so every entry is checked and
+bound before anything is removed; `validate_tree` and
+`remove_validated_tree` are public, so a caller can preview
+and execute separately, and a change between them still stops
+the removal. The walk uses no-follow metadata, so links are
+listed as leaves and never descended into, and a parent link
+refuses through the snapshot. Recycle never falls back to
+permanent deletion: a failed recycle keeps the item. `OwnerCheck`
+blocks removal unless it proves `Some(false)`: a running owner
+and an unreadable process list (`None`) both count as running
+(rule 11). Errors are `RemovalError`: `Refused` for a check,
+`Changed` for an identity mismatch, `OwnerRunning`, and
+`Platform` carrying the operation, target and Windows code.
+
+**Tests:** 15 removal tests plus 3 rule-1 tests (51 in `safety`
+total): plain-file and nested-tree deletes, protected and
+excluded refusals, an excluded child refusing the whole tree
+before any deletion, a junction child not walked into, a leaf
+junction removed as only the link, a file through a junction
+parent refused but allowed by its real spelling, a child
+swapped after validation refused, a folder that gained a file
+after the walk failing at the root, owner running / unknown /
+clear, recycle of a file and a directory with the recycled
+path read back, and a failed recycle of a link keeping the
+link. `one_door_tests.rs` scans the production source of the
+other crates for deletion calls, checks `safety` uses only the
+two `platform` primitives, and confines `platform`'s deletion
+code to its three primitive files; test files are excluded.
+Verified: `scripts/ci.ps1` passes formatting and clippy with
+warnings as errors, `safety` (51) and `platform` (36) pass,
+and the app starts with `--demo` and stays up. The one
+pre-existing failure remains `page_tests::searching_1000_apps_is_quick`
+(79 ms against the 50 ms limit only under the parallel suite;
+14 ms alone) — not safety code, left untouched as in 2c.
+Not built: the operation log (rule 13), and the tool's own
+clean-command half of rule 12, which belongs with the clean
+commands in Phase 6.
 
 ## Last finished step
 

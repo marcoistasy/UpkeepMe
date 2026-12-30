@@ -2,22 +2,27 @@
 //! and recycle functions, and the operation log.
 //!
 //! Steps 2b and 2c implement the path checks (PLAN section 7,
-//! rules 2 to 5 and 7) and the exclusions (rule 10). The
-//! delete/recycle door and the log arrive in later steps;
-//! nothing here deletes or recycles anything.
+//! rules 2 to 5 and 7) and the exclusions (rule 10). Step 2d
+//! builds the delete/recycle door in [`removal`] (rules 1, 6,
+//! 8, 9, 11 and 12); the operation log arrives in a later step.
 
 pub mod check;
 pub mod exclusions;
 pub mod lexical;
 pub mod lists;
 pub mod locations;
+pub mod removal;
 
 #[cfg(test)]
 mod check_tests;
 #[cfg(test)]
 mod exclusions_tests;
 #[cfg(test)]
+mod one_door_tests;
+#[cfg(test)]
 mod real_tests;
+#[cfg(test)]
+mod removal_tests;
 
 pub use check::check_path;
 pub use check::check_path_with_exclusions;
@@ -29,6 +34,10 @@ pub use lists::{
     PROTECTED_PATH_SOURCES,
 };
 pub use locations::SystemLocations;
+pub use removal::{
+    OwnerCheck, RemovalError, RemovalKind, RemovalOutcome, TreeEntry, ValidatedTree, remove_item,
+    remove_validated_tree, validate_tree,
+};
 
 /// What the caller is about to do. The clean-only protected
 /// segments apply only when the caller states
