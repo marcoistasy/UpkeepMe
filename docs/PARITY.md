@@ -82,3 +82,25 @@ strictly over 5 MB to one `.old` file with the only rename
 in the crate) is tested. The log is not connected to the
 app yet; `docs/PROGRESS.md` tracks the rest until Phase 2
 is done.
+
+The Program Files exception (rule 3, first exception) is
+tested in step 2f: `Test-MoleInstallFolder`,
+`Test-MoleInstallContentFree`, `Get-MoleInstallOwners`,
+`Test-UninstallEntryGone` and `Test-MoleLeftoverOwnership`
+ported from `bin/uninstall.ps1`, including the name lists,
+Steam rules and the 4,096-entry / 257-folder / 2-second
+content limits; strictly-inside-Program-Files in both
+spellings, below-list refusal, written-and-final owner
+comparison, and icon/uninstall-command pointing inside;
+a private, non-Clone `ProgramFolderPermission` created
+only by the ownership check, recycled by value after a
+full recheck, with only the Program Files refusal lifted.
+Store packages are read from the AppModel Repository
+`Packages` registry key (read-only, synchronous), not
+through the WinRT `PackageManager`, which has no
+synchronous install location in `windows` 0.62. Not
+built yet: the second exception (unused Windows Installer
+files) and leftover search; an elevated helper would read
+a different user's apps, so the permission must not be
+wired to the helper until that is solved (see
+`docs/PROGRESS.md`).

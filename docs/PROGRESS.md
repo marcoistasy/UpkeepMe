@@ -6,7 +6,8 @@ Phase 2: Safety. Phase 1 is approved, including the screenshots in
 `docs/screens`. Phase 0 done and approved. Steps 2a (file wrappers
 in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7),
 2c (exclusions, rule 10), 2d (the removal door, rules 1, 6, 8,
-9, 11 and 12) and 2e (the operation log, rule 13) are done,
+9, 11 and 12), 2e (the operation log, rule 13) and 2f (the
+program-folder permission, rule 3 first exception) are done,
 plus the step 2d fix, parts 1 (exclusions only) and 2 (the
 removal door, see below). Before 2e, the
 `searching_1000_apps_is_quick` test was made stricter as its
@@ -401,6 +402,114 @@ be written, and validation writing nothing. Verified:
 `scripts/ci.ps1` passes (see the final run in this
 session's report). Not built here: connecting the log to
 the Activity page, which stays on demo data.
+
+## Step 2f: the program-folder permission (rule 3, first exception)
+
+**Mole special cases listed before coding**, from
+`Test-MoleInstallFolder`, `Test-MoleInstallContentFree`,
+`Get-MoleInstallOwners`, `Test-UninstallEntryGone` and
+`Test-MoleLeftoverOwnership` in `ref/mole/bin/uninstall.ps1`:
+`Get-NormalizedFolderPath` (env expansion, quote stripping,
+`/` to `\`, drive-letter only, no empty/`.`/`..` segments);
+drive roots, `X:\Windows`, `X:\Users` and `X:\Users\<name>`
+refused; last-segment refusal for the container (8), shared
+(8) and not-app (17) name lists; the first `steamapps`
+segment allowed only as `steamapps\common\<something>`, plus
+a `steamapps` child or `libraryfolder.vdf` marking a Steam
+library; equality with ten roots and anything below
+SystemRoot refused; content checked only at the root and
+its immediate child directories, with 4,096 entries, 257
+folders and 2,000 ms refusing, any reparse point, game/save
+folder names, `goggame-*.info`, `galaxy-2.0.db`,
+`libraryfolder.vdf` and `.vhdx/.vhd/.vmdk/.vdi` refusing,
+and a snapshot taken before and rechecked after each
+visited folder; four uninstall roots with a missing root
+skipped but any other read error or unresolvable non-blank
+`InstallLocation` making the inventory incomplete; blank
+locations skipped, hidden and duplicate keys still owning;
+an entry gone when not found, when `DisplayName` is blank,
+or when both uninstall strings are blank, and unreadable
+counting as still there; ownership refused when any owner
+path is at, above or below the folder.
+
+**Tests first.** `program_folder_tests.rs` (36 tests) was
+written against the new API and failed to compile before
+any implementation (no `program_folder` module, no
+`platform` registry wrappers). After the first pass, 33
+failed for one real cause: the name-list checks ran on
+every segment, so the fake Program Files' own `AppData`
+ancestor refused everything. The checks now apply only
+below the Program Files root. Two more failures were real
+bugs fixed, not weakened: `steamapps\common\<Game>` tripped
+Mole's bare `Common` name (now exempted only after a
+`steamapps` segment), and an unquoted icon path was split
+on whitespace at `Program Files` (now taken whole, with
+only the `,index` suffix stripped).
+
+**What landed** (`crates/safety/src/program_folder.rs`,
+`program_folder_content.rs`, `program_folder_inventory.rs`,
+`program_folder_recycle.rs`; `crates/platform/src/registry_apps.rs`):
+`ProgramFolderPermission` with private fields, no `Clone`
+and no serialisation, created only by `check_program_folder`.
+The caller states `ProgramFolderClaim::Leftover { registry_key }`
+or `Orphan`; a leftover needs its entry confirmed gone, and
+an unreadable key counts as still there. The folder must be
+strictly inside Program Files or Program Files (x86) in
+both written and final spellings; any segment below that
+root on Mole's lists (plus `ModifiableWindowsApps`)
+refuses, and the Steam rules and content check are ported
+in full with their limits. `safety` reads the inventory
+itself through read-only `platform` wrappers: all four
+uninstall roots (HKLM/HKCU × 64/32, missing roots fine, any
+read error or unresolvable install path refuses and names
+the entry) and Store packages from the AppModel Repository
+`Packages` key (read-only and synchronous, where the WinRT
+`PackageManager` has no synchronous install location in
+the `windows` 0.62 bindings). Owner comparison uses both
+spellings, and an entry with no install folder still
+refuses when its icon or uninstall command points inside
+the folder. `recycle_program_folder` takes the permission
+by value only, so there is no permanent-delete path
+through it; it repeats the full check, compares the
+inventory fingerprint and the folder identity, then walks
+with `check_path_with_forms_except_trees`, lifting only
+the Program Files tree refusal while Defender, protected
+segments, exclusions, links, identity, the running-app
+check and the log all still apply. Every refusal is a
+typed `ProgramFolderRefusal` naming the folder or entry.
+
+**Tests:** 36 new in `program_folder_tests.rs` (130 in
+`safety` total), all inside a fake Program Files in a new
+temporary folder with a fake registered-app list that only
+exists in test code: normal leftover and orphan allowed,
+Program Files root and outside-Program-Files refused,
+vendor folder holding another app, folder inside another
+app, `Common Files\Vendor`, entries with only an uninstall
+command (still present, and pointing inside), failed
+registry read and unreadable entry, excluded file inside
+(check passes, recycle refuses), folder replaced after the
+check, app registered after the check, content, Steam,
+both limits, a recycle that succeeds, owner running, and
+one read-only test of the real app list. Nothing writes
+to the real Program Files or registry. Verified:
+`scripts/ci.ps1` passes completely (`cargo fmt --check`,
+clippy with warnings as errors, full suite: 62 app, 36
+platform, 130 safety, 12 `upkeepme-core` tests) and the
+app starts with `--demo` and stays up. Not built here: the
+second exception (Windows Installer files) and leftover
+search, and this is not connected to the app.
+
+**Open problem, to solve when the elevated helper is built:**
+an elevated helper running as a different user would read
+that user's apps (HKCU uninstall entries and Store
+packages), not the invoking user's, so its ownership check
+could miss an app registered under the user who asked for
+the removal. The helper must read the invoking user's
+inventory (for example by passing the user's identity and
+opening their hives explicitly) and recheck as that user,
+or refuse the program-folder exception entirely when it
+cannot. Recorded here so step 2f's permission is not
+wired to the helper until this is solved.
 
 ## Last finished step
 

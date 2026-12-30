@@ -12,6 +12,7 @@ pub mod error;
 pub mod file_identity;
 pub mod final_path;
 pub mod recycle;
+pub mod registry_apps;
 
 mod paths;
 mod win32;
@@ -31,9 +32,15 @@ mod test_support;
 
 pub use delete_entry::delete_entry;
 pub use error::PlatformError;
-pub use file_identity::{FileIdentity, IdentityEntry, PathSnapshot};
+pub use file_identity::{
+    FileIdentity, IdentityEntry, PathSnapshot, snapshot, snapshot_still_matches,
+};
 pub use final_path::{ResolvedPath, final_path, is_link, resolve_safe};
 pub use recycle::recycle;
+pub use registry_apps::{
+    RegistryHive, RegistryView, StorePackageRecord, UninstallEntryRecord, UninstallEntryState,
+    UninstallKey, read_store_packages, read_uninstall_entries, uninstall_entry_state,
+};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};

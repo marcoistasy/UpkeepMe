@@ -16,6 +16,11 @@ pub mod lists;
 pub mod locations;
 pub mod op_log;
 pub mod op_log_write;
+pub mod program_folder;
+mod program_folder_content;
+mod program_folder_inventory;
+pub mod program_folder_recycle;
+mod program_folder_rules;
 pub mod removal;
 pub mod removal_error;
 mod removal_impl;
@@ -33,6 +38,9 @@ mod one_door_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod op_log_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod program_folder_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod real_tests;
@@ -63,6 +71,11 @@ pub use op_log::{
     LogAction, LogError, LogRead, MAX_LOG_BYTES, OperationLog, OperationRecord,
     assert_safe_log_path, escape_log_value, format_record, now_utc, read_log,
 };
+pub use program_folder::{
+    ProgramFolderClaim, ProgramFolderPermission, ProgramFolderRefusal, check_program_folder,
+};
+pub use program_folder_content::ContentRefusal;
+pub use program_folder_recycle::{ProgramFolderError, recycle_program_folder};
 pub use removal::{
     CancelSignal, OwnerCheck, OwnerGuard, RemovalContext, RemovalError, RemovalKind,
     RemovalOutcome, TreeEntry, ValidatedTree, remove_item, remove_validated_tree, validate_tree,

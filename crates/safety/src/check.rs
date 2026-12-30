@@ -102,11 +102,17 @@ fn push_forms(
 /// Judge one normalized spelling against every protected rule.
 /// `Ok(())` means this spelling is not protected; it says
 /// nothing about the other spelling, which the caller judges
-/// separately.
+/// separately. `except_trees` names protected-tree forms this
+/// spelling may sit below: only the Program Files roots, and
+/// only for the program-folder recycle, which has already
+/// proved the folder is strictly inside one of them. Every
+/// other rule still applies, including the parent-of-protected
+/// rule, so a Program Files root itself still refuses.
 fn judge_normalized(
     normalized: &str,
     purpose: Purpose,
     forms: &ProtectedForms,
+    except_trees: &[String],
 ) -> Result<(), RefusalReason> {
     if is_drive_root(normalized) {
         return Err(RefusalReason::DriveRoot);
@@ -131,6 +137,7 @@ fn judge_normalized(
     if forms
         .trees
         .iter()
+        .filter(|form| !except_trees.iter().any(|except| folded_eq(form, except)))
         .any(|form| is_at_or_below(normalized, form))
     {
         return Err(RefusalReason::ProtectedTree);
@@ -162,12 +169,13 @@ fn judge_spelling(
     normalized: &str,
     purpose: Purpose,
     forms: &ProtectedForms,
+    except_trees: &[String],
 ) -> Result<(), RefusalReason> {
-    judge_normalized(normalized, purpose, forms)?;
+    judge_normalized(normalized, purpose, forms, except_trees)?;
     match trimmed_variant(normalized) {
         Ok(None) => Ok(()),
         Ok(Some(trimmed)) => {
-            judge_normalized(&trimmed, purpose, forms)?;
+            judge_normalized(&trimmed, purpose, forms, except_trees)?;
             Err(RefusalReason::UnsafeAlias)
         }
         Err(err) => Err(err),
@@ -227,10 +235,10 @@ pub(crate) fn check_path_with_forms(
     exclusions: &ExclusionState,
 ) -> Result<(), RefusalReason> {
     let normalized = normalize_lexical(path)?;
-    judge_spelling(&normalized, purpose, forms)?;
+    judge_spelling(&normalized, purpose, forms, &[])?;
     let resolved = resolve_candidate(&normalized)?;
     if !folded_eq(&resolved, &normalized) {
-        judge_spelling(&resolved, purpose, forms)?;
+        judge_spelling(&resolved, purpose, forms, &[])?;
     }
     if exclusions.retain_all() {
         return Err(RefusalReason::ExclusionsUnreadable);
@@ -273,12 +281,12 @@ pub fn check_path_with_locations(
     locations.validate()?;
     let forms = build_protected_forms(locations)?;
     let normalized = normalize_lexical(path)?;
-    judge_spelling(&normalized, purpose, &forms)?;
+    judge_spelling(&normalized, purpose, &forms, &[])?;
     let resolved = resolve_candidate(&normalized)?;
     if folded_eq(&resolved, &normalized) {
         Ok(())
     } else {
-        judge_spelling(&resolved, purpose, &forms)
+        judge_spelling(&resolved, purpose, &forms, &[])
     }
 }
 
@@ -288,7 +296,7 @@ pub fn check_path_with_locations(
 /// even when the child itself is only a candidate that does not
 /// exist yet. A prefix that exists but cannot be resolved
 /// refuses the whole check.
-fn resolve_candidate(normalized: &str) -> Result<String, RefusalReason> {
+pub(crate) fn resolve_candidate(normalized: &str) -> Result<String, RefusalReason> {
     let mut current = normalized;
     loop {
         match platform::final_path(current) {
@@ -318,6 +326,69 @@ fn resolve_candidate(normalized: &str) -> Result<String, RefusalReason> {
             Err(_) => return Err(RefusalReason::Unresolvable),
         }
     }
+}
+
+/// The typed and resolved spellings of the two Program Files
+/// roots under `locations`. A root that exists but cannot be
+/// resolved refuses the whole check, as in
+/// [`build_protected_forms`].
+pub(crate) fn program_file_forms(
+    locations: &SystemLocations,
+) -> Result<Vec<String>, RefusalReason> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in [&locations.program_files, &locations.program_files_x86] {
+        let typed = normalize_lexical(raw)?;
+        if !out.iter().any(|form| folded_eq(form, &typed)) {
+            out.push(typed.clone());
+        }
+        match platform::final_path(&typed) {
+            Ok(ResolvedPath::NotFound) => {}
+            Ok(ResolvedPath::Resolved(resolved)) => {
+                let resolved = normalize_lexical(&resolved)?;
+                if !out.iter().any(|form| folded_eq(form, &resolved)) {
+                    out.push(resolved);
+                }
+            }
+            Ok(ResolvedPath::Unresolvable) | Err(_) => {
+                return Err(RefusalReason::Unresolvable);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Like [`check_path_with_forms`], except that `except_trees`
+/// (the Program Files roots) do not refuse a path below them.
+/// This is the only exception to the Program Files protection,
+/// and it is used solely by the program-folder recycle, which
+/// has already proved the folder strictly inside one of those
+/// roots with the full ownership check. Protected segments,
+/// Windows Defender and every other protected tree, exclusions
+/// on both spellings, and the alias, drive-root and
+/// parent-of-protected rules all still apply.
+pub(crate) fn check_path_with_forms_except_trees(
+    path: &str,
+    purpose: Purpose,
+    forms: &ProtectedForms,
+    exclusions: &ExclusionState,
+    except_trees: &[String],
+) -> Result<(), RefusalReason> {
+    let normalized = normalize_lexical(path)?;
+    judge_spelling(&normalized, purpose, forms, except_trees)?;
+    let resolved = resolve_candidate(&normalized)?;
+    if !folded_eq(&resolved, &normalized) {
+        judge_spelling(&resolved, purpose, forms, except_trees)?;
+    }
+    if exclusions.retain_all() {
+        return Err(RefusalReason::ExclusionsUnreadable);
+    }
+    if exclusions.is_excluded(&normalized) {
+        return Err(RefusalReason::Excluded);
+    }
+    if !folded_eq(&resolved, &normalized) && exclusions.is_excluded(&resolved) {
+        return Err(RefusalReason::Excluded);
+    }
+    Ok(())
 }
 
 /// The parent of a normalized drive-letter path, or `None` for

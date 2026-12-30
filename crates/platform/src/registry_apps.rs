@@ -1,0 +1,461 @@
+//! Read-only reads of the registered-app inventory: the four
+//! uninstall registry locations and the Store package repository.
+//!
+//! This is the read half of Mole's `Get-MoleInstallOwners` and
+//! `Get-UninstallInventoryFingerprint` in `ref/mole/bin/uninstall.ps1`:
+//! the same four uninstall roots (HKLM and HKCU, 64-bit and
+//! WOW6432Node), and the AppModel Repository `Packages` key under
+//! HKCU for Store packages. Mole is GPL-3.0; this is a behaviour
+//! port. Store packages are read from that registry key rather
+//! than through the WinRT `PackageManager`, whose `Package` type
+//! has no synchronous install location in the `windows` 0.62
+//! bindings (`GetFolderAsync` is asynchronous); the registry key
+//! is the same inventory Mole fingerprints, it is synchronous,
+//! and this wrapper never starts PowerShell.
+//!
+//! Every function here is read-only: `KEY_READ` only, no writes,
+//! no deletion. A missing root is reported as `Ok` with no
+//! entries, because an absent uninstall hive (for example a
+//! machine with no 32-bit entries) is normal. Any other read
+//! error is a `PlatformError` carrying the operation, the target
+//! and the Windows error code, so `safety` can refuse and name
+//! the entry responsible instead of treating unknown as absent.
+
+use crate::error::PlatformError;
+use std::fmt;
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
+    REG_EXPAND_SZ, REG_MULTI_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW,
+    RegQueryValueExW,
+};
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Which root a registry key lives under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistryHive {
+    /// `HKEY_LOCAL_MACHINE`.
+    LocalMachine,
+    /// `HKEY_CURRENT_USER`.
+    CurrentUser,
+}
+
+/// The registry view a key was read through. The two views of each
+/// hive are separate inventories: an entry visible through one
+/// may not be visible through the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistryView {
+    /// The 64-bit view.
+    View64,
+    /// The 32-bit (WOW6432Node) view.
+    View32,
+}
+
+/// One uninstall registry key: a leaf subkey under an
+/// uninstall root, identified by hive, view and leaf name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UninstallKey {
+    pub hive: RegistryHive,
+    pub view: RegistryView,
+    /// The leaf subkey name, for example `{1234...}`.
+    pub subkey: String,
+}
+
+impl UninstallKey {
+    /// The full registry path of this key, for example
+    /// `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{...}`.
+    pub fn full_path(&self) -> String {
+        let hive = match self.hive {
+            RegistryHive::LocalMachine => "HKEY_LOCAL_MACHINE",
+            RegistryHive::CurrentUser => "HKEY_CURRENT_USER",
+        };
+        let base = match self.view {
+            RegistryView::View64 => r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+            RegistryView::View32 => {
+                r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+            }
+        };
+        format!(r"{hive}\{base}\{}", self.subkey)
+    }
+}
+
+impl fmt::Display for UninstallKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.full_path())
+    }
+}
+
+/// One raw uninstall registry entry, read as written. Values
+/// that are absent are `None`; a value present but not a
+/// string makes the whole read fail instead of being dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UninstallEntryRecord {
+    pub key: UninstallKey,
+    pub install_location: Option<String>,
+    pub display_icon: Option<String>,
+    pub uninstall_string: Option<String>,
+    pub quiet_uninstall_string: Option<String>,
+}
+
+/// One Store package as recorded in the AppModel Repository
+/// `Packages` key: the package subkey name and its raw
+/// `InstallLocation` value when present.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StorePackageRecord {
+    pub package: String,
+    pub install_location: Option<String>,
+}
+
+/// The state of one uninstall key, as read for a leftover
+/// check: not found, or present with the values that decide
+/// whether it is gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UninstallEntryState {
+    /// The key does not exist.
+    NotFound,
+    /// The key exists; `None` means the value is absent.
+    Present {
+        display_name: Option<String>,
+        uninstall_string: Option<String>,
+        quiet_uninstall_string: Option<String>,
+    },
+}
+
+/// A registry handle closed on drop, so every `unsafe` open
+/// below has a matching close on every return path.
+struct OwnedKey(HKEY);
+
+impl Drop for OwnedKey {
+    fn drop(&mut self) {
+        // unsafe: RegCloseKey closes the handle opened above. A
+        // failed close only leaks one handle; the value read
+        // already happened.
+        unsafe {
+            let _ = RegCloseKey(self.0);
+        }
+    }
+}
+
+/// The `REG_SAM_FLAGS` view selector for `view`.
+fn view_flags(view: RegistryView) -> windows::Win32::System::Registry::REG_SAM_FLAGS {
+    match view {
+        RegistryView::View64 => KEY_WOW64_64KEY,
+        RegistryView::View32 => KEY_WOW64_32KEY,
+    }
+}
+
+fn hive_root(hive: RegistryHive) -> HKEY {
+    match hive {
+        RegistryHive::LocalMachine => HKEY_LOCAL_MACHINE,
+        RegistryHive::CurrentUser => HKEY_CURRENT_USER,
+    }
+}
+
+/// The subkey path of an uninstall root under its hive.
+fn uninstall_root_path(view: RegistryView) -> &'static str {
+    match view {
+        RegistryView::View64 => r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        RegistryView::View32 => r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+    }
+}
+
+/// Open `subpath` under `hive` with `flags`. Returns `Ok(None)`
+/// only when the key is not found; every other failure is an
+/// error carrying the target and the Windows code.
+fn open_key(
+    hive: RegistryHive,
+    subpath: &str,
+    flags: windows::Win32::System::Registry::REG_SAM_FLAGS,
+    target: &str,
+) -> Result<Option<OwnedKey>, PlatformError> {
+    let buffer = wide(subpath);
+    // unsafe: RegOpenKeyExW writes through `key_out` on success.
+    // The handle, when returned, is closed by `OwnedKey`.
+    let mut key_out: HKEY = HKEY::default();
+    let status = unsafe {
+        RegOpenKeyExW(
+            hive_root(hive),
+            windows::core::PCWSTR::from_raw(buffer.as_ptr()),
+            None,
+            flags,
+            std::ptr::from_mut(&mut key_out),
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    if status.is_err() {
+        return Err(PlatformError::with_code(
+            "open registry key",
+            target,
+            status.0,
+        ));
+    }
+    Ok(Some(OwnedKey(key_out)))
+}
+
+/// Read one string value. `Ok(None)` only when the value is
+/// absent. A present value of a non-string type, or a read
+/// failure, is an error: silently dropping it could hide an
+/// install folder from the ownership check.
+fn read_string_value(
+    key: &OwnedKey,
+    name: &str,
+    target: &str,
+) -> Result<Option<String>, PlatformError> {
+    let name_buffer = wide(name);
+    let mut type_out: REG_VALUE_TYPE = REG_VALUE_TYPE(0);
+    let mut size: u32 = 0;
+    // unsafe: the first call sizes the buffer; no value pointer
+    // is passed, so nothing is written through it.
+    let status = unsafe {
+        RegQueryValueExW(
+            key.0,
+            windows::core::PCWSTR::from_raw(name_buffer.as_ptr()),
+            None,
+            Some(std::ptr::from_mut(&mut type_out)),
+            None,
+            Some(std::ptr::from_mut(&mut size)),
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    if status.is_err() {
+        return Err(PlatformError::with_code(
+            "read registry value",
+            format!("{target}\\{name}"),
+            status.0,
+        ));
+    }
+    if !matches!(type_out, REG_SZ | REG_EXPAND_SZ | REG_MULTI_SZ) {
+        return Err(PlatformError::new(
+            "read registry value",
+            format!("{target}\\{name} (not a string value)"),
+        ));
+    }
+    let units = usize::try_from(size).unwrap_or(0);
+    let mut buffer: Vec<u16> = vec![0; units];
+    // unsafe: RegQueryValueExW writes through `buffer` and
+    // `size`; `buffer` is a Vec kept alive for the call and
+    // `size` was pre-set to its length.
+    let status = unsafe {
+        RegQueryValueExW(
+            key.0,
+            windows::core::PCWSTR::from_raw(name_buffer.as_ptr()),
+            None,
+            Some(std::ptr::from_mut(&mut type_out)),
+            Some(buffer.as_mut_ptr().cast::<u8>()),
+            Some(std::ptr::from_mut(&mut size)),
+        )
+    };
+    if status.is_err() {
+        return Err(PlatformError::with_code(
+            "read registry value",
+            format!("{target}\\{name}"),
+            status.0,
+        ));
+    }
+    let text = String::from_utf16_lossy(&buffer);
+    let first = text.split('\0').next().unwrap_or("").to_owned();
+    Ok(Some(first))
+}
+
+/// The subkey names under `key`, in enumeration order. A
+/// failure to enumerate is an error: a partial list must
+/// never be read as complete.
+fn subkey_names(key: &OwnedKey, target: &str) -> Result<Vec<String>, PlatformError> {
+    let mut names = Vec::new();
+    let mut index: u32 = 0;
+    loop {
+        let mut capacity: u32 = 512;
+        let mut buffer: Vec<u16> = vec![0; capacity as usize];
+        // unsafe: RegEnumKeyExW writes the name through
+        // `buffer` and its length through `capacity`; both
+        // outlive the call.
+        let status = unsafe {
+            RegEnumKeyExW(
+                key.0,
+                index,
+                Some(windows::core::PWSTR::from_raw(buffer.as_mut_ptr())),
+                std::ptr::from_mut(&mut capacity),
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        if status == ERROR_MORE_DATA {
+            // Grow once and retry the same index with a larger
+            // buffer, up to a generous bound.
+            if capacity > 8192 {
+                return Err(PlatformError::with_code(
+                    "enumerate registry subkeys",
+                    target,
+                    status.0,
+                ));
+            }
+            let mut grown: Vec<u16> = vec![0; capacity as usize + 1];
+            let mut grown_capacity = capacity;
+            // unsafe: same write-through call as above, on the
+            // grown buffer.
+            let status = unsafe {
+                RegEnumKeyExW(
+                    key.0,
+                    index,
+                    Some(windows::core::PWSTR::from_raw(grown.as_mut_ptr())),
+                    std::ptr::from_mut(&mut grown_capacity),
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            };
+            if status.is_err() {
+                return Err(PlatformError::with_code(
+                    "enumerate registry subkeys",
+                    target,
+                    status.0,
+                ));
+            }
+            let units = usize::try_from(grown_capacity).unwrap_or(0);
+            names.push(String::from_utf16_lossy(&grown[..units.min(grown.len())]));
+            index += 1;
+            continue;
+        }
+        if status.is_err() {
+            // ERROR_NO_MORE_ITEMS (259) ends a clean enumeration.
+            if status.0 == 259 {
+                break;
+            }
+            return Err(PlatformError::with_code(
+                "enumerate registry subkeys",
+                target,
+                status.0,
+            ));
+        }
+        let units = usize::try_from(capacity).unwrap_or(0);
+        names.push(String::from_utf16_lossy(&buffer[..units.min(buffer.len())]));
+        index += 1;
+    }
+    Ok(names)
+}
+
+/// Read every uninstall entry from all four uninstall roots.
+/// A missing root contributes nothing; any other read error
+/// fails the whole inventory, because an incomplete list must
+/// never be read as "no other app owns this folder".
+pub fn read_uninstall_entries() -> Result<Vec<UninstallEntryRecord>, PlatformError> {
+    let mut out = Vec::new();
+    for hive in [RegistryHive::LocalMachine, RegistryHive::CurrentUser] {
+        for view in [RegistryView::View64, RegistryView::View32] {
+            let root_path = uninstall_root_path(view);
+            let target = format!("{hive:?}\\{root_path}");
+            let Some(root) = open_key(hive, root_path, KEY_READ | view_flags(view), &target)?
+            else {
+                continue;
+            };
+            for subkey in subkey_names(&root, &target)? {
+                let key = UninstallKey {
+                    hive,
+                    view,
+                    subkey: subkey.clone(),
+                };
+                let key_full = key.full_path();
+                let Some(entry) = open_key(
+                    hive,
+                    &format!("{root_path}\\{subkey}"),
+                    KEY_READ | view_flags(view),
+                    &key.full_path(),
+                )?
+                else {
+                    // Vanished between enumeration and open:
+                    // a not-found entry owns nothing now, and
+                    // the caller's recheck covers the race.
+                    continue;
+                };
+                out.push(UninstallEntryRecord {
+                    key: UninstallKey { hive, view, subkey },
+                    install_location: read_string_value(&entry, "InstallLocation", &key_full)?,
+                    display_icon: read_string_value(&entry, "DisplayIcon", &key_full)?,
+                    uninstall_string: read_string_value(&entry, "UninstallString", &key_full)?,
+                    quiet_uninstall_string: read_string_value(
+                        &entry,
+                        "QuietUninstallString",
+                        &key_full,
+                    )?,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The AppModel Repository `Packages` key, under HKCU.
+const STORE_PACKAGES_PATH: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+
+/// Read the Store packages from the AppModel Repository
+/// `Packages` key. A missing key means no recorded Store
+/// packages; any other read error fails the whole inventory.
+pub fn read_store_packages() -> Result<Vec<StorePackageRecord>, PlatformError> {
+    let target = format!(r"HKEY_CURRENT_USER\{STORE_PACKAGES_PATH}");
+    let Some(root) = open_key(
+        RegistryHive::CurrentUser,
+        STORE_PACKAGES_PATH,
+        KEY_READ,
+        &target,
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for package in subkey_names(&root, &target)? {
+        let Some(entry) = open_key(
+            RegistryHive::CurrentUser,
+            &format!("{STORE_PACKAGES_PATH}\\{package}"),
+            KEY_READ,
+            &format!(r"{target}\{package}"),
+        )?
+        else {
+            continue;
+        };
+        out.push(StorePackageRecord {
+            install_location: read_string_value(
+                &entry,
+                "InstallLocation",
+                &format!(r"{target}\{package}"),
+            )?,
+            package,
+        });
+    }
+    Ok(out)
+}
+
+/// Read the three values that decide whether an uninstall
+/// entry is gone. `NotFound` only when the key itself does
+/// not exist; any other read error is an error, so the
+/// caller counts an unreadable key as still there.
+pub fn uninstall_entry_state(key: &UninstallKey) -> Result<UninstallEntryState, PlatformError> {
+    let subpath = format!("{}\\{}", uninstall_root_path(key.view), key.subkey);
+    let Some(entry) = open_key(
+        key.hive,
+        &subpath,
+        KEY_READ | view_flags(key.view),
+        &key.full_path(),
+    )?
+    else {
+        return Ok(UninstallEntryState::NotFound);
+    };
+    Ok(UninstallEntryState::Present {
+        display_name: read_string_value(&entry, "DisplayName", &key.full_path())?,
+        uninstall_string: read_string_value(&entry, "UninstallString", &key.full_path())?,
+        quiet_uninstall_string: read_string_value(
+            &entry,
+            "QuietUninstallString",
+            &key.full_path(),
+        )?,
+    })
+}

@@ -19,13 +19,17 @@ use std::path::Path;
 /// and never descended into (rule 6); a real directory is
 /// pushed onto the stack only after its own check and
 /// binding pass. Cancellation is checked for every
-/// directory and every entry.
+/// directory and every entry. The checker is supplied by the
+/// caller: the standard door checks every entry with
+/// [`check_now`]; the program-folder recycle checks with the
+/// except-Program-Files variant, and nothing else changes.
 pub(crate) fn walk(
-    ctx: &RemovalContext,
+    _ctx: &RemovalContext,
     root: &str,
     purpose: Purpose,
     cancel: &dyn CancelSignal,
     entries: &mut Vec<TreeEntry>,
+    check: &dyn Fn(&str, Purpose) -> Result<(), RemovalError>,
 ) -> Result<(), RemovalError> {
     let mut stack: Vec<String> = vec![root.to_owned()];
     while let Some(dir) = stack.pop() {
@@ -43,7 +47,7 @@ pub(crate) fn walk(
             if cancel.cancelled() {
                 return Err(RemovalError::Cancelled { path: child });
             }
-            check_now(ctx, &child, purpose)?;
+            check(&child, purpose)?;
             let child_snapshot = snapshot(&child, true)?;
             let (kind, size) = metadata_kind(&child)?;
             entries.push(TreeEntry {
@@ -187,7 +191,14 @@ pub fn validate_tree(
         ));
     }
     let mut entries = Vec::new();
-    walk(ctx, &root_path, purpose, cancel, &mut entries)?;
+    walk(
+        ctx,
+        &root_path,
+        purpose,
+        cancel,
+        &mut entries,
+        &|path, purpose| check_now(ctx, path, purpose),
+    )?;
     Ok(ValidatedTree::new(
         root_path,
         root_snapshot,
