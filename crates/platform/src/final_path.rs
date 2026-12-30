@@ -22,7 +22,7 @@
 use crate::error::PlatformError;
 use crate::paths::{fold_prefix, normalize};
 use crate::win32::{
-    Handle, from_utf16, hresult_to_code, is_not_found, open_following, open_read_only,
+    Handle, from_utf16, is_not_found, open_following, open_read_only, read_identity_and_link,
 };
 use windows::Win32::Storage::FileSystem::{
     GETFINALPATHNAMEBYHANDLE_FLAGS, GetFinalPathNameByHandleW,
@@ -149,26 +149,10 @@ pub fn is_link(path: &str) -> Result<bool, PlatformError> {
     let full = normalize(path)?;
     match open_read_only(&full) {
         Ok(handle) => {
-            // unsafe: GetFileInformationByHandle fills `info` from the
-            // handle, which stays open until `handle` drops.
-            // `zeroed` is safe here because the struct is fully
-            // overwritten by the call.
-            let mut info = unsafe { std::mem::zeroed() };
-            match unsafe {
-                windows::Win32::Storage::FileSystem::GetFileInformationByHandle(
-                    handle.raw(),
-                    &mut info,
-                )
-            } {
-                Ok(()) => Ok((info.dwFileAttributes
-                    & windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT.0)
-                    != 0),
-                Err(err) => Err(PlatformError::with_code(
-                    "read link attribute",
-                    path,
-                    hresult_to_code(err),
-                )),
-            }
+            // `FileAttributeTagInfo` via `GetFileInformationByHandleEx`
+            // on the `FILE_READ_ATTRIBUTES` handle.
+            let (_identity, is_link) = read_identity_and_link(&handle, path)?;
+            Ok(is_link)
         }
         Err(err) => {
             if err.code().is_some_and(is_not_found) {

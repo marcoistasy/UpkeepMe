@@ -13,13 +13,13 @@
 //! shell item for the path, take its parent, create the
 //! Recycle Bin item (`::{645FF040-5081-101B-9F08-00AA002F954E}`),
 //! bind the parent to an `ITransferSource` handler
-//! (`D5E346A1-F753-4932-B403-4574800E2498`), and call
-//! `RecycleItem`. Success requires both: `RecycleItem` returns
-//! a recycled item (a failed call or an empty result is an
-//! error), and the original path is gone afterwards. The
-//! drive must be a local fixed drive (`DriveType.Fixed` in
-//! Mole, `DRIVE_FIXED` here) and a link is refused, because
-//! the shell would act on its target.
+//! (`D5E346A1-F753-4932-B403-4574800E2498`), recheck the
+//! expected [`PathSnapshot`] immediately before `RecycleItem`,
+//! and call it. Success requires a recycled item whose
+//! `SIGDN_FILESYSPATH` display name reads and the original path
+//! is gone afterwards. The drive must be a local fixed drive
+//! (`DriveType.Fixed` in Mole, `DRIVE_FIXED` here) and a link is
+//! refused, because the shell would act on its target.
 //!
 //! Difference from Mole: `SHUpdateRecycleBinIcon` is not in
 //! the `windows` 0.62 bindings, so the desktop icon refresh is
@@ -29,31 +29,38 @@
 //! Licence: Mole is GPL-3.0; this is a behaviour port.
 //!
 //! This module is a raw primitive. The only caller is `safety`,
-//! which rechecks protection, whitelist and path identity, and
-//! re-enumerates directory contents, before calling it. Nothing
-//! here checks policy beyond the fixed-drive and link rules.
+//! which rechecks protection and whitelist and re-enumerates
+//! directory contents before calling it. Nothing here checks
+//! policy beyond the fixed-drive and link rules.
 
 use crate::error::PlatformError;
+use crate::file_identity::PathSnapshot;
+use crate::file_identity::snapshot_still_matches;
 use crate::final_path::is_link;
 use crate::paths::normalize;
 use crate::win32::{is_not_found, open_read_only, wide};
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
 use windows::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows::Win32::UI::Shell::{
-    IShellItem, ITransferSource, SHCreateItemFromParsingName, SIGDN_DESKTOPABSOLUTEEDITING,
+    IShellItem, ITransferSource, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
-use windows::core::{GUID, PCWSTR};
+use windows::core::{GUID, PCWSTR, PWSTR};
 
 const TRANSFER_BINDING_GUID: GUID = GUID::from_u128(0xd5e346a1_f753_4932_b403_4574800e2498);
 
-/// Move `path` to the Recycle Bin. Refuses, leaving the entry in
-/// place, when the path cannot be normalized, is a junction or
-/// symbolic link, or sits on anything other than a local fixed
-/// drive. Fails when the shell refuses the recycle, returns no
+/// Move `path` to the Recycle Bin, returning the recycled path
+/// read back with `SIGDN_FILESYSPATH`. Refuses, leaving the entry
+/// in place, when the path cannot be normalized, is a junction or
+/// symbolic link, sits on anything other than a local fixed
+/// drive, or when `expected` no longer matches the entry just
+/// before `RecycleItem` runs. Fails when the shell refuses the
+/// recycle (with the shell's real error code), returns no
 /// recycled item, or the entry is still there afterwards — a
 /// partial recycle is reported as a failure, never as success.
-pub fn recycle(path: &str) -> Result<(), PlatformError> {
+pub fn recycle(path: &str, expected: &PathSnapshot) -> Result<String, PlatformError> {
     let full = normalize(path)?;
 
     // Mole requires a local fixed drive (`DriveType.Fixed`).
@@ -80,9 +87,11 @@ pub fn recycle(path: &str) -> Result<(), PlatformError> {
     // `RecycleItem` needs an STA apartment, as in Mole's
     // `RecycleOnly`, so run it on a dedicated thread and join it.
     let full_for_thread = full.clone();
-    let outcome = std::thread::spawn(move || recycle_on_sta_thread(&full_for_thread))
-        .join()
-        .map_err(|_| PlatformError::new("recycle", path))?;
+    let expected_for_thread = expected.clone();
+    let outcome =
+        std::thread::spawn(move || recycle_on_sta_thread(&full_for_thread, &expected_for_thread))
+            .join()
+            .map_err(|_| PlatformError::new("recycle", path))?;
     outcome.map_err(|err| {
         if err == 0 {
             PlatformError::new("recycle", path)
@@ -92,7 +101,7 @@ pub fn recycle(path: &str) -> Result<(), PlatformError> {
     })
 }
 
-fn recycle_on_sta_thread(full: &str) -> Result<(), u32> {
+fn recycle_on_sta_thread(full: &str, expected: &PathSnapshot) -> Result<String, u32> {
     // unsafe: CoInitializeEx sets up the STA apartment for this
     // thread. `S_FALSE` means it was already initialised as an
     // STA, which is fine; anything else fails the recycle.
@@ -100,14 +109,14 @@ fn recycle_on_sta_thread(full: &str) -> Result<(), u32> {
     if init != windows::core::HRESULT(0) && init != windows::core::HRESULT(1) {
         return Err(init.0 as u32);
     }
-    let result = recycle_with_shell(full);
+    let result = recycle_with_shell(full, expected);
     // unsafe: CoUninitialize balances the successful
     // CoInitializeEx above.
     unsafe { CoUninitialize() };
     result
 }
 
-fn recycle_with_shell(full: &str) -> Result<(), u32> {
+fn recycle_with_shell(full: &str, expected: &PathSnapshot) -> Result<String, u32> {
     // unsafe: SHCreateItemFromParsingName creates shell items for
     // the path, its parent and the Recycle Bin. All buffers
     // outlive the calls.
@@ -127,24 +136,49 @@ fn recycle_with_shell(full: &str) -> Result<(), u32> {
             .BindToHandler(None, &TRANSFER_BINDING_GUID)
             .map_err(|err| err.code().0 as u32)?
     };
+    // Recheck immediately before `RecycleItem`: compilation and
+    // sizing may have taken time, and a swapped entry is not the
+    // reviewed target. `0` is the pre-call failure; a caller sees
+    // it as a plain recycle refusal, not a shell error.
+    if !snapshot_still_matches(expected) {
+        return Err(0);
+    }
     // unsafe: RecycleItem moves `item` into the bin and returns
     // the recycled item. The returned item is the proof the
     // operation happened; `safety` must not trust a bare
-    // success code.
+    // success code. A failed call keeps its real HRESULT code.
     let recycled = unsafe { handler.RecycleItem(&item, &bin, 0) };
-    let Ok(recycled) = recycled else {
-        return Err(0);
-    };
-    // A returned item whose display name cannot be read is not
-    // proof either: Mole reads it back before returning success.
-    if unsafe { recycled.GetDisplayName(SIGDN_DESKTOPABSOLUTEEDITING) }.is_err() {
-        return Err(0);
-    }
+    let recycled = recycled.map_err(|err| err.code().0 as u32)?;
     // Mole's second check: the original path must be gone.
     if entry_exists(full) {
         return Err(0);
     }
-    Ok(())
+    // Read the recycled path with SIGDN_FILESYSPATH, as Mole does,
+    // and free the shell-allocated string.
+    let name: PWSTR = unsafe {
+        recycled
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .map_err(|err| err.code().0 as u32)?
+    };
+    let path = read_and_free(name)?;
+    Ok(path)
+}
+
+fn read_and_free(name: PWSTR) -> Result<String, u32> {
+    // unsafe: `name` points at a NUL-terminated UTF-16 string
+    // allocated by the shell; copy it out, then free it with
+    // `CoTaskMemFree`, as Mole's `Marshal.FreeCoTaskMem` does.
+    let units: Vec<u16> = unsafe {
+        let mut units = Vec::new();
+        let mut cursor = name.as_ptr();
+        while !cursor.is_null() && *cursor != 0 {
+            units.push(*cursor);
+            cursor = cursor.add(1);
+        }
+        if cursor.is_null() { Vec::new() } else { units }
+    };
+    unsafe { CoTaskMemFree(Some(name.as_ptr().cast())) };
+    String::from_utf16(&units).map_err(|_| 0)
 }
 
 /// Whether `path` still exists, from an open-handle probe with

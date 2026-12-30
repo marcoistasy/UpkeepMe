@@ -51,4 +51,6 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 ## Safety (PLAN section 7)
 
 The thirteen numbered rules and the Program Files exception are built in
-Phase 2. Status is tracked in `docs/PROGRESS.md` until then.
+Phase 2. Step 2a (the `platform` file primitives: identity, final path,
+handle disposition delete and `RecycleItem` recycle) is tested;
+`docs/PROGRESS.md` tracks the rest until Phase 2 is done.

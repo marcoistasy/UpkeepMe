@@ -100,7 +100,7 @@ fn delete_entry_fails_on_missing_entry() {
             &format!(r"{}\gone-{}", tree.root(), std::process::id()),
             &FileIdentity {
                 volume: 0,
-                file_id: 0
+                file_id: [0; 16]
             },
         )
         .is_err()
@@ -138,20 +138,35 @@ fn delete_entry_removes_only_the_link() {
     assert!(tree.exists("target\\keep.txt"), "target contents survive");
 }
 
+/// Recycle `path` with a fresh snapshot (leaf links refused, as
+/// `safety` recycles), returning the recycled path `recycle` reports.
+fn recycle_with_snapshot(path: &str) -> Result<String, crate::error::PlatformError> {
+    let snap = snapshot(path, false)?;
+    recycle(path, &snap)
+}
+
 #[test]
-fn recycle_moves_plain_file_and_keeps_nothing_behind() {
+fn recycle_moves_plain_file_and_returns_its_recycled_path_with_same_contents() {
     let tree = TempTree::new();
     let file = tree.file("recycled.txt", "data");
-    recycle(&file).expect("recycle plain file");
-    assert!(!tree.exists("recycled.txt"));
+    let recycled = recycle_with_snapshot(&file).expect("recycle plain file");
+    assert!(!tree.exists("recycled.txt"), "source is gone");
+    assert_eq!(
+        std::fs::read_to_string(&recycled).expect("recycled file exists at returned path"),
+        "data"
+    );
 }
 
 #[test]
 fn recycle_moves_empty_directory() {
     let tree = TempTree::new();
     let dir = tree.dir("recycled-dir");
-    recycle(&dir).expect("recycle empty directory");
-    assert!(!tree.exists("recycled-dir"));
+    let recycled = recycle_with_snapshot(&dir).expect("recycle empty directory");
+    assert!(!tree.exists("recycled-dir"), "source is gone");
+    assert!(
+        std::path::Path::new(&recycled).is_dir(),
+        "recycled path is a directory: {recycled}"
+    );
 }
 
 #[test]
@@ -159,8 +174,28 @@ fn recycle_refuses_missing_entry_and_leaves_it_absent() {
     let tree = TempTree::new();
     let missing = format!(r"{}\no-such-file.txt", tree.root());
     assert!(
-        recycle(&missing).is_err(),
+        recycle_with_snapshot(&missing).is_err(),
         "recycling a missing entry must fail"
+    );
+}
+
+#[test]
+fn recycle_refuses_when_snapshot_no_longer_matches() {
+    // Bind a snapshot, then swap the file for another of the same
+    // name. Rechecking just before RecycleItem must refuse and the
+    // replacement must stay.
+    let tree = TempTree::new();
+    let file = tree.file("swap-recycle.txt", "original");
+    let snap = snapshot(&file, false).expect("snapshot");
+    std::fs::remove_file(&file).expect("remove original");
+    tree.file("swap-recycle.txt", "replacement");
+    assert!(
+        recycle(&file, &snap).is_err(),
+        "stale snapshot must refuse the recycle"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("replacement survives"),
+        "replacement"
     );
 }
 
@@ -174,7 +209,10 @@ fn recycle_refuses_link_and_keeps_target() {
         eprintln!("SKIPPED: mklink refused junction creation");
         return;
     }
-    assert!(recycle(&link).is_err(), "recycling a link must be refused");
+    assert!(
+        recycle_with_snapshot(&link).is_err(),
+        "recycling a link must be refused"
+    );
     assert!(std::path::Path::new(&link).exists(), "link stays");
     assert!(tree.exists("target\\keep.txt"), "target contents survive");
     remove_junction(&link);
@@ -182,6 +220,35 @@ fn recycle_refuses_link_and_keeps_target() {
 
 #[test]
 fn recycle_refuses_empty_and_relative() {
-    assert!(recycle("").is_err());
-    assert!(recycle(r"relative\file.txt").is_err());
+    assert!(recycle_with_snapshot("").is_err());
+    assert!(recycle_with_snapshot(r"relative\file.txt").is_err());
+}
+
+#[test]
+fn delete_entry_trailing_dot_spelling_leaves_foo_untouched() {
+    // `foo` and `foo.` created through `\\?\` are distinct entries.
+    // Asking to delete the `foo.` spelling must not touch `foo`:
+    // normalize refuses a trailing-dot segment, so the delete fails
+    // before any open, and both folders stay.
+    let tree = TempTree::new();
+    let foo = tree.dir("foo");
+    let foo_dot = format!(r"{}\foo.", tree.root());
+    let extended = format!(r"\\?\{}", foo_dot);
+    if std::fs::create_dir(&extended).is_err() {
+        eprintln!("SKIPPED: volume does not allow a trailing-dot name via \\\\?\\");
+        return;
+    }
+    let dotted = format!(r"{}\foo.", tree.root());
+    assert!(
+        delete_entry(&dotted, &expected_identity(&foo)).is_err(),
+        "trailing-dot spelling must be refused"
+    );
+    assert!(tree.exists("foo"), "foo is untouched");
+    assert!(
+        std::path::Path::new(&extended).exists(),
+        "foo. is untouched too"
+    );
+    // Clean up the distinctly-named folder through its \\?\ spelling.
+    let _ = std::fs::remove_dir(&extended);
+    let _ = foo;
 }

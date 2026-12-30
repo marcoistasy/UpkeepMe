@@ -12,19 +12,16 @@
 
 use crate::error::PlatformError;
 use crate::paths::normalize;
-use crate::win32::{hresult_to_code, open_read_only};
-use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle,
-};
+use crate::win32::{open_read_only, read_identity_and_link};
 
-/// The identity of one path component: the volume serial number and
-/// the 64-bit file ID from `FILE_ID_INFO` via
-/// `GetFileInformationByHandle`. Two entries with the same
+/// The identity of one path component: the 64-bit volume serial
+/// number and the 128-bit file ID from `FILE_ID_INFO` via
+/// `GetFileInformationByHandleEx`. Two entries with the same
 /// `(volume, file_id)` are the same file on the same volume.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileIdentity {
-    pub volume: u32,
-    pub file_id: u64,
+    pub volume: u64,
+    pub file_id: [u8; 16],
 }
 
 /// One entry of a [`PathSnapshot`]: the normalized spelling of a
@@ -67,30 +64,14 @@ impl PathSnapshot {
 
 /// Read the identity of one path component, opening it with
 /// `FLAGS_NO_FOLLOW` (`0x02200000`: `FILE_FLAG_BACKUP_SEMANTICS` |
-/// `FILE_FLAG_OPEN_REPARSE_POINT`), so a link is read as itself.
-/// The returned `(identity, is_link)` pair
-/// carries the `FILE_ATTRIBUTE_REPARSE_POINT` bit from
-/// `GetFileInformationByHandle`.
+/// `FILE_FLAG_OPEN_REPARSE_POINT`) and `FILE_READ_ATTRIBUTES`
+/// (`0x80`), so a link is read as itself. The returned
+/// `(identity, is_link)` pair comes from
+/// `GetFileInformationByHandleEx` (`FileIdInfo` and
+/// `FileAttributeTagInfo`) on that handle.
 fn read_component_identity(path: &str) -> Result<(FileIdentity, bool), PlatformError> {
     let handle = open_read_only(path)?;
-    // unsafe: GetFileInformationByHandle fills `info` from the handle.
-    // The handle stays open until `handle` drops at the end of this
-    // function, after the values have been copied out. `zeroed` is
-    // safe here because the struct is fully overwritten by the call.
-    let mut info = unsafe { std::mem::zeroed() };
-    if let Err(err) = unsafe { GetFileInformationByHandle(handle.raw(), &mut info) } {
-        return Err(PlatformError::with_code(
-            "read file identity",
-            path,
-            hresult_to_code(err),
-        ));
-    }
-    let identity = FileIdentity {
-        volume: info.dwVolumeSerialNumber,
-        file_id: ((info.nFileIndexHigh as u64) << 32) | (info.nFileIndexLow as u64),
-    };
-    let is_link = (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0;
-    Ok((identity, is_link))
+    read_identity_and_link(&handle, path)
 }
 
 /// Take a snapshot of `path` and every ancestor down to the drive

@@ -6,9 +6,17 @@
 //! from "cannot open" check `is_not_found` on the code.
 
 use crate::error::PlatformError;
-use windows::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
+use crate::file_identity::FileIdentity;
+use crate::paths::extended;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+    CreateFileW, DELETE, FILE_ATTRIBUTE_TAG_INFO, FILE_DISPOSITION_FLAG_DELETE,
+    FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+    FILE_DISPOSITION_INFO_EX, FILE_DISPOSITION_INFO_EX_FLAGS, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES, GetFileInformationByHandleEx,
+    SetFileInformationByHandle,
+};
+use windows::Win32::Storage::FileSystem::{
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows::core::PCWSTR;
@@ -64,27 +72,40 @@ pub(crate) const FLAGS_NO_FOLLOW: u32 =
 /// `FILE_FLAG_BACKUP_SEMANTICS` alone.
 pub(crate) const FLAGS_FOLLOW: u32 = FILE_FLAG_BACKUP_SEMANTICS.0;
 
-/// Open `path` read-only, sharing everything, without following a
-/// reparse point, with `FLAGS_NO_FOLLOW` (`0x02200000`). Opening a
-/// junction this way reads the link itself (its attributes and file
-/// ID), never its target. Returns `Err` with the Windows code on
-/// failure. Used by `file_identity` (snapshot), `final_path::is_link`
-/// and `delete_entry`.
+/// Open `path` for reading its identity, link flag or final path,
+/// sharing everything, without following a reparse point, with
+/// `FLAGS_NO_FOLLOW` (`0x02200000`). Access is `FILE_READ_ATTRIBUTES`
+/// (`0x80`) only: no data is read, as Mole's identity reader uses
+/// `0x80`. Opening a junction this way reads the link itself, never
+/// its target. Returns `Err` with the Windows code on failure.
 pub(crate) fn open_read_only(path: &str) -> Result<Handle, PlatformError> {
-    open(path, FLAGS_NO_FOLLOW, FILE_GENERIC_READ.0)
+    open(path, FLAGS_NO_FOLLOW, FILE_READ_ATTRIBUTES.0)
 }
 
-/// Open `path` read-only, sharing everything, following reparse
-/// points, with `FLAGS_FOLLOW` (`0x02000000`). Used only by
-/// `final_path`, where the handle must refer to the entry the path
-/// *leads to* so `GetFinalPathNameByHandle` returns the target's
-/// spelling, not the link's.
+/// Open `path` for its final path, sharing everything, following
+/// reparse points, with `FLAGS_FOLLOW` (`0x02000000`). Access is
+/// `FILE_READ_ATTRIBUTES` (`0x80`) only. Used only by `final_path`,
+/// where the handle must refer to the entry the path *leads to* so
+/// `GetFinalPathNameByHandle` returns the target's spelling, not the
+/// link's.
 pub(crate) fn open_following(path: &str) -> Result<Handle, PlatformError> {
-    open(path, FLAGS_FOLLOW, FILE_GENERIC_READ.0)
+    open(path, FLAGS_FOLLOW, FILE_READ_ATTRIBUTES.0)
+}
+
+/// Open `path` for deletion, sharing everything, without following a
+/// reparse point, with `FLAGS_NO_FOLLOW` (`0x02200000`). Access is
+/// `DELETE` plus `FILE_READ_ATTRIBUTES` (`0x80`): the identity check
+/// and the `SetFileInformationByHandle` disposition both need this
+/// one handle, and opening without `DELETE` is what produced error 5
+/// when the disposition was attempted on a read-only handle.
+pub(crate) fn open_for_delete(path: &str) -> Result<Handle, PlatformError> {
+    open(path, FLAGS_NO_FOLLOW, DELETE.0 | FILE_READ_ATTRIBUTES.0)
 }
 
 fn open(path: &str, flags: u32, access: u32) -> Result<Handle, PlatformError> {
-    let buffer = wide(path);
+    // Open the `\\?\` form of the (already normalized) path, so
+    // Windows cannot reinterpret the spelling and long paths work.
+    let buffer = wide(&extended(path));
     // unsafe: CreateFileW opens `path` and returns its handle.
     // `FILE_FLAG_OPEN_REPARSE_POINT` (in `flags` for
     // `open_read_only`) makes a link open as itself; without it
@@ -112,6 +133,94 @@ fn open(path: &str, flags: u32, access: u32) -> Result<Handle, PlatformError> {
     }
 }
 
+/// Read the identity and link flag of an open handle with
+/// `GetFileInformationByHandleEx`: `FileIdInfo` gives the 64-bit
+/// volume serial and the 128-bit file ID, and `FileAttributeTagInfo`
+/// gives the attributes, including the reparse-point bit. Returns
+/// `(identity, is_link)`.
+pub(crate) fn read_identity_and_link(
+    handle: &Handle,
+    path: &str,
+) -> Result<(FileIdentity, bool), PlatformError> {
+    // unsafe: GetFileInformationByHandleEx fills `info` from the
+    // handle. The handle stays open for the whole call.
+    let mut info = FILE_ID_INFO::default();
+    if let Err(err) = unsafe {
+        GetFileInformationByHandleEx(
+            handle.raw(),
+            windows::Win32::Storage::FileSystem::FileIdInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        )
+    } {
+        return Err(PlatformError::with_code(
+            "read file identity",
+            path,
+            hresult_to_code(err),
+        ));
+    }
+    // unsafe: second Ex call for the attributes on the same handle.
+    let mut attrs = FILE_ATTRIBUTE_TAG_INFO::default();
+    if let Err(err) = unsafe {
+        GetFileInformationByHandleEx(
+            handle.raw(),
+            windows::Win32::Storage::FileSystem::FileAttributeTagInfo,
+            std::ptr::from_mut(&mut attrs).cast(),
+            std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+        )
+    } {
+        return Err(PlatformError::with_code(
+            "read file identity",
+            path,
+            hresult_to_code(err),
+        ));
+    }
+    Ok((
+        FileIdentity {
+            volume: info.VolumeSerialNumber,
+            file_id: info.FileId.Identifier,
+        },
+        (attrs.FileAttributes
+            & windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT.0)
+            != 0,
+    ))
+}
+
+/// Delete the entry behind an open `DELETE` handle with
+/// `SetFileInformationByHandle` and `FileDispositionInfoEx`:
+/// `DELETE` | `POSIX_SEMANTICS` | `IGNORE_READONLY_ATTRIBUTE`.
+/// POSIX semantics delete the entry itself (a link, not its target)
+/// and refuse a non-empty directory, and the read-only flag is
+/// ignored by the disposition, so no path-based delete and no
+/// read-only clearing or restoring is needed. If the drive does
+/// not support this, the call fails and the entry is kept.
+pub(crate) fn delete_open_handle(handle: &Handle, path: &str) -> Result<(), PlatformError> {
+    let flags: FILE_DISPOSITION_INFO_EX_FLAGS = FILE_DISPOSITION_INFO_EX_FLAGS(
+        FILE_DISPOSITION_FLAG_DELETE.0
+            | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS.0
+            | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE.0,
+    );
+    let info = FILE_DISPOSITION_INFO_EX { Flags: flags };
+    // unsafe: SetFileInformationByHandle marks the entry behind
+    // `handle` for deletion; it stays in place until the handle
+    // closes, which the caller's drop does after this returns.
+    if let Err(err) = unsafe {
+        SetFileInformationByHandle(
+            handle.raw(),
+            windows::Win32::Storage::FileSystem::FileDispositionInfoEx,
+            std::ptr::from_ref(&info).cast(),
+            std::mem::size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
+        )
+    } {
+        return Err(PlatformError::with_code(
+            "delete entry",
+            path,
+            hresult_to_code(err),
+        ));
+    }
+    Ok(())
+}
+
 /// The Win32 error code carried by a `windows::core::Error`, as a
 /// `u32`. `Error::code()` returns an `HRESULT`. For the failures
 /// these wrappers report, the error was raised by
@@ -125,13 +234,6 @@ pub(crate) fn hresult_to_code(err: windows::core::Error) -> u32 {
     } else {
         hr
     }
-}
-
-/// The Windows error code from the last Win32 call, as a `u32`.
-pub(crate) fn last_error_code() -> u32 {
-    // unsafe: reads the thread's last-error value set by the
-    // preceding Win32 call.
-    unsafe { GetLastError().0 }
 }
 
 /// Convert a UTF-16 unit slice (without a terminator) to an owned
