@@ -48,48 +48,56 @@ pub(crate) fn is_not_found(code: u32) -> bool {
     matches!(code, 2 | 3 | 18)
 }
 
+/// Flags for an open that must see the link itself: the
+/// `0x02200000` of Mole's identity reader (`file_ops.ps1:57`),
+/// which is `FILE_FLAG_BACKUP_SEMANTICS` (`0x02000000`) |
+/// `FILE_FLAG_OPEN_REPARSE_POINT` (`0x00200000`).
+/// `FILE_FLAG_BACKUP_SEMANTICS` is required on every PC to open a
+/// directory at all, not just this one; Mole already sets it in
+/// both of its `CreateFile` calls (`0x02200000` there, `0x02000000`
+/// in `base.ps1:408`).
+pub(crate) const FLAGS_NO_FOLLOW: u32 =
+    FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0;
+
+/// Flags for an open that must follow reparse points: the
+/// `0x02000000` of Mole's final-path resolver (`base.ps1:408`),
+/// `FILE_FLAG_BACKUP_SEMANTICS` alone.
+pub(crate) const FLAGS_FOLLOW: u32 = FILE_FLAG_BACKUP_SEMANTICS.0;
+
 /// Open `path` read-only, sharing everything, without following a
-/// reparse point. Opening a junction this way reads the link itself
-/// (its attributes and file ID), never its target. Returns `Err`
-/// with the Windows code on failure; `FILE_FLAG_OPEN_REPARSE_POINT`
-/// is what makes a link open as itself.
+/// reparse point, with `FLAGS_NO_FOLLOW` (`0x02200000`). Opening a
+/// junction this way reads the link itself (its attributes and file
+/// ID), never its target. Returns `Err` with the Windows code on
+/// failure. Used by `file_identity` (snapshot), `final_path::is_link`
+/// and `delete_entry`.
 pub(crate) fn open_read_only(path: &str) -> Result<Handle, PlatformError> {
-    open(path, true)
+    open(path, FLAGS_NO_FOLLOW, FILE_GENERIC_READ.0)
 }
 
 /// Open `path` read-only, sharing everything, following reparse
-/// points. Used only by `final_path`, where the handle must refer to
-/// the entry the path *leads to* so `GetFinalPathNameByHandle`
-/// returns the target's spelling, not the link's.
+/// points, with `FLAGS_FOLLOW` (`0x02000000`). Used only by
+/// `final_path`, where the handle must refer to the entry the path
+/// *leads to* so `GetFinalPathNameByHandle` returns the target's
+/// spelling, not the link's.
 pub(crate) fn open_following(path: &str) -> Result<Handle, PlatformError> {
-    open(path, false)
+    open(path, FLAGS_FOLLOW, FILE_GENERIC_READ.0)
 }
 
-fn open(path: &str, open_reparse_point: bool) -> Result<Handle, PlatformError> {
+fn open(path: &str, flags: u32, access: u32) -> Result<Handle, PlatformError> {
     let buffer = wide(path);
     // unsafe: CreateFileW opens `path` and returns its handle.
-    // FILE_FLAG_OPEN_REPARSE_POINT makes a link open as itself;
-    // without it the handle follows the link. The buffer outlives
-    // the call.
-    let mut flags = FILE_FLAG_BACKUP_SEMANTICS.0;
-    if open_reparse_point {
-        flags |= FILE_FLAG_OPEN_REPARSE_POINT.0;
-    }
+    // `FILE_FLAG_OPEN_REPARSE_POINT` (in `flags` for
+    // `open_read_only`) makes a link open as itself; without it
+    // the handle follows the link. The buffer outlives the call.
     let handle = unsafe {
         CreateFileW(
             PCWSTR::from_raw(buffer.as_ptr()),
-            FILE_GENERIC_READ.0,
+            access,
             windows::Win32::Storage::FileSystem::FILE_SHARE_MODE(
                 FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0,
             ),
             None,
             OPEN_EXISTING,
-            // FILE_FLAG_BACKUP_SEMANTICS is required to open a
-            // directory at all on this machine (access denied
-            // otherwise). Mole's C# identity reader uses the reparse
-            // flag alone and its callers run as administrators;
-            // the Rust wrapper is used by a normal user, so both
-            // flags are needed here.
             windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(flags),
             None,
         )

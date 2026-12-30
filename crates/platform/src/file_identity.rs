@@ -65,8 +65,10 @@ impl PathSnapshot {
     }
 }
 
-/// Read the identity of one path component, opening it without
-/// following a reparse point. The returned `(identity, is_link)` pair
+/// Read the identity of one path component, opening it with
+/// `FLAGS_NO_FOLLOW` (`0x02200000`: `FILE_FLAG_BACKUP_SEMANTICS` |
+/// `FILE_FLAG_OPEN_REPARSE_POINT`), so a link is read as itself.
+/// The returned `(identity, is_link)` pair
 /// carries the `FILE_ATTRIBUTE_REPARSE_POINT` bit from
 /// `GetFileInformationByHandle`.
 fn read_component_identity(path: &str) -> Result<(FileIdentity, bool), PlatformError> {

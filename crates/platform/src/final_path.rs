@@ -53,10 +53,11 @@ pub fn final_path(path: &str) -> Result<ResolvedPath, PlatformError> {
 /// already normalized (for example, a snapshot's path) do not pay for
 /// the normalization twice.
 fn resolve_existing(full: &str) -> Result<ResolvedPath, PlatformError> {
-    // Follow reparse points: the handle must refer to the entry the
-    // path leads to, or GetFinalPathNameByHandle returns the link's
-    // own spelling. Mole's resolver opens without the reparse flag
-    // for the same reason.
+    // Follow reparse points with `FLAGS_FOLLOW` (`0x02000000`:
+    // `FILE_FLAG_BACKUP_SEMANTICS` only): the handle must refer to
+    // the entry the path leads to, or GetFinalPathNameByHandle
+    // returns the link's own spelling. Mole's resolver uses the
+    // same `0x02000000` for the same reason.
     let handle = match open_following(full) {
         Ok(handle) => handle,
         Err(err) => {
@@ -137,11 +138,10 @@ pub fn resolve_safe(path: &str) -> Result<String, PlatformError> {
 
 /// Whether `path` is a junction or symbolic link: the
 /// `FILE_ATTRIBUTE_REPARSE_POINT` bit on the entry itself. The entry
-/// is opened without following the link, so a junction is judged as
-/// itself, never by its target. Port of `Test-IsReparsePoint` in
-/// Mole's `lib/core/file_ops.ps1` (line 164), which reads
-/// `Get-Item -Force` attributes; here the handle is opened with
-/// `FILE_FLAG_OPEN_REPARSE_POINT`. A missing path is not a link: the
+/// is opened with `FLAGS_NO_FOLLOW` (`0x02200000`), so a junction is
+/// judged as itself, never by its target. Port of `Test-IsReparsePoint`
+/// in Mole's `lib/core/file_ops.ps1` (line 164), which reads
+/// `Get-Item -Force` attributes. A missing path is not a link: the
 /// caller gets `Ok(false)`, and a path that exists but cannot be
 /// opened is an `Err`, so "cannot tell" is never read as "not a
 /// link".

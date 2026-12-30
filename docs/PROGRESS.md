@@ -12,6 +12,52 @@ Windows-only calls stubbed: `scripts/ci.ps1`, a try by hand, and a look at
 how smoothly 1,000 apps scroll. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Step 2a review, before step 2b
+
+Checked step 2a against the six points raised. Three things were
+wrong and are fixed; the rest already held.
+
+1. **`FILE_FLAG_BACKUP_SEMANTICS` is needed on every PC, not
+   just this one.** Mole's identity reader already uses
+   `0x02200000` (`file_ops.ps1:57`), which is
+   `FILE_FLAG_BACKUP_SEMANTICS` | `FILE_FLAG_OPEN_REPARSE_POINT`,
+   and its resolver uses `0x02000000` (`base.ps1:408`). The
+   comments in `win32.rs` and the note below that said Mole got
+   away without it as an administrator were wrong and are
+   corrected. `win32.rs` now names the two constants
+   `FLAGS_NO_FOLLOW` (`0x02200000`) and `FLAGS_FOLLOW`
+   (`0x02000000`). Flag table: `file_identity::snapshot` and
+   `final_path::is_link` open with `FLAGS_NO_FOLLOW` (the link
+   itself); `final_path` opens with `FLAGS_FOLLOW` (the only
+   open that may follow a link, for `GetFinalPathNameByHandle`);
+   `delete_entry` opens with `FLAGS_NO_FOLLOW` and checks the
+   identity on that handle.
+2. **Deleting now checks identity on the handle.** `delete_entry`
+   takes the expected `FileIdentity`; it opens with
+   `FLAGS_NO_FOLLOW`, reads volume + file ID from that handle,
+   and refuses on mismatch before any path-based delete. A
+   handle-disposition delete was tried and refused with error 5
+   on this system, so the path delete stays (as in Mole), with
+   the handle check in front of it. New test: bind an identity,
+   swap the file for another of the same name, delete must
+   refuse and the replacement must survive. The existing
+   junction test (`delete_entry_removes_only_the_link`) passes:
+   only the link goes, `target\keep.txt` survives.
+3. **Recycling is now Mole's `ITransferSource::RecycleItem`
+   port**, not `SHFileOperationW` with `FOF_ALLOWUNDO`. It
+   refuses non-fixed drives and links, runs on an STA thread,
+   and succeeds only when `RecycleItem` returns a recycled
+   item whose display name reads and the original path is
+   gone. No fallback to `delete_entry` or any other deletion.
+   The only remaining difference is `SHUpdateRecycleBinIcon`,
+   which the `windows` 0.62 bindings do not expose (cosmetic).
+
+Verified on this Windows machine (not Linux stubs): `scripts/ci.ps1`
+passes — `cargo fmt --check`, `cargo clippy --workspace
+--all-targets -- -D warnings`, and 62 app + 29 platform +
+12 core tests. `safety` is still an empty stub and nothing
+calls the wrappers yet; step 2b has not started.
+
 ## Last finished step
 
 Phase 2, step 2a: the file wrappers in `platform`. Nothing calls
@@ -26,9 +72,9 @@ the five wrappers the step named: `file_identity.rs`
 the leaf and every ancestor, leaf-first), `final_path.rs`
 (`final_path`/`resolve_safe`/`is_link`, three states: not found,
 resolved, exists-but-unresolvable), `delete_entry.rs` (one entry,
-non-recursive, read-only flag cleared and restored), and `recycle.rs`
-(`SHFileOperationW` `FO_DELETE` + `FOF_ALLOWUNDO`, fixed drives
-only, links refused, source verified gone, no fallback).
+non-recursive, read-only flag cleared and restored), and `recycle.rs` (`ITransferSource::RecycleItem` on an STA
+thread, fixed drives only, links refused, recycled item returned
+and source verified gone, no fallback).
 
 **Design call, recorded.** The step puts the delete/recycle
 primitives in `platform` while PLAN section 7 rule 1 says only
@@ -47,19 +93,20 @@ points, so a junction resolves to its target; the identity and link
 reads open *without* following, so a link is judged as itself.
 `GetFinalPathNameByHandle`'s returned size is the character count
 excluding the terminator (verified by probe). Directory opens need
-`FILE_FLAG_BACKUP_SEMANTICS` on this machine, which Mole's C# code
-gets away without as an administrator; both flags are set here. A
-non-empty folder fails a non-recursive delete and stays; a link
-is deleted as a link only; recycling verifies the source is gone.
-`SHUpdateRecycleBinIcon` is not in the `windows` 0.62 bindings and
-the SDK's shell32 import library has no entry for it, so the
-desktop icon refresh is omitted (cosmetic only; noted in `recycle.rs`).
+`FILE_FLAG_BACKUP_SEMANTICS` on every PC; Mole already sets it
+(`0x02200000` in `file_ops.ps1:57`, `0x02000000` in
+`base.ps1:408`). A non-empty folder fails a non-recursive delete
+and stays; a link is deleted as a link only; recycling verifies
+the source is gone. `SHUpdateRecycleBinIcon` is not in the
+`windows` 0.62 bindings, so the desktop icon refresh is omitted
+(cosmetic only; noted in `recycle.rs`).
 
-**Tests:** 28 in `platform`, all passing, each rule with a refused
-and an allowed case, all inside folders the test created.
-Junctions are made with `mklink` (no elevation needed) and the 8.3
-case ran for real on this volume. `scripts/ci.ps1` passes
-(fmt, clippy `-D warnings`, 62 app + 28 platform + 12 core tests).
+**Tests:** 28 in `platform` at that point, all passing, each rule
+with a refused and an allowed case, all inside folders the test
+created. Junctions are made with `mklink` (no elevation needed)
+and the 8.3 case ran for real on this volume. `scripts/ci.ps1`
+passed then (fmt, clippy `-D warnings`, 62 app + 28 platform +
+12 core tests); the 2a review above brought platform to 29.
 The `upkeepme-core` unused-dependency warning in `platform` predates
 this step and still appears in CI output.
 
