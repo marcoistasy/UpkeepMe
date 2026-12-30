@@ -52,5 +52,8 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 
 The thirteen numbered rules and the Program Files exception are built in
 Phase 2. Step 2a (the `platform` file primitives: identity, final path,
-handle disposition delete and `RecycleItem` recycle) is tested;
-`docs/PROGRESS.md` tracks the rest until Phase 2 is done.
+handle disposition delete and `RecycleItem` recycle) is tested, and
+step 2b (the `safety` path checks for rules 2 to 5 and 7, with the
+typed/resolved judging and the full protected lists) is tested.
+Exclusions, the delete/recycle door and the operation log are not
+built yet; `docs/PROGRESS.md` tracks the rest until Phase 2 is done.

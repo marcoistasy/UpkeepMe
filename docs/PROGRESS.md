@@ -4,8 +4,9 @@
 
 Phase 2: Safety. Phase 1 is approved, including the screenshots in
 `docs/screens`. Phase 0 done and approved. Step 2a (file wrappers
-in `platform`) is done; `safety` is still an empty stub and nothing
-calls the wrappers yet.
+in `platform`) and step 2b (path checks in `safety`, rules 2 to 5
+and 7) are done. Exclusions, the delete/recycle door and the log
+are not built yet.
 
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
@@ -46,6 +47,57 @@ Verified on this Windows machine: `scripts/ci.ps1` passes —
 -- -D warnings`, and the full workspace test suite (34 platform
 tests). `safety` is still an empty stub and nothing calls the
 wrappers yet; step 2b has not started.
+
+## Step 2b: path checks in `safety`
+
+Before coding, the Mole special cases were listed from
+`Test-SafePath` (`lib/core/file_ops.ps1:105`) and
+`Test-ProtectedPath`, `Test-MoleProtectedPathForm`,
+`Get-MoleProtectedPathForms` and `Test-PathHasSegment`
+(`lib/core/base.ps1`): judge the typed spelling and the resolved
+final path separately; each protected entry is compared in its
+typed and resolved forms; whole-segment, case-insensitive
+matching; trailing-dot/space aliases are trimmed and re-checked
+before being refused; alternate data streams, `GLOBALROOT` and
+bare `\\?` prefixes fail closed; an existing but unresolvable
+path is protected; the profile root is exact only; the clean-only
+list applies only under Mole's clean guard; `LocalAppData\Packages`
+is protected with a single Teams WebView `Cache` / `Code Cache` /
+`GPUCache` exception while cleaning.
+
+**What landed** (`crates/safety/src/`): `check.rs`
+(`check_path` / `check_path_with_locations`, returning a typed
+`RefusalReason` per refusal), `lists.rs`, `locations.rs`,
+`lexical.rs`. The caller states `Purpose::Cleaning` or
+`Purpose::Other`; there is no global switch, so the 40-entry
+clean-only list applies only while cleaning. `SystemLocations`
+is supplied by the caller (`from_env` reads the real
+environment), and a missing or empty Windows, Program Files,
+ProgramData, user profile or Local AppData location refuses
+everything rather than skipping its entry. Segment matching
+folds every letter with Unicode lowercasing, so
+`C:\Users\ZOË` matches `C:\Users\Zoë`. Resolution walks up to
+the longest existing prefix, so a short name or junction in a
+parent is judged even when the child does not exist yet.
+Stricter than Mole: a drive root is refused, and so is any
+folder containing a protected folder (for example `C:\Users`).
+No deletion, exclusions or log yet; `DefaultWhitelistPatterns`
+(16) belongs to step 2c.
+
+**Tests:** 19 in `safety`, each rule with a refused and a
+similar allowed case (`Microsoft\Crypto` refused,
+`Microsoft\Cryptography` allowed), plus whole-list sweeps for
+the 6 and 40 segment lists, the counts 15 / 1 / 6 / 40,
+real protected folders, 8.3 names in both directions and a
+junction into `C:\Windows`. No test deletes anything.
+Verified: `scripts/ci.ps1` passes (`cargo fmt --check`,
+`cargo clippy --workspace --all-targets -- -D warnings`, full
+workspace suite: 62 app, 36 platform, 19 safety and 12
+`upkeepme-core` tests). One gap, recorded: no deterministic
+non-destructive fixture forces an existing-but-unresolvable
+candidate in `safety`; the `Unresolvable` refusal is wired
+from `platform::final_path`, whose three states step 2a
+already covers.
 
 ## Last finished step
 
