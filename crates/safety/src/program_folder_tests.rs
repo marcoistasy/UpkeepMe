@@ -917,3 +917,292 @@ fn a_junction_child_refuses_on_content() {
         })
     ));
 }
+
+#[test]
+fn review_a_store_package_owning_the_folder_is_refused() {
+    // A Store package is a RegisteredApp with only an install
+    // location, exactly as RealInventorySource builds it. It
+    // must refuse just like an uninstall entry.
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    let inv = FakeInventory::with_apps(vec![app(
+        "Microsoft.WindowsApp_1.0.0.0_x64__package",
+        Some(&folder),
+    )]);
+    assert!(matches!(
+        check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
+        Err(ProgramFolderRefusal::OwnedByAnother { .. })
+    ));
+}
+
+#[test]
+fn review_install_location_spellings_still_own_the_folder() {
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    for spelling in [
+        format!("{folder}\\"),
+        format!(r#""{folder}""#),
+        folder.replace('\\', "/"),
+        folder.to_uppercase(),
+        folder.to_lowercase(),
+    ] {
+        let inv = FakeInventory::with_apps(vec![app("SpelledApp", Some(&spelling))]);
+        assert!(
+            matches!(
+                check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
+                Err(ProgramFolderRefusal::OwnedByAnother { .. })
+            ),
+            "install location spelling {spelling:?} must still own the folder"
+        );
+    }
+}
+
+#[test]
+fn review_install_location_through_a_junction_still_owns_the_folder() {
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    fx.file(r"Vendor\App\app.exe", "app");
+    let link = fx.tree.path("owner-link");
+    if !crate::test_support::make_junction(&link, &folder) {
+        eprintln!("SKIPPED: mklink refused junction creation");
+        return;
+    }
+    let inv = FakeInventory::with_apps(vec![app("JunctionOwner", Some(&link))]);
+    let result = check(&fx, &folder, ProgramFolderClaim::Orphan, &inv);
+    crate::test_support::remove_junction(&link);
+    assert!(
+        matches!(
+            result,
+            Err(ProgramFolderRefusal::OwnedByAnother { .. })
+        ),
+        "an owner reachable only through its final spelling must refuse, got {result:?}"
+    );
+}
+
+#[test]
+fn review_icon_with_an_index_suffix_and_quotes_still_owns_the_folder() {
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    for icon in [
+        format!(r#""{folder}\app.ico,0""#),
+        format!(r"{folder}\app.ico,1"),
+    ] {
+        let inv = FakeInventory::with_apps(vec![app_with("IconApp", None, Some(&icon), None, None)]);
+        assert!(
+            matches!(
+                check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
+                Err(ProgramFolderRefusal::IconPointsInside { .. })
+            ),
+            "icon {icon:?} must own the folder"
+        );
+    }
+}
+
+#[test]
+fn review_quiet_command_and_unquoted_command_still_own_the_folder() {
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    let quiet = format!(r#""{folder}\unins.exe" /SILENT"#);
+    let inv = FakeInventory::with_apps(vec![app_with("QuietApp", None, None, None, Some(&quiet))]);
+    assert!(matches!(
+        check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
+        Err(ProgramFolderRefusal::CommandPointsInside { .. })
+    ));
+    // An unquoted first token, and a folder named as an argument.
+    let inv = FakeInventory::with_apps(vec![app_with(
+        "UnquotedApp",
+        None,
+        None,
+        Some(&format!("{folder}\\uninstall.exe /quiet")),
+        None,
+    )]);
+    assert!(matches!(
+        check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
+        Err(ProgramFolderRefusal::CommandPointsInside { .. })
+    ));
+    let inv = FakeInventory::with_apps(vec![app_with(
+        "ArgApp",
+        None,
+        None,
+        Some(&format!(r#"C:\Tools\unins.exe --dir "{folder}""#)),
+        None,
+    )]);
+    assert!(matches!(
+        check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
+        Err(ProgramFolderRefusal::CommandPointsInside { .. })
+    ));
+}
+
+#[test]
+fn review_the_folder_itself_as_a_junction_is_refused() {
+    let fx = Fixture::make();
+    // The target stays inside the fake Program Files, so the
+    // spelling checks pass and the link check itself fires.
+    let target = fx.dir(r"Vendor\RealApp");
+    fx.file(r"Vendor\App\app.exe", "app");
+    let link = folder_dir(&fx, r"Vendor\LinkApp");
+    if !crate::test_support::make_junction(&link, &target) {
+        eprintln!("SKIPPED: mklink refused junction creation");
+        return;
+    }
+    let result = check(&fx, &link, ProgramFolderClaim::Orphan, &FakeInventory::new());
+    crate::test_support::remove_junction(&link);
+    assert_eq!(
+        result,
+        Err(ProgramFolderRefusal::IsLink { path: link })
+    );
+}
+
+#[test]
+fn review_a_candidate_through_a_junction_whose_final_spelling_is_outside_is_refused() {
+    let fx = Fixture::make();
+    let outside = fx.tree.dir("outside-app");
+    fx.file(r"outside-app\app.exe", "app");
+    let link = fx.tree.path(r"Program Files\link");
+    if !crate::test_support::make_junction(&link, &outside) {
+        eprintln!("SKIPPED: mklink refused junction creation");
+        return;
+    }
+    let candidate = format!(r"{link}\app.exe");
+    let candidate_dir = format!(r"{link}");
+    let result = check(&fx, &candidate_dir, ProgramFolderClaim::Orphan, &FakeInventory::new());
+    crate::test_support::remove_junction(&link);
+    assert!(
+        matches!(
+            result,
+            Err(ProgramFolderRefusal::NotInsideProgramFiles { .. })
+                | Err(ProgramFolderRefusal::IsLink { .. })
+        ),
+        "a candidate whose final spelling leaves Program Files must refuse, got {result:?}"
+    );
+    let _ = candidate;
+}
+
+#[test]
+fn review_trailing_dot_spelling_of_a_program_folder_is_refused() {
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    assert!(matches!(
+        check(
+            &fx,
+            &format!("{folder}."),
+            ProgramFolderClaim::Orphan,
+            &FakeInventory::new()
+        ),
+        Err(ProgramFolderRefusal::Path(RefusalReason::UnsafeAlias))
+    ));
+    assert!(matches!(
+        check(
+            &fx,
+            &format!("{folder} "),
+            ProgramFolderClaim::Orphan,
+            &FakeInventory::new()
+        ),
+        Err(ProgramFolderRefusal::Path(RefusalReason::UnsafeAlias))
+    ));
+}
+
+#[test]
+fn review_game_record_and_virtual_disk_files_refuse_on_content() {
+    for name in ["goggame-123.info", "galaxy-2.0.db", "disk.VHD"] {
+        let fx = Fixture::make();
+        let folder = fx.dir(r"Vendor\App");
+        fx.file(&format!(r"Vendor\App\{name}"), "data");
+        assert!(
+            matches!(
+                check(&fx, &folder, ProgramFolderClaim::Orphan, &FakeInventory::new()),
+                Err(ProgramFolderRefusal::ContentNotFree {
+                    reason: ContentRefusal::MediaFile { .. },
+                    ..
+                })
+            ),
+            "{name} must refuse on content"
+        );
+    }
+    // `libraryfolder.vdf` refuses earlier, as a Steam library
+    // root, before the content check runs.
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    fx.file(r"Vendor\App\libraryfolder.vdf", "data");
+    assert!(matches!(
+        check(&fx, &folder, ProgramFolderClaim::Orphan, &FakeInventory::new()),
+        Err(ProgramFolderRefusal::SteamLibrary { .. })
+    ));
+    // A game folder one level below the root is seen in the
+    // immediate child directories.
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    fx.dir(r"Vendor\App\data\saves");
+    assert!(matches!(
+        check(&fx, &folder, ProgramFolderClaim::Orphan, &FakeInventory::new()),
+        Err(ProgramFolderRefusal::ContentNotFree {
+            reason: ContentRefusal::GameFolder { .. },
+            ..
+        })
+    ));
+}
+
+#[test]
+fn review_exactly_256_child_folders_is_allowed() {
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    for n in 0..256 {
+        fx.dir(&format!(r"Vendor\App\sub{n}"));
+    }
+    check(&fx, &folder, ProgramFolderClaim::Orphan, &FakeInventory::new())
+        .expect("257 folders in total, including the root, is the limit, not over it");
+}
+
+#[test]
+fn review_recycle_refuses_when_the_root_itself_is_excluded() {
+    let fx = Fixture::with_setup(|tree| {
+        let excluded = tree.path(r"Program Files\Vendor\App");
+        vec![excluded]
+    });
+    let folder = folder_dir(&fx, r"Vendor\App");
+    fx.file(r"Vendor\App\app.exe", "app");
+    let permission = check(
+        &fx,
+        &folder,
+        ProgramFolderClaim::Orphan,
+        &FakeInventory::new(),
+    )
+    .expect("check must pass: exclusions apply at recycle, not at check");
+    let err = recycle(&fx, permission).expect_err("excluded root must block the recycle");
+    assert_eq!(
+        err,
+        ProgramFolderError::Removal(RemovalError::Refused(RefusalReason::Excluded))
+    );
+    assert!(fx.exists(r"Vendor\App"), "folder must be kept");
+}
+
+#[test]
+fn review_orphan_claim_does_not_require_an_uninstall_entry() {
+    let fx = Fixture::make();
+    fx.file(r"Vendor\App\app.exe", "app");
+    let inv = FakeInventory::new();
+    inv.set_state(
+        &leftover_key(),
+        present(Some("Still Installed"), Some("unins.exe"), None),
+    );
+    // The entry is present, but an orphan claim makes no
+    // leftover claim, and no registered app owns the folder.
+    check(
+        &fx,
+        &folder_dir(&fx, r"Vendor\App"),
+        ProgramFolderClaim::Orphan,
+        &inv,
+    )
+    .expect("orphan check must not consult the leftover entry");
+}
+
+#[test]
+fn review_reserved_install_location_is_unresolvable_and_refuses() {
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    let inv = FakeInventory::with_apps(vec![app("ReservedApp", Some(r"D:\Safe\NUL"))]);
+    assert!(matches!(
+        check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
+        Err(ProgramFolderRefusal::InstallPathUnresolvable { .. })
+    ));
+}
