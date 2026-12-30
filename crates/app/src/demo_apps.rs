@@ -6,6 +6,8 @@
 
 use upkeepme_core::demo::{DemoApp, demo_apps, format_size};
 
+use crate::demo_state::DemoState;
+use crate::rows::matches;
 use crate::{AppRecord, MainWindow};
 use slint::Model;
 use slint::ModelRc;
@@ -27,11 +29,18 @@ pub struct AppsController {
     // Each step of the range starts again from these, so going back
     // unticks rows and earlier ticks are kept. `None` between ranges.
     range_base: Option<Vec<bool>>,
+    // Apps a demo run has uninstalled. Their places in `apps` stay, so
+    // every other index keeps its meaning.
+    gone: Vec<bool>,
+    // `--demo-state`: which scan state the page opens in.
+    state: DemoState,
 }
 
 impl AppsController {
-    pub fn new() -> Self {
+    pub fn new(state: DemoState) -> Self {
         Self {
+            state,
+            gone: vec![false; 1000],
             apps: demo_apps(),
             selected: vec![false; 1000],
             sort_key: 0,
@@ -76,7 +85,11 @@ impl AppsController {
             .apps
             .iter()
             .enumerate()
-            .filter(|(_, app)| self.matches(app, &query, window))
+            .take(self.found())
+            .filter(|(index, app)| {
+                let unread = self.state == DemoState::Partial && app.source == "Steam";
+                !self.gone[*index] && !unread && self.matches(app, &query, window)
+            })
             .map(|(index, _)| index)
             .collect();
         indices.sort_by(|&a, &b| {
@@ -96,10 +109,7 @@ impl AppsController {
     }
 
     fn matches(&self, app: &DemoApp, query: &str, window: &MainWindow) -> bool {
-        if !query.is_empty()
-            && !app.name.to_lowercase().starts_with(query)
-            && !app.publisher.to_lowercase().starts_with(query)
-        {
+        if !matches(query, &[&app.name, &app.publisher]) {
             return false;
         }
         if window.get_filter_store() && app.source != "Store" {
@@ -155,10 +165,21 @@ impl AppsController {
             version: app.version.clone().into(),
             size: format_size(app.size_bytes).into(),
             installed: app.installed.clone().into(),
-            tag: app.tag.clone().into(),
+            tag: match (app.locked, app.tag.as_str()) {
+                (true, _) => "Locked",
+                (false, "Locked") => "",
+                (false, tag) => tag,
+            }
+            .into(),
             source: app.source.clone().into(),
             folder: format!("C:\\Program Files\\{}", app.name).into(),
             removal: removal.into(),
+            startup: if app.running {
+                "Starts with Windows"
+            } else {
+                "Does not start with Windows"
+            }
+            .into(),
             locked: app.locked,
             quiet: app.quiet,
             icon_letter: app.icon_letter.clone().into(),
@@ -193,7 +214,8 @@ impl AppsController {
         let (position, id) = self.cursor_position(window);
         window.set_cursor_index(position);
         window.set_cursor_id(id);
-        window.set_total_count(self.apps.len() as i32);
+        window.set_total_count(self.installed() as i32);
+        window.set_scan_state(self.scan_state(indices.len()));
         window.set_apps(ModelRc::new(VecModel::from(records)));
         // The new list starts at the top; ask it to show the focused
         // row again.
@@ -227,16 +249,76 @@ impl AppsController {
         };
         window.set_selected_summary(summary.into());
         window.set_selected_count(count as i32);
-        window.set_has_hidden_selection(self.has_hidden_selection(window));
+        window.set_hidden_count(self.hidden_selection(window) as i32);
     }
 
-    fn has_hidden_selection(&self, window: &MainWindow) -> bool {
-        let visible: Vec<usize> = self.visible(window);
-        self.selected
+    fn hidden_selection(&self, window: &MainWindow) -> usize {
+        let mut shown = vec![false; self.apps.len()];
+        for index in self.visible(window) {
+            shown[index] = true;
+        }
+        self.ticked().filter(|(index, _)| !shown[*index]).count()
+    }
+
+    /// How many apps the pretend scan has found.
+    fn found(&self) -> usize {
+        match self.state {
+            DemoState::Empty | DemoState::Failed => 0,
+            DemoState::Scanning => 13,
+            _ => self.apps.len(),
+        }
+    }
+
+    fn scan_state(&self, shown: usize) -> i32 {
+        let state = self.state.apps_state();
+        if shown == 0 && self.found() > 0 {
+            3
+        } else {
+            state
+        }
+    }
+
+    pub fn installed(&self) -> usize {
+        let found = self.gone.iter().take(self.found());
+        found.filter(|gone| !**gone).count()
+    }
+
+    pub fn unused_folders(&self) -> usize {
+        let left = |index: &usize| !self.gone[*index] && self.apps[*index].unused_folder;
+        (0..self.apps.len()).filter(left).count()
+    }
+
+    pub fn ticked(&self) -> impl Iterator<Item = (usize, &DemoApp)> {
+        self.apps
             .iter()
             .enumerate()
-            .filter(|(_, s)| **s)
-            .any(|(index, _)| !visible.contains(&index))
+            .filter(|(index, _)| self.selected[*index])
+    }
+
+    /// A demo run uninstalled this app.
+    pub fn removed(&mut self, index: usize) {
+        self.deselect(index);
+        self.gone[index] = true;
+    }
+
+    /// Restart as administrator, which the demo only pretends to do.
+    pub fn on_admin(&mut self, window: &MainWindow) {
+        self.state = DemoState::Results;
+        self.refresh(window);
+    }
+
+    /// Lock or unlock one app from its details. A locked app cannot stay
+    /// ticked.
+    pub fn on_lock(&mut self, visible_index: i32, window: &MainWindow) {
+        let Some(&index) = self.visible(window).get(visible_index as usize) else {
+            return;
+        };
+        self.apps[index].locked = !self.apps[index].locked;
+        if self.apps[index].locked {
+            self.deselect(index);
+        }
+        self.cursor_app = Some(index);
+        self.refresh(window);
     }
 
     pub fn on_search_changed(&mut self, window: &MainWindow) {
@@ -263,11 +345,8 @@ impl AppsController {
     }
 
     pub fn on_rescan_requested(&mut self, window: &MainWindow) {
-        // Demo mode: a rescan reloads the same deterministic data.
-        window.set_scan_state(0);
-        window.set_scan_message("Scanning for apps...".into());
-        window.set_scan_state(1);
-        window.set_scan_message(String::new().into());
+        // Demo mode: a rescan finds the same invented apps again.
+        self.state = DemoState::Results;
         self.refresh(window);
     }
 
@@ -339,7 +418,6 @@ impl AppsController {
     pub fn on_clear(&mut self, window: &MainWindow) {
         self.range_base = None;
         self.selected.fill(false);
-        window.set_tray_mode(false);
         self.refresh_ticks(window);
     }
 
@@ -353,13 +431,6 @@ impl AppsController {
         self.anchor = Some(app_index);
         self.range_base = None;
     }
-
-    pub fn on_details(&self, _index: i32, _window: &MainWindow) {
-        // The page shows the panel from its own state; Rust has
-        // nothing to compute for a demo.
-    }
-
-    pub fn on_details_closed(&self, _window: &MainWindow) {}
 }
 
 /// The position of the focused app in the visible list, or 0 when

@@ -11,16 +11,22 @@ use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, Model, SharedString};
 use std::time::Duration;
 
-struct App {
-    window: MainWindow,
+pub(crate) struct App {
+    pub(crate) window: MainWindow,
 }
 
 impl App {
     fn start() -> Self {
-        init_no_event_loop();
+        Self::start_in(crate::demo_state::DemoState::Results)
+    }
+
+    pub(crate) fn start_in(state: crate::demo_state::DemoState) -> Self {
+        // Once per thread: a test may open the window more than once.
+        thread_local!(static BACKEND: () = init_no_event_loop());
+        BACKEND.with(|_| ());
         let window = MainWindow::new().expect("the window builds");
         window.set_demo_mode(true);
-        crate::wire_demo(&window);
+        crate::demo::wire(&window, state);
         window
             .window()
             .set_size(slint::LogicalSize::new(1180.0, 760.0));
@@ -31,15 +37,16 @@ impl App {
     }
 
     /// Lets `changed` handlers, layout and animations finish.
-    fn settle(&self) {
+    pub(crate) fn settle(&self) {
         for _ in 0..4 {
             mock_elapsed_time(Duration::from_millis(100));
             // Walking the tree creates the rows the list now shows.
             let _ = ElementHandle::find_by_element_type_name(&self.window, "AppRow").count();
+            let _ = ElementHandle::find_by_element_type_name(&self.window, "ListRow").count();
         }
     }
 
-    fn send(&self, text: SharedString, pressed: bool) {
+    pub(crate) fn send(&self, text: SharedString, pressed: bool) {
         self.window.window().dispatch_event(if pressed {
             WindowEvent::KeyPressed { text }
         } else {
@@ -47,21 +54,21 @@ impl App {
         });
     }
 
-    fn press(&self, key: impl Into<SharedString>) {
+    pub(crate) fn press(&self, key: impl Into<SharedString>) {
         let key = key.into();
         self.send(key.clone(), true);
         self.send(key, false);
         self.settle();
     }
 
-    fn press_with(&self, modifier: Key, key: impl Into<SharedString>) {
+    pub(crate) fn press_with(&self, modifier: Key, key: impl Into<SharedString>) {
         self.send(modifier.into(), true);
         self.press(key);
         self.send(modifier.into(), false);
         self.settle();
     }
 
-    fn type_text(&self, text: &str) {
+    pub(crate) fn type_text(&self, text: &str) {
         for letter in text.chars() {
             self.press(letter);
         }
@@ -130,7 +137,7 @@ impl App {
         y >= top - 0.5 && y + row.size().height <= bottom + 0.5
     }
 
-    fn click(&self, element: &ElementHandle) {
+    pub(crate) fn click(&self, element: &ElementHandle) {
         element.mock_single_click(PointerEventButton::Left);
         self.settle();
     }
@@ -411,8 +418,14 @@ fn review_keeps_the_focus_and_gives_it_back() {
 #[test]
 fn ticking_to_finished_needs_no_mouse() {
     let app = App::start();
-    app.press(Key::DownArrow);
-    app.press(" ");
+    // PrintHub leaves things behind, and Lumen always fails.
+    for name in ["printhub", "lumen photo"] {
+        app.press_with(Key::Control, "f");
+        app.press_with(Key::Control, "a");
+        app.type_text(name);
+        app.tab_to_list();
+        app.press(" ");
+    }
     app.press_with(Key::Control, Key::Return);
     // One remove button per item, the switch, Back, then Run.
     let items = app.window.get_uninstall_items().row_count()
@@ -455,7 +468,7 @@ fn the_menu_and_review_are_drawn_inside_the_window() {
     app.settle();
     // The menu ends 32 px from the right edge, under the Filter
     // button; its second row is "Steam games".
-    let position = slint::LogicalPosition::new(1000.0, 120.0);
+    let position = slint::LogicalPosition::new(1000.0, 104.0);
     let button = PointerEventButton::Left;
     let window = app.window.window();
     window.dispatch_event(WindowEvent::PointerPressed { position, button });

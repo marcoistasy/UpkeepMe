@@ -63,6 +63,7 @@
    "warning": "",
    "icon-letter": "f",
    "app": false,
+   "icon": "file",
    "id": -1
   },
   {
@@ -72,6 +73,7 @@
    "warning": "",
    "icon-letter": "o",
    "app": false,
+   "icon": "file",
    "id": -2
   }
  ],
@@ -83,6 +85,7 @@
    "warning": "",
    "icon-letter": "T",
    "app": false,
+   "icon": "folder",
    "id": -3
   },
   {
@@ -92,6 +95,7 @@
    "warning": "",
    "icon-letter": "B",
    "app": false,
+   "icon": "folder",
    "id": -4
   },
   {
@@ -101,6 +105,7 @@
    "warning": "",
    "icon-letter": "P",
    "app": false,
+   "icon": "folder",
    "id": -5
   }
  ],

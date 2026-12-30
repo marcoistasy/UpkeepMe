@@ -17,6 +17,14 @@ UpkeepMe ports behaviour from [Bulk Crap Uninstaller](https://github.com/Klocman
 version 2.0. See [licenses/Apache-2.0.txt](../licenses/Apache-2.0.txt) and
 [licenses/BCU-NOTICE.txt](../licenses/BCU-NOTICE.txt).
 
+## Chivo
+
+The app's text uses [Chivo](https://github.com/Omnibus-Type/Chivo), copyright
+2019 The Chivo Project Authors, under the SIL Open Font License 1.1. See
+[licenses/Chivo-OFL.txt](../licenses/Chivo-OFL.txt). The three files in
+`crates/app/ui/fonts` are fixed weights (400, 500 and 600) made from the
+project's variable font.
+
 ## Slint
 
 The user interface is built with [Slint](https://slint.dev), licensed under

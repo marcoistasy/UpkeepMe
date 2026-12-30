@@ -1,0 +1,228 @@
+// Everything that opens over a page: the tray's item list, Review, Run,
+// Finished and the one confirmation the app has. The window places this
+// once, above whichever page is showing.
+
+import { Theme } from "theme.slint";
+import { Label, Button, Sheet, OverlayScope } from "controls.slint";
+import { IconName } from "icons.slint";
+import { ReviewSheet, ReviewItem } from "review.slint";
+import { RunView, FinishedView, RunItem, RunStatus, RunCommand, FailureItem, LeftoverItem, FinishedStatus, FinishedCommand } from "run.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// What Esc, Back and the outside of a layer do.
+export enum Layer { tray-list, review, confirm }
+
+export struct ConfirmView {
+    title: string,
+    message: string,
+    action: string,
+    keep: string,
+}
+
+export component Overlays {
+    in property <[ReviewItem]> uninstall-items;
+    in property <[ReviewItem]> recycle-items;
+    in property <[ReviewItem]> holding-items;
+    in property <[ReviewItem]> permanent-items;
+    in property <string> review-total;
+    in property <string> uninstall-total;
+    in property <string> recycle-total;
+    in property <string> holding-total;
+    in property <string> permanent-total;
+    in property <string> permanent-note;
+    in property <string> run-label;
+    in-out property <bool> restore-point;
+    in property <bool> review-shown;
+
+    in property <[RunItem]> run-items;
+    in property <RunStatus> run-status;
+    in property <bool> run-shown;
+
+    in property <FinishedStatus> finished-status;
+    in property <[FailureItem]> finished-failures;
+    in property <[LeftoverItem]> finished-leftovers;
+    in property <bool> finished-shown;
+
+    in property <bool> tray-list-shown;
+    in property <ConfirmView> confirm;
+    in property <bool> confirm-shown;
+
+    callback close-requested(Layer);
+    // Fires when the last layer has gone and the page can have the
+    // focus back.
+    callback all-closed();
+    callback remove-requested(int);
+    callback run-requested();
+    callback run-command(RunCommand, int);
+    callback finished-command(FinishedCommand, int);
+    callback confirmed();
+
+    function layer-closed() {
+        if !root.review-shown && !root.run-shown && !root.finished-shown && !root.tray-list-shown && !root.confirm-shown {
+            root.all-closed();
+        }
+    }
+
+    // The tray's own list, sitting on the tray. A click outside closes it.
+    OverlayScope {
+        shown: root.tray-list-shown;
+        escaped => { root.close-requested(Layer.tray-list); }
+        closed => { root.layer-closed(); }
+
+        TouchArea { clicked => { root.close-requested(Layer.tray-list); } }
+
+        Rectangle {
+            x: Theme.space-16;
+            y: parent.height - self.height - Theme.space-8;
+            width: Theme.field-width;
+            height: min(Theme.popup-height, root.height - Theme.space-32, (root.uninstall-items.length + root.recycle-items.length + root.holding-items.length + root.permanent-items.length) * Theme.sheet-row-height + Theme.space-16);
+            background: Theme.raised;
+            border-width: Theme.hairline;
+            border-color: Theme.line-on-raised;
+            border-radius: Theme.radius-panel;
+            drop-shadow-blur: Theme.space-16;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-offset-y: Theme.space-4;
+
+            TouchArea { }
+
+            ScrollView {
+                width: 100%;
+                height: 100%;
+                content-width: self.visible-width;
+
+                VerticalLayout {
+                    padding: Theme.space-8;
+                    alignment: LayoutAlignment.start;
+
+                    for group in [root.uninstall-items, root.recycle-items, root.holding-items, root.permanent-items] : VerticalLayout {
+                        for item in group : HorizontalLayout {
+                            height: Theme.sheet-row-height;
+                            padding-left: Theme.space-8;
+                            spacing: Theme.space-8;
+
+                            Label { text: item.name; horizontal-stretch: 1; overflow: TextOverflow.elide; }
+                            Label { text: item.size; label-color: Theme.muted; right-aligned: true; }
+
+                            VerticalLayout {
+                                alignment: LayoutAlignment.center;
+
+                                Button {
+                                    icon: IconName.close;
+                                    link: true;
+                                    label: "Remove " + item.name + " from the tray";
+                                    control-height: Theme.min-touch;
+                                    clicked => { root.remove-requested(item.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    OverlayScope {
+        shown: root.review-shown;
+        escaped => { root.close-requested(Layer.review); }
+        closed => { root.layer-closed(); }
+
+        ReviewSheet {
+            width: 100%;
+            height: 100%;
+            uninstall-items: root.uninstall-items;
+            recycle-items: root.recycle-items;
+            holding-items: root.holding-items;
+            permanent-items: root.permanent-items;
+            total-size: root.review-total;
+            uninstall-total: root.uninstall-total;
+            recycle-total: root.recycle-total;
+            holding-total: root.holding-total;
+            permanent-total: root.permanent-total;
+            permanent-note: root.permanent-note;
+            run-label: root.run-label;
+            restore-point <=> root.restore-point;
+            remove-requested(id) => { root.remove-requested(id); }
+            back-requested => { root.close-requested(Layer.review); }
+            run-requested => { root.run-requested(); }
+        }
+    }
+
+    OverlayScope {
+        shown: root.run-shown;
+        closed => { root.layer-closed(); }
+
+        RunView {
+            width: 100%;
+            height: 100%;
+            items: root.run-items;
+            status: root.run-status;
+            command(what, index) => { root.run-command(what, index); }
+        }
+    }
+
+    OverlayScope {
+        shown: root.finished-shown;
+        closed => { root.layer-closed(); }
+
+        FinishedView {
+            width: 100%;
+            height: 100%;
+            status: root.finished-status;
+            failures: root.finished-failures;
+            leftovers: root.finished-leftovers;
+            command(what, index) => { root.finished-command(what, index); }
+        }
+    }
+
+    // Deleting held installer files: one question for the whole batch.
+    OverlayScope {
+        shown: root.confirm-shown;
+        escaped => { root.close-requested(Layer.confirm); }
+        closed => { root.layer-closed(); }
+
+        Rectangle { background: Theme.shadow; }
+        TouchArea { }
+
+        Sheet {
+            shown: true;
+            sheet-width: Theme.field-width + Theme.space-32 * 2;
+            sheet-height: confirm-layout.preferred-height;
+            sheet-x: (root.width - self.sheet-width) / 2;
+            sheet-y: (root.height - self.sheet-height) / 2;
+
+            confirm-layout := VerticalLayout {
+                padding: Theme.space-24;
+                spacing: Theme.space-12;
+
+                Label { text: root.confirm.title; role: 2; }
+
+                Text {
+                    text: root.confirm.message;
+                    font-family: Theme.font-family;
+                    font-size: Theme.size-body;
+                    color: Theme.ink;
+                    wrap: TextWrap.word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: LayoutAlignment.end;
+                    padding-top: Theme.space-8;
+                    spacing: Theme.space-16;
+
+                    Button {
+                        text: root.confirm.keep;
+                        link: true;
+                        clicked => { root.close-requested(Layer.confirm); }
+                    }
+
+                    Button {
+                        text: root.confirm.action;
+                        primary: true;
+                        clicked => { root.confirmed(); }
+                    }
+                }
+            }
+        }
+    }
+}

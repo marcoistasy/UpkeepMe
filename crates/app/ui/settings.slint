@@ -1,0 +1,330 @@
+// Settings: one left-aligned column of choices. Every change applies at
+// once and is kept in memory in demo mode; nothing is written to disk.
+
+import { Theme } from "theme.slint";
+import { Label, Button, Switch, Tabs, SearchField } from "controls.slint";
+import { Icon, IconName } from "icons.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export enum SettingKey { theme, compact, source, program-folder, exclusion, project-folder, parallel, restore-point, log-folder }
+
+export struct SettingSwitch {
+    name: string,
+    on: bool,
+}
+
+export struct SettingsView {
+    theme: int,
+    compact: bool,
+    sources: [SettingSwitch],
+    program-folders: [string],
+    exclusions: [string],
+    project-folders: [string],
+    parallel: int,
+    restore-point: bool,
+    log-folder: string,
+    // Which path field the last problem belongs to, and what to do.
+    error-key: SettingKey,
+    error: string,
+}
+
+component SettingText inherits VerticalLayout {
+    in property <string> title;
+    in property <string> detail;
+
+    horizontal-stretch: 1;
+    alignment: LayoutAlignment.center;
+    spacing: Theme.space-4;
+
+        Text {
+            text: root.title;
+            font-family: Theme.font-family;
+            font-size: Theme.size-body;
+            font-weight: Theme.weight-medium;
+            color: Theme.ink;
+            wrap: TextWrap.word-wrap;
+        }
+
+        if root.detail != "" : Text {
+            text: root.detail;
+            font-family: Theme.font-family;
+            font-size: Theme.size-secondary;
+            color: Theme.muted;
+            wrap: TextWrap.word-wrap;
+        }
+}
+
+component SwitchSetting {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> on;
+
+    callback toggled(bool);
+
+    min-height: Theme.min-touch;
+    vertical-stretch: 0;
+
+    HorizontalLayout {
+        spacing: Theme.space-24;
+
+        SettingText { title: root.title; detail: root.detail; }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            Switch {
+                label: root.title;
+                checked: root.on;
+                controlled: true;
+                toggled(value) => { root.toggled(value); }
+            }
+        }
+    }
+}
+
+component ChoiceSetting {
+    in property <string> title;
+    in property <string> detail;
+    in property <[string]> choices;
+    in-out property <int> current;
+
+    callback chosen(int);
+
+    HorizontalLayout {
+        spacing: Theme.space-24;
+
+        SettingText { title: root.title; detail: root.detail; }
+
+        Tabs {
+            label: root.title;
+            labels: root.choices;
+            current <=> root.current;
+            changed(index) => { root.chosen(index); }
+        }
+    }
+}
+
+// FolderSetting: a list of folders with a Remove button each, and a
+// field to add one. With `single`, the field replaces the one folder.
+component FolderSetting {
+    in property <string> title;
+    in property <string> detail;
+    in property <[string]> folders;
+    in property <string> placeholder;
+    in property <string> error;
+    in property <bool> single: false;
+
+    callback added(string);
+    callback removed(int);
+
+    function add() {
+        root.added(field.text);
+        if root.error == "" {
+            field.text = "";
+        }
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-8;
+
+        SettingText { title: root.title; detail: root.detail; }
+
+        for folder[index] in root.folders : HorizontalLayout {
+            height: Theme.min-touch;
+            spacing: Theme.space-8;
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+                Icon { name: IconName.folder; stroke-color: Theme.muted; }
+            }
+
+            Label { text: folder; horizontal-stretch: 1; overflow: TextOverflow.elide; }
+
+            if !root.single : Button {
+                icon: IconName.close;
+                link: true;
+                label: "Remove " + folder;
+                control-height: Theme.min-touch;
+                clicked => { root.removed(index); }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: LayoutAlignment.start;
+            spacing: Theme.space-8;
+
+            field := SearchField {
+                search-icon: false;
+                width: Theme.field-width;
+                height: Theme.min-touch;
+                placeholder: root.placeholder;
+                accepted => { root.add(); }
+            }
+
+            Button {
+                text: root.single ? "Change" : "Add";
+                label: (root.single ? "Change " : "Add to ") + root.title;
+                control-height: Theme.min-touch;
+                clicked => { root.add(); }
+            }
+        }
+
+        if root.error != "" : Label {
+            text: root.error;
+            role: 1;
+            label-color: Theme.rust;
+        }
+    }
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+
+    spacing: Theme.space-16;
+
+    VerticalLayout {
+        spacing: Theme.space-8;
+        Label { text: root.title; role: 2; }
+        Rectangle { height: Theme.hairline; background: Theme.line; }
+    }
+
+    @children
+}
+
+export component SettingsPage {
+    in property <SettingsView> view;
+
+    callback number-changed(SettingKey, int);
+    callback folder-added(SettingKey, string);
+    callback folder-removed(SettingKey, int);
+
+    pure function error-for(key: SettingKey) -> string {
+        return root.view.error-key == key ? root.view.error : "";
+    }
+
+    init => { scope.focus(); }
+    forward-focus: scope;
+
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+
+        ScrollView {
+            width: 100%;
+            height: 100%;
+            content-width: self.visible-width;
+
+            HorizontalLayout {
+                alignment: LayoutAlignment.start;
+                padding: Theme.content-padding;
+                padding-top: Theme.space-16;
+
+                VerticalLayout {
+                    width: Theme.text-width;
+                    spacing: Theme.space-32;
+                    alignment: LayoutAlignment.start;
+
+                    Label { text: "Settings"; role: 3; }
+
+                    Section {
+                        title: "Appearance";
+
+                        ChoiceSetting {
+                            title: "Theme";
+                            choices: ["Same as Windows", "Light", "Dark"];
+                            current: root.view.theme;
+                            chosen(index) => { root.number-changed(SettingKey.theme, index); }
+                        }
+
+                        SwitchSetting {
+                            title: "Compact rows";
+                            detail: "Fits more on screen in every list.";
+                            on: root.view.compact;
+                            toggled(value) => { root.number-changed(SettingKey.compact, value ? 1 : 0); }
+                        }
+                    }
+
+                    Section {
+                        title: "Finding apps";
+
+                        VerticalLayout {
+                            spacing: Theme.space-4;
+
+                            for source[index] in root.view.sources : SwitchSetting {
+                                title: source.name;
+                                on: source.on;
+                                toggled(value) => { root.number-changed(SettingKey.source, index); }
+                            }
+                        }
+
+                        FolderSetting {
+                            title: "Extra program folders";
+                            detail: "UpkeepMe also looks here for apps that Windows does not list.";
+                            placeholder: "Such as D:\\Portable";
+                            folders: root.view.program-folders;
+                            error: root.error-for(SettingKey.program-folder);
+                            added(path) => { root.folder-added(SettingKey.program-folder, path); }
+                            removed(index) => { root.folder-removed(SettingKey.program-folder, index); }
+                        }
+                    }
+
+                    Section {
+                        title: "Cleaning";
+
+                        FolderSetting {
+                            title: "Exclusions";
+                            detail: "UpkeepMe never deletes these folders or anything inside them.";
+                            placeholder: "Such as D:\\Work";
+                            folders: root.view.exclusions;
+                            error: root.error-for(SettingKey.exclusion);
+                            added(path) => { root.folder-added(SettingKey.exclusion, path); }
+                            removed(index) => { root.folder-removed(SettingKey.exclusion, index); }
+                        }
+
+                        FolderSetting {
+                            title: "Project folders";
+                            detail: "The Projects tab looks here for build folders.";
+                            placeholder: "Such as C:\\Code";
+                            folders: root.view.project-folders;
+                            error: root.error-for(SettingKey.project-folder);
+                            added(path) => { root.folder-added(SettingKey.project-folder, path); }
+                            removed(index) => { root.folder-removed(SettingKey.project-folder, index); }
+                        }
+                    }
+
+                    Section {
+                        title: "Uninstalling";
+
+                        ChoiceSetting {
+                            title: "Apps to uninstall at the same time";
+                            detail: "With more than one, apps that would get in each other's way still wait.";
+                            choices: ["1", "2", "3", "4"];
+                            current: root.view.parallel - 1;
+                            chosen(index) => { root.number-changed(SettingKey.parallel, index + 1); }
+                        }
+
+                        SwitchSetting {
+                            title: "Create a restore point before each run";
+                            detail: "You can still change this in Review.";
+                            on: root.view.restore-point;
+                            toggled(value) => { root.number-changed(SettingKey.restore-point, value ? 1 : 0); }
+                        }
+                    }
+
+                    Section {
+                        title: "Log";
+
+                        FolderSetting {
+                            title: "Log folder";
+                            detail: "Every change UpkeepMe makes is written here.";
+                            placeholder: "Full path of another folder";
+                            single: true;
+                            folders: [root.view.log-folder];
+                            error: root.error-for(SettingKey.log-folder);
+                            added(path) => { root.folder-added(SettingKey.log-folder, path); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

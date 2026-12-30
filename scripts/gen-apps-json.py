@@ -77,9 +77,10 @@ def make_apps():
             "source": source,
             "folder": f"C:\\Program Files\\{name}",
             "removal": "Locked. Unlock from its details to change this." if tag == "Locked"
-            else ("Handled by Steam" if source == "Steam" else "Quietly"),
+            else ("Handled by Steam" if source == "Steam"
+                  else "Opens its own window" if name == "PrintHub Companion" else "Quietly"),
             "locked": tag == "Locked",
-            "quiet": tag != "Locked",
+            "quiet": tag != "Locked" and name != "PrintHub Companion",
             "icon-letter": letter,
             "selected": False,
         })
@@ -154,62 +155,6 @@ LEFTOVERS = [
 ]
 
 
-def run_item(name, size, letter, app):
-    return {
-        "name": name,
-        "size": format_size(size),
-        "icon-letter": letter,
-        "app": app,
-    }
-
-
-def make_run_data():
-    # The reference Run picture: item 4 of 11 (the current row is
-    # the 4th app, Orbit Meetings, flagged as Looks stuck), 2 done,
-    # 1 failed, 3 Waiting behind it.
-    return {
-        "run-app-items": [run_item(*entry, True) for entry in RUN_APPS],
-        "run-rest-items": [run_item(*entry, False) for entry in RUN_REST],
-        "run-current": 3,
-        "run-done-count": 2,
-        "run-failed-count": 1,
-        "run-skipped-count": 0,
-        "run-phase": 0,
-        "run-demo-step": 1,
-        "run-stuck-flag": True,
-        "run-shown": True,
-        "tray-mode": False,
-    }
-
-
-def make_finished_data():
-    # The reference Finished picture: 5 apps removed, 1 failed, 5
-    # leftovers with 3 picked and the In use one locked.
-    return {
-        "finished-summary": "Removed 5 apps and freed 28.0 GB",
-        "finished-recycle-note": "Another 276 MB is in the Recycle Bin. That space is freed when you empty it.",
-        "finished-leftovers": [
-            {
-                "path": path,
-                "reason": reason,
-                "kind": kind,
-                "rating": rating,
-                "size": format_size(size) if size is not None else "Unknown",
-                "selected": selected,
-                "locked": locked,
-                "icon-letter": letter,
-            }
-            for path, reason, kind, rating, size, selected, locked, letter in LEFTOVERS
-        ],
-        "finished-leftovers-title": "These apps left 5 things behind",
-        "finished-leftovers-note": "Nothing here is removed until you choose. The rating shows how sure UpkeepMe is that an item belongs to a removed app.",
-        "finished-footer-note": "Folders go to the Recycle Bin. The registry key is backed up first.",
-        "finished-remove-label": "Remove 3 leftovers",
-        "finished-shown": True,
-        "tray-mode": False,
-    }
-
-
 def write(name, extra, apps=None):
     data = {"apps": apps if apps is not None else make_apps()}
     data.update(extra)
@@ -280,23 +225,23 @@ def main():
     review_extras = [
         {
             "name": "field-recording-raw.wav", "size": "3.6 GB",
-            "method": "Videos\\Projects", "warning": "", "icon-letter": "f", "app": False, "id": -1,
+            "method": "Videos\\Projects", "warning": "", "icon-letter": "f", "app": False, "icon": "file", "id": -1,
         },
         {
             "name": "old-laptop-backup.zip", "size": "2.2 GB",
-            "method": "Downloads", "warning": "", "icon-letter": "o", "app": False, "id": -2,
+            "method": "Downloads", "warning": "", "icon-letter": "o", "app": False, "icon": "file", "id": -2,
         },
         {
             "name": "Temporary files", "size": "1.9 GB",
-            "method": "Older than 7 days", "warning": "", "icon-letter": "T", "app": False, "id": -3,
+            "method": "Older than 7 days", "warning": "", "icon-letter": "T", "app": False, "icon": "folder", "id": -3,
         },
         {
             "name": "Browser caches", "size": "1.4 GB",
-            "method": "2 browsers", "warning": "", "icon-letter": "B", "app": False, "id": -4,
+            "method": "2 browsers", "warning": "", "icon-letter": "B", "app": False, "icon": "folder", "id": -4,
         },
         {
             "name": "Package downloads", "size": "0.9 GB",
-            "method": "3 developer tools", "warning": "", "icon-letter": "P", "app": False, "id": -5,
+            "method": "3 developer tools", "warning": "", "icon-letter": "P", "app": False, "icon": "folder", "id": -5,
         },
     ]
     review_data = {
@@ -321,22 +266,6 @@ def main():
     with open("docs/screens/review-data-dark.json", "w", encoding="utf-8") as handle:
         json.dump(dark_review, handle, indent=1)
     print("wrote docs/screens/review-data.json and review-data-dark.json")
-
-    # Run and Finished: the same data the Rust demo controller
-    # builds from upkeepme_core::demo, frozen mid-run and finished.
-    run_data = make_run_data()
-    with open("docs/screens/run-data.json", "w", encoding="utf-8") as handle:
-        json.dump(run_data, handle, indent=1)
-    dark_run = dict(run_data, **{"dark-mode": True})
-    with open("docs/screens/run-data-dark.json", "w", encoding="utf-8") as handle:
-        json.dump(dark_run, handle, indent=1)
-    finished_data = make_finished_data()
-    with open("docs/screens/finished-data.json", "w", encoding="utf-8") as handle:
-        json.dump(finished_data, handle, indent=1)
-    dark_finished = dict(finished_data, **{"dark-mode": True})
-    with open("docs/screens/finished-data-dark.json", "w", encoding="utf-8") as handle:
-        json.dump(dark_finished, handle, indent=1)
-    print("wrote docs/screens/run-data.json and finished-data.json")
 
 
 if __name__ == "__main__":

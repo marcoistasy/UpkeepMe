@@ -34,10 +34,10 @@
 // arrow character or a control code never matches.
 
 import { Theme } from "theme.slint";
-import { Label, Button, CheckBox, SearchField, Menu, SidePanel, ProgressLine, MenuItem, OverlayScope } from "controls.slint";
+import { Label, Button, CheckBox, SearchField, Menu, SidePanel, MenuItem } from "controls.slint";
+import { Icon, IconName } from "icons.slint";
+import { ScanNotice, ScanView } from "page.slint";
 import { ListView } from "std-widgets.slint";
-import { ReviewSheet, ReviewItem } from "review.slint";
-import { RunOverlay, FinishedOverlay, RunItem, LeftoverItem } from "run.slint";
 
 export struct AppRecord {
     id: int,
@@ -50,6 +50,7 @@ export struct AppRecord {
     source: string,
     folder: string,
     removal: string,
+    startup: string,
     locked: bool,
     quiet: bool,
     icon-letter: string,
@@ -87,6 +88,12 @@ export component AppRow {
     in property <bool> narrow: false;
     in property <bool> focus-cursor: false;
 
+    property <length> tick-x: Theme.content-padding - Theme.space-8;
+    property <length> icon-x: root.tick-x + Theme.min-touch + Theme.space-12;
+    property <length> date-x: root.width - Theme.content-padding - Theme.column-status;
+    property <length> size-x: root.date-x - Theme.column-status;
+    property <length> tag-x: root.size-x - Theme.space-16 - Theme.column-size;
+
     height: compact ? Theme.row-height-compact : Theme.row-height;
     vertical-stretch: 0;
 
@@ -110,13 +117,17 @@ export component AppRow {
     }
 
     Rectangle {
-        background: hover.has-hover ? Theme.raised : Theme.surface;
-        border-width: 1px;
-        border-color: Theme.line;
+        background: hover.has-hover ? Theme.canvas : Theme.surface;
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.hairline;
+        background: Theme.line;
     }
 
     if selected : Rectangle {
-        width: 4px;
+        width: Theme.selected-edge;
         height: parent.height;
         x: 0;
         background: Theme.tag;
@@ -136,26 +147,11 @@ export component AppRow {
         border-radius: Theme.radius-control;
     }
 
-    // Lock: drawn with shapes, not an emoji, so no yellow leaks in
-    // from a symbol font (yellow means selected only).
-    if locked : Rectangle {
-        width: 12px;
-        height: 10px;
-        x: Theme.space-8 + (Theme.min-touch - 12px) / 2;
-        y: (parent.height - 10px) / 2 + 2px;
-        background: Theme.muted;
-        border-radius: 1px;
-    }
-
-    if locked : Rectangle {
-        width: 8px;
-        height: 6px;
-        x: Theme.space-8 + (Theme.min-touch - 8px) / 2;
-        y: (parent.height - 10px) / 2 - 2px;
-        border-width: 1px;
-        border-color: Theme.muted;
-        border-radius: 2px;
-        background: transparent;
+    if locked : Icon {
+        name: IconName.lock;
+        stroke-color: Theme.muted;
+        x: root.tick-x + (Theme.min-touch - self.width) / 2;
+        y: (parent.height - self.height) / 2;
     }
 
     // The tick box only shows the state here: it is `controlled`, so
@@ -165,12 +161,12 @@ export component AppRow {
         checked: root.selected ? 1 : 0;
         controlled: true;
         focusable: false;
-        x: Theme.space-8;
+        x: root.tick-x;
         y: (parent.height - Theme.min-touch) / 2;
     }
 
     if !locked : TouchArea {
-        x: Theme.space-8;
+        x: root.tick-x;
         y: (parent.height - Theme.min-touch) / 2;
         width: Theme.min-touch;
         height: Theme.min-touch;
@@ -191,9 +187,9 @@ export component AppRow {
 
     Rectangle {
         width: Theme.icon-size;
-        height: Theme.icon-size;
-        x: Theme.space-16 + Theme.min-touch + Theme.space-12;
-        y: (parent.height - Theme.icon-size) / 2;
+        height: min(Theme.icon-size, root.height - Theme.space-8);
+        x: root.icon-x;
+        y: (parent.height - self.height) / 2;
         background: Theme.icon-background;
         border-radius: Theme.radius-control;
     }
@@ -205,17 +201,17 @@ export component AppRow {
         font-weight: Theme.weight-medium;
         color: Theme.ink;
         width: Theme.icon-size;
-        height: Theme.icon-size;
-        x: Theme.space-16 + Theme.min-touch + Theme.space-12;
-        y: (parent.height - Theme.icon-size) / 2;
+        height: min(Theme.icon-size, root.height - Theme.space-8);
+        x: root.icon-x;
+        y: (parent.height - self.height) / 2;
         horizontal-alignment: TextHorizontalAlignment.center;
         vertical-alignment: TextVerticalAlignment.center;
     }
 
     VerticalLayout {
-        x: Theme.space-16 + Theme.min-touch + Theme.space-12 + Theme.icon-size + Theme.space-12;
+        x: root.icon-x + Theme.icon-size + Theme.space-12;
         y: 0;
-        width: max(0px, parent.width - 28px - Theme.min-touch - Theme.space-12 - Theme.icon-size - Theme.space-12 - Theme.space-16 - (root.narrow ? 0px : 110px + Theme.space-16) - 120px - Theme.space-16 - 128px);
+        width: max(0px, (root.narrow ? root.size-x : root.tag-x) - self.x - Theme.space-8);
         height: parent.height;
         alignment: LayoutAlignment.center;
 
@@ -229,7 +225,7 @@ export component AppRow {
             overflow: elide;
         }
 
-        Text {
+        if !root.compact : Text {
             text: root.subtitle;
             font-family: Theme.font-family;
             font-size: Theme.size-secondary;
@@ -244,9 +240,9 @@ export component AppRow {
         font-family: Theme.font-family;
         font-size: Theme.size-secondary;
         color: Theme.muted;
-        x: parent.width - 28px - 128px - Theme.space-16 - 120px - Theme.space-16 - 110px;
+        x: root.tag-x;
         y: 0;
-        width: 110px;
+        width: Theme.column-size;
         height: parent.height;
         vertical-alignment: TextVerticalAlignment.center;
         overflow: elide;
@@ -257,9 +253,9 @@ export component AppRow {
         font-family: Theme.font-family;
         font-size: Theme.size-body;
         color: Theme.ink;
-        x: parent.width - 28px - 128px - Theme.space-16 - 120px;
+        x: root.size-x;
         y: 0;
-        width: 120px;
+        width: Theme.column-status;
         height: parent.height;
         horizontal-alignment: TextHorizontalAlignment.right;
         vertical-alignment: TextVerticalAlignment.center;
@@ -271,13 +267,63 @@ export component AppRow {
         font-family: Theme.font-family;
         font-size: Theme.size-body;
         color: Theme.ink;
-        x: parent.width - 28px - 128px;
+        x: root.date-x;
         y: 0;
-        width: 128px;
+        width: Theme.column-status;
         height: parent.height;
         horizontal-alignment: TextHorizontalAlignment.right;
         vertical-alignment: TextVerticalAlignment.center;
         overflow: elide;
+    }
+}
+
+// SortHeading: a column heading that sorts. The one in use is Ink.
+component SortHeading {
+    in property <string> text;
+    in property <bool> current: false;
+    in property <bool> right: false;
+
+    callback clicked();
+
+    y: 0;
+    width: Theme.column-status;
+    height: 100%;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) && !event.modifiers.control {
+                root.clicked();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    Text {
+        text: root.text;
+        width: 100%;
+        height: 100%;
+        font-family: Theme.font-family;
+        font-size: Theme.size-secondary;
+        font-weight: root.current ? Theme.weight-semi-bold : Theme.weight-regular;
+        color: root.current ? Theme.ink : Theme.muted;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: TextOverflow.elide;
+    }
+
+    if scope.has-focus : Rectangle {
+        border-width: Theme.focus-ring;
+        border-color: Theme.petrol;
+        border-radius: Theme.radius-control;
+    }
+
+    TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
     }
 }
 
@@ -298,7 +344,8 @@ export component AppsPage {
     in property <string> found-count: "";
     in property <string> failed-count: "";
     in property <string> selected-summary: "";
-    in property <bool> has-hidden-selection: false;
+    in property <int> hidden-count: 0;
+    in property <string> details-note: "";
     in property <bool> filter-active: false;
 
     in-out property <string> search-text: "";
@@ -328,10 +375,9 @@ export component AppsPage {
     callback clear-requested();
     callback details-requested(int);
     callback details-closed();
-    callback tray-summary-requested();
     callback admin-required();
-    callback remove-review-item(int);
-    callback review-run-requested();
+    callback lock-requested(int);
+    callback folder-requested(int);
 
     // Focus identity, not just a position: the id of the app the
     // focused row belongs to, so Rust keeps the focus on the same
@@ -352,57 +398,29 @@ export component AppsPage {
     property <int> focus-request: 0;
     property <int> page-step: 15;
 
-    // Review sheet (step 4b). One model per section, plus the
-    // totals and the named run button; Rust builds them from the
-    // tray contents. `review-shown` is the sheet's visibility.
-    in property <[ReviewItem]> uninstall-items;
-    in property <[ReviewItem]> recycle-items;
-    in property <[ReviewItem]> permanent-items;
-    in property <string> review-total: "0 GB";
-    in property <string> review-uninstall-total: "";
-    in property <string> review-recycle-total: "";
-    in property <string> review-permanent-total: "";
-    in property <string> review-run-label: "";
-    in-out property <bool> review-shown: false;
-    in-out property <bool> review-restore-point: false;
-    in property <bool> review-cover: false;
-
-    // Run view and Finished screen (step 4c), as siblings of the
-    // Review sheet: overlays over the page, fed by the caller.
-    in property <[RunItem]> run-app-items;
-    in property <[RunItem]> run-rest-items;
-    in-out property <int> run-current: 0;
-    in-out property <int> run-done-count: 0;
-    in-out property <int> run-failed-count: 0;
-    in-out property <int> run-skipped-count: 0;
-    in-out property <int> run-phase: 0;
-    in-out property <string> run-phase-note: "";
-    in-out property <bool> run-pause-after: false;
-    in property <bool> run-shown: false;
-    in-out property <int> run-demo-step: 0;
-    in-out property <bool> run-stuck-flag: false;
-    in property <string> finished-summary: "";
-    in property <string> finished-recycle-note: "";
-    in property <[LeftoverItem]> finished-leftovers;
-    in property <string> finished-leftovers-title: "";
-    in property <string> finished-leftovers-note: "";
-    in property <string> finished-footer-note: "";
-    in property <string> finished-remove-label: "";
-    in property <bool> finished-shown: false;
-
-    callback run-pause-after-requested(bool);
-    callback run-stop-requested();
-    callback run-try-window-requested(int);
-    callback run-keep-waiting-requested(int);
-    callback run-skip-requested(int);
-    callback run-end-requested(int);
-    callback run-finished-requested();
-    callback finished-remove-leftovers-requested();
-    callback finished-leave-requested();
-    callback finished-try-window-requested(int);
-    callback finished-toggle-leftover-requested(int);
-
     property <bool> has-details: root.details-index >= 0 && root.details-index < root.apps.length;
+
+    // The words for each scan state (section 8, States every page needs).
+    property <ScanView> scan-view: {
+        state: root.scan-state,
+        title: root.scan-state == 0 ? "Looking for apps"
+            : root.scan-state == 2 ? "No apps found"
+            : root.scan-state == 3 ? "No apps match"
+            : root.scan-state == 4 ? "Some apps may be missing"
+            : root.scan-state == 5 ? "UpkeepMe could not read the list of apps"
+            : "Some apps need administrator rights to show",
+        message: root.scan-message != "" ? root.scan-message
+            : root.scan-state == 0 ? "Apps appear below as they are found."
+            : root.scan-state == 2 ? "Check the scan sources in Settings, then scan again."
+            : root.scan-state == 3 ? "Try a different search, or clear the filter."
+            : root.scan-state == 4 ? "Steam did not answer, so its games are not listed. Everything else is."
+            : root.scan-state == 5 ? "Windows refused access to every source. Restart UpkeepMe as administrator, or scan again."
+            : "Apps installed for other people on this PC are hidden until then.",
+        action: root.scan-state == 0 ? ""
+            : root.scan-state == 3 ? "Clear search and filter"
+            : root.scan-state == 6 ? "Restart as administrator" : "Scan again",
+        progress: 0.4,
+    };
 
     property <[MenuItem]> filter-items: [
         { title: "Store apps", checked: root.filter-store, enabled: true },
@@ -536,7 +554,6 @@ export component AppsPage {
         KeyBinding {
             keys: @keys(Escape);
             activated => {
-                // Review closes itself: it holds the focus while up.
                 if root.filter-menu-shown {
                     root.toggle-filter-menu();
                 } else if root.details-index >= 0 {
@@ -548,176 +565,76 @@ export component AppsPage {
         }
 
         VerticalLayout {
-            padding-left: Theme.space-32;
-            padding-right: Theme.space-32;
-            padding-top: Theme.space-24;
-            padding-bottom: Theme.space-24;
-            spacing: Theme.space-16;
+            spacing: Theme.space-8;
 
             HorizontalLayout {
-                alignment: LayoutAlignment.space-between;
+                padding-left: Theme.content-padding;
+                padding-right: Theme.content-padding;
+                padding-top: Theme.space-16;
+                spacing: Theme.space-8;
+                height: Theme.space-16 + Theme.min-touch;
 
                 Label {
                     text: root.page-title;
                     role: 3;
+                    horizontal-stretch: 1;
                 }
 
-                HorizontalLayout {
-                    spacing: Theme.space-12;
-                    alignment: LayoutAlignment.end;
+                // Typing here never reaches the list: the field takes
+                // its own keys, Ctrl+A included.
+                search-field := SearchField {
+                    text <=> root.search-text;
+                    placeholder: root.total-count > 0 ? "Search " + root.total-count + " apps" : "Search apps";
+                    width: Theme.search-width;
+                    height: Theme.min-touch;
+                }
 
-                    search-field := SearchField {
-                        text <=> root.search-text;
-                        placeholder: "Search " + root.total-count + " apps";
-                        width: 280px;
-                        // Typing in search must not trigger list
-                        // shortcuts: this field has no list keys
-                        // and no Ctrl+A binding of its own. The
-                        // select-all binding lives on the page
-                        // scope and the LineEdit only ever sees
-                        // it when it holds focus.
-                    }
+                filter-button := Button {
+                    text: "Filter";
+                    control-height: Theme.min-touch;
+                    clicked => { root.toggle-filter-menu(); }
+                }
 
-                    filter-button := Button {
-                        text: "Filter";
-                        clicked => { root.toggle-filter-menu(); }
-                    }
-
-                    Button {
-                        text: "Refresh";
-                        label: "Refresh";
-                        clicked => { root.rescan-requested(); }
-                    }
+                Button {
+                    icon: IconName.refresh;
+                    label: "Scan again";
+                    control-height: Theme.min-touch;
+                    clicked => { root.rescan-requested(); }
                 }
             }
 
             HorizontalLayout {
-                alignment: LayoutAlignment.space-between;
+                padding-left: Theme.content-padding;
+                padding-right: Theme.content-padding;
+                height: Theme.space-24;
+                spacing: Theme.space-16;
 
                 Label {
                     text: root.selected-summary;
                     role: 1;
+                    horizontal-stretch: 1;
                 }
 
                 Label {
-                    text: root.filter-system ? "System items are hidden" : "";
+                    text: root.hidden-count == 1 ? "1 selected app is hidden by this filter"
+                        : root.hidden-count > 1 ? root.hidden-count + " selected apps are hidden by this filter"
+                        : root.filter-system ? "Showing system items only" : "";
                     role: 1;
                     label-color: Theme.muted;
+                    right-aligned: true;
                 }
             }
 
-            if root.scan-state == 0 : VerticalLayout {
-                spacing: Theme.space-8;
-
-                ProgressLine { indeterminate: true; }
-
-                Label {
-                    text: root.scan-message != "" ? root.scan-message : "Scanning for apps...";
-                    role: 1;
-                    label-color: Theme.muted;
-                }
-            }
-
-            if root.scan-state == 2 : VerticalLayout {
-                spacing: Theme.space-8;
-
-                Label {
-                    text: "No apps found";
-                    role: 2;
-                }
-
-                Label {
-                    text: "Nothing was found on this PC. Check your scan sources in Settings, or scan again.";
-                    role: 1;
-                    label-color: Theme.muted;
-                }
-
-                Button {
-                    text: "Scan again";
-                    primary: true;
-                    clicked => { root.rescan-requested(); }
-                }
-            }
-
-            if root.scan-state == 3 : VerticalLayout {
-                spacing: Theme.space-8;
-
-                Label {
-                    text: "No apps match";
-                    role: 2;
-                }
-
-                Label {
-                    text: "No apps match the current search or filter. Try a different search or clear the filter.";
-                    role: 1;
-                    label-color: Theme.muted;
-                }
-
-                Button {
-                    text: "Clear search and filter";
-                    clicked => { root.clear-filters(); }
-                }
-            }
-
-            if root.scan-state == 4 : VerticalLayout {
-                spacing: Theme.space-8;
-
-                Label {
-                    text: "Partly failed scan";
-                    role: 2;
-                }
-
-                Label {
-                    text: root.scan-message != "" ? root.scan-message : "Some sources could not be read. The apps shown below are from the sources that worked.";
-                    role: 1;
-                    label-color: Theme.muted;
-                }
-
-                Button {
-                    text: "Scan again";
-                    clicked => { root.rescan-requested(); }
-                }
-            }
-
-            if root.scan-state == 5 : VerticalLayout {
-                spacing: Theme.space-8;
-
-                Label {
-                    text: "Scan failed";
-                    role: 2;
-                }
-
-                Label {
-                    text: root.scan-message != "" ? root.scan-message : "The scan could not read any source. Check that the scan sources are available, then scan again.";
-                    role: 1;
-                    label-color: Theme.muted;
-                }
-
-                Button {
-                    text: "Scan again";
-                    primary: true;
-                    clicked => { root.rescan-requested(); }
-                }
-            }
-
-            if root.scan-state == 6 : VerticalLayout {
-                spacing: Theme.space-8;
-
-                Label {
-                    text: "Administrator rights needed";
-                    role: 2;
-                }
-
-                Label {
-                    text: root.scan-message != "" ? root.scan-message : "Some apps are registered for administrators. Start UpkeepMe as administrator to see them.";
-                    role: 1;
-                    label-color: Theme.muted;
-                }
-
-                Button {
-                    text: "Start as administrator";
-                    primary: true;
-                    clicked => { root.admin-required(); }
+            if root.scan-state != 1 : ScanNotice {
+                scan: root.scan-view;
+                action-requested => {
+                    if root.scan-state == 3 {
+                        root.clear-filters();
+                    } else if root.scan-state == 6 {
+                        root.admin-required();
+                    } else {
+                        root.rescan-requested();
+                    }
                 }
             }
 
@@ -728,13 +645,17 @@ export component AppsPage {
                     vertical-stretch: 1;
                     horizontal-stretch: 1;
 
-                    if root.scan-state == 1 || root.scan-state == 4 : Rectangle {
+                    // Holds the notice at the top when there is no list.
+                    if root.apps.length == 0 : Rectangle { vertical-stretch: 1; }
+
+                    if root.apps.length > 0 : Rectangle {
                         height: Theme.control-height;
 
                         CheckBox {
                             checked: root.apps.length == 0 ? 0 : root.selected-count == root.apps.length ? 1 : root.selected-count > 0 ? -1 : 0;
                             controlled: true;
-                            x: Theme.space-8;
+                            label: "Select every app in this list";
+                            x: Theme.content-padding - Theme.space-8;
                             y: (parent.height - Theme.min-touch) / 2;
                             toggled(value) => {
                                 if value == 1 {
@@ -745,42 +666,37 @@ export component AppsPage {
                             }
                         }
 
-                        Text {
-                            text: "Name";
-                            font-family: Theme.font-family;
-                            font-size: Theme.size-body;
-                            color: Theme.muted;
-                            x: Theme.space-16 + Theme.min-touch + Theme.space-12 + Theme.icon-size + Theme.space-12;
-                            y: 0;
-                            width: 200px;
-                            height: parent.height;
-                            vertical-alignment: TextVerticalAlignment.center;
+                        // The heading in use says which way it sorts.
+                        SortHeading {
+                            text: root.sort-key != 2 ? "Name"
+                                : root.sort-direction < 0 ? "Name, Z to A" : "Name, A to Z";
+                            current: root.sort-key == 2;
+                            x: Theme.content-padding - Theme.space-8 + Theme.min-touch + Theme.space-12;
+                            clicked => { root.sort-requested(2); }
                         }
 
-                        Button {
-                            text: root.sort-key == 0 ? "Size, largest first" : "Size";
-                            link: true;
-                            x: parent.width - 28px - 128px - Theme.space-16 - 120px;
-                            width: 120px;
-                            y: (parent.height - Theme.control-height) / 2;
+                        SortHeading {
+                            text: root.sort-key != 0 ? "Size"
+                                : root.sort-direction < 0 ? "Size, largest first" : "Size, smallest first";
+                            current: root.sort-key == 0;
+                            right: true;
+                            x: parent.width - Theme.content-padding - Theme.column-status * 2;
                             clicked => { root.sort-requested(0); }
                         }
 
-                        Button {
-                            text: "Installed";
-                            link: true;
-                            x: parent.width - 28px - 128px;
-                            width: 128px;
-                            y: (parent.height - Theme.control-height) / 2;
+                        SortHeading {
+                            text: root.sort-key != 1 ? "Installed"
+                                : root.sort-direction < 0 ? "Installed, newest" : "Installed, oldest";
+                            current: root.sort-key == 1;
+                            right: true;
+                            x: parent.width - Theme.content-padding - Theme.column-status;
                             clicked => { root.sort-requested(1); }
                         }
 
-                        if parent.width > 700px : Button {
-                            text: "Publisher";
-                            link: true;
-                            x: Theme.space-16 + Theme.min-touch + Theme.space-12 + Theme.icon-size + Theme.space-12 + 220px;
-                            y: (parent.height - Theme.control-height) / 2;
-                            clicked => { root.sort-requested(2); }
+                        Rectangle {
+                            y: parent.height - self.height;
+                            height: Theme.hairline;
+                            background: Theme.line;
                         }
                     }
 
@@ -790,7 +706,7 @@ export component AppsPage {
                     // lands here once, at the last focused row, and
                     // Tab again leaves it. The scope owns the list
                     // keys; Enter opens details, Space ticks.
-                    if root.scan-state == 1 || root.scan-state == 4 : list-scope := FocusScope {
+                    if root.apps.length > 0 : list-scope := FocusScope {
                         vertical-stretch: 1;
                         horizontal-stretch: 1;
 
@@ -857,6 +773,15 @@ export component AppsPage {
                             init => { root.page-step = self.rows-shown; }
                             changed rows-shown => { root.page-step = self.rows-shown; }
 
+                            // The tray rising or the window shrinking
+                            // must not cover the focused row.
+                            property <length> room: self.visible-height;
+                            changed room => {
+                                if root.list-active && root.cursor-index >= 0 {
+                                    self.ensure-row-visible(root.cursor-index, ScrollBehavior.instant);
+                                }
+                            }
+
                             property <int> scroll-request: root.scroll-request;
                             changed scroll-request => {
                                 if root.cursor-index >= 0 {
@@ -919,41 +844,45 @@ export component AppsPage {
 
                         Rectangle { height: 1px; background: Theme.line; }
 
-                        Label { text: "Version " + root.apps[root.details-index].version; }
-                        Label { text: "Size " + root.apps[root.details-index].size; }
-                        Label { text: "Installed " + root.apps[root.details-index].installed; }
-                        Label { text: "Source " + root.apps[root.details-index].source; }
-                        Label { text: "Folder " + root.apps[root.details-index].folder; }
-                        Label { text: root.apps[root.details-index].removal; }
-
-                        if root.apps[root.details-index].locked : Label {
-                            text: "This app is locked and cannot be selected. Unlock it from its details to change that.";
-                            role: 1;
-                            label-color: Theme.amber;
+                        for line in [
+                            "Version " + root.apps[root.details-index].version,
+                            "Size " + root.apps[root.details-index].size,
+                            "Installed " + root.apps[root.details-index].installed,
+                            "Source: " + root.apps[root.details-index].source,
+                            root.apps[root.details-index].folder,
+                            "Removal: " + root.apps[root.details-index].removal,
+                            root.apps[root.details-index].startup,
+                        ] : Text {
+                            text: line;
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            color: Theme.ink;
+                            wrap: TextWrap.word-wrap;
                         }
 
                         Rectangle { height: 1px; background: Theme.line; }
 
                         Button {
                             text: root.apps[root.details-index].locked ? "Unlock" : "Lock";
-                            clicked => {
-                                debug("Toggle lock for " + root.apps[root.details-index].name);
-                            }
+                            control-height: Theme.min-touch;
+                            clicked => { root.lock-requested(root.details-index); }
                         }
 
                         Button {
                             text: "Open install folder";
-                            clicked => {
-                                debug("Open install folder for " + root.apps[root.details-index].name);
-                            }
+                            control-height: Theme.min-touch;
+                            clicked => { root.folder-requested(root.details-index); }
                         }
 
-                        Button {
-                            text: "Copy name";
-                            clicked => {
-                                debug("Copy name of " + root.apps[root.details-index].name);
-                            }
+                        if root.details-note != "" : Text {
+                            text: root.details-note;
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-secondary;
+                            color: Theme.muted;
+                            wrap: TextWrap.word-wrap;
                         }
+
+                        Rectangle { vertical-stretch: 1; }
 
                         Button {
                             text: "Close details";
@@ -967,11 +896,6 @@ export component AppsPage {
                 }
             }
 
-            if root.has-hidden-selection : Label {
-                text: "Selected apps are hidden by this filter";
-                role: 1;
-                label-color: Theme.muted;
-            }
         }
     }
 
@@ -982,105 +906,12 @@ export component AppsPage {
         y: 0;
         width: 100%;
         height: 100%;
-        menu-x: root.width - 240px - Theme.space-32;
-        menu-y: Theme.space-24 + 44px;
+        menu-x: root.width - 240px - Theme.content-padding;
+        menu-y: Theme.space-16 + Theme.min-touch + Theme.space-4;
         selected(index) => { root.apply-filter(index); }
         closed => {
             root.toggle-filter-menu();
             filter-button.focus();
-        }
-    }
-
-    // The Review sheet covers the content area. It is a sibling of
-    // the FocusScope so it paints above the page; its geometry is
-    // the page's, less a margin, so a quiet edge of the page shows
-    // around it. While it is up, a dimming rectangle covers the
-    // page underneath so the sheet reads as the top layer.
-    if root.review-cover : Rectangle {
-        background: Theme.shadow;
-    }
-
-    // OverlayScope gives an open layer the focus and keeps Tab in it.
-    OverlayScope {
-        shown: root.review-shown;
-        escaped => { root.review-shown = false; }
-        closed => { root.focus-list(); }
-
-        ReviewSheet {
-            shown: root.review-shown;
-            sheet-width: parent.width - Theme.space-16 * 2;
-            sheet-height: parent.height - Theme.space-16 * 2;
-            x: Theme.space-16;
-            y: Theme.space-16;
-            uninstall-items: root.uninstall-items;
-            recycle-items: root.recycle-items;
-            permanent-items: root.permanent-items;
-            total-size: root.review-total;
-            uninstall-total: root.review-uninstall-total;
-            recycle-total: root.review-recycle-total;
-            permanent-total: root.review-permanent-total;
-            run-label: root.review-run-label;
-            restore-point <=> root.review-restore-point;
-            remove-requested(id) => { root.remove-review-item(id); }
-            back-requested => { root.review-shown = false; }
-            run-requested => { root.review-run-requested(); }
-        }
-    }
-
-    // The Run view and Finished screen, as siblings of the Review
-    // sheet: overlays over the page, fed by the caller. Their
-    // geometry is the page's, with a quiet edge around them.
-    OverlayScope {
-        shown: root.run-shown;
-
-        RunOverlay {
-            app-items: root.run-app-items;
-            rest-items: root.run-rest-items;
-            current <=> root.run-current;
-            done-count <=> root.run-done-count;
-            failed-count <=> root.run-failed-count;
-            skipped-count <=> root.run-skipped-count;
-            phase <=> root.run-phase;
-            phase-note <=> root.run-phase-note;
-            pause-after <=> root.run-pause-after;
-            shown: root.run-shown;
-            demo-step <=> root.run-demo-step;
-            stuck-flag <=> root.run-stuck-flag;
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            pause-after-requested(checked) => { root.run-pause-after-requested(checked); }
-            stop-requested => { root.run-stop-requested(); }
-            try-window-requested(index) => { root.run-try-window-requested(index); }
-            keep-waiting-requested(index) => { root.run-keep-waiting-requested(index); }
-            skip-requested(index) => { root.run-skip-requested(index); }
-            end-requested(index) => { root.run-end-requested(index); }
-            finished-requested => { root.run-finished-requested(); }
-        }
-    }
-
-    OverlayScope {
-        shown: root.finished-shown;
-
-        FinishedOverlay {
-            summary: root.finished-summary;
-            recycle-note: root.finished-recycle-note;
-            failures: [ "Lumen Photo Editor is still installed. Its uninstaller closed with error 5: access denied." ];
-            leftovers: root.finished-leftovers;
-            leftovers-title: root.finished-leftovers-title;
-            leftovers-note: root.finished-leftovers-note;
-            footer-note: root.finished-footer-note;
-            remove-label: root.finished-remove-label;
-            shown: root.finished-shown;
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            remove-leftovers-requested => { root.finished-remove-leftovers-requested(); }
-            leave-requested => { root.finished-leave-requested(); }
-            try-window-requested(index) => { root.finished-try-window-requested(index); }
-            toggle-leftover-requested(index) => { root.finished-toggle-leftover-requested(index); }
         }
     }
 }

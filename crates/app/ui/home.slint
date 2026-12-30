@@ -1,0 +1,224 @@
+// Home: does anything need doing? A plain sentence, up to four
+// suggestions that each open the right page, the health score with its
+// reasons, and live readings. No dials, no scan button, no score
+// without its reasons.
+
+import { Theme } from "theme.slint";
+import { Label, Button, LineChart } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct Suggestion {
+    title: string,
+    detail: string,
+    action: string,
+}
+
+export struct Reading {
+    name: string,
+    value: string,
+    detail: string,
+    values: [float],
+}
+
+export struct ProcessItem {
+    name: string,
+    processor: string,
+    memory: string,
+}
+
+export struct HomeView {
+    headline: string,
+    detail: string,
+    score: string,
+    // Shown under the score. Empty while the readings are not in yet,
+    // and then the score stays hidden too.
+    reasons: [string],
+    waiting: string,
+}
+
+// ReadingRow: one live reading, its figure and its last 60 seconds.
+export component ReadingRow {
+    in property <Reading> reading;
+
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        spacing: Theme.space-4;
+
+        HorizontalLayout {
+            spacing: Theme.space-8;
+
+            Label { text: root.reading.name; medium: true; }
+            Label { text: root.reading.detail; role: 1; label-color: Theme.muted; horizontal-stretch: 1; overflow: TextOverflow.elide; }
+            Label { text: root.reading.value; right-aligned: true; }
+        }
+
+        LineChart {
+            values: root.reading.values;
+            label: root.reading.name + ", last 60 seconds. Now " + root.reading.value;
+        }
+    }
+}
+
+export component HomePage {
+    in property <HomeView> view;
+    in property <[Suggestion]> suggestions;
+    in property <[Reading]> readings;
+    in property <[ProcessItem]> processes;
+
+    callback suggestion-chosen(int);
+
+    init => { scope.focus(); }
+    forward-focus: scope;
+
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+
+        ScrollView {
+            width: 100%;
+            height: 100%;
+            content-width: self.visible-width;
+
+            HorizontalLayout {
+                padding: Theme.content-padding;
+                padding-top: Theme.space-16;
+                spacing: Theme.space-32;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: LayoutAlignment.start;
+                    spacing: Theme.space-24;
+
+                    VerticalLayout {
+                        spacing: Theme.space-4;
+
+                        Text {
+                            text: root.view.headline;
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-title;
+                            font-weight: Theme.weight-semi-bold;
+                            color: Theme.ink;
+                            wrap: TextWrap.word-wrap;
+                        }
+
+                        Text {
+                            text: root.view.detail;
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            color: Theme.muted;
+                            wrap: TextWrap.word-wrap;
+                        }
+                    }
+
+                    if root.suggestions.length > 0 : VerticalLayout {
+                        Label { text: "Worth doing"; role: 2; }
+                        Rectangle { height: Theme.space-8; }
+
+                        for suggestion[index] in root.suggestions : VerticalLayout {
+                            Rectangle { height: Theme.hairline; background: Theme.line; }
+
+                            HorizontalLayout {
+                                padding-top: Theme.space-12;
+                                padding-bottom: Theme.space-12;
+                                spacing: Theme.space-16;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: LayoutAlignment.center;
+                                    spacing: Theme.space-4;
+
+                                    Text {
+                                        text: suggestion.title;
+                                        font-family: Theme.font-family;
+                                        font-size: Theme.size-body;
+                                        font-weight: Theme.weight-medium;
+                                        color: Theme.ink;
+                                        wrap: TextWrap.word-wrap;
+                                    }
+
+                                    Text {
+                                        text: suggestion.detail;
+                                        font-family: Theme.font-family;
+                                        font-size: Theme.size-secondary;
+                                        color: Theme.muted;
+                                        wrap: TextWrap.word-wrap;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: LayoutAlignment.center;
+
+                                    Button {
+                                        text: suggestion.action;
+                                        clicked => { root.suggestion-chosen(index); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { height: Theme.hairline; background: Theme.line; }
+                    }
+
+                    if root.view.reasons.length > 0 : VerticalLayout {
+                        spacing: Theme.space-8;
+
+                        HorizontalLayout {
+                            alignment: LayoutAlignment.start;
+                            spacing: Theme.space-8;
+
+                            Label { text: "Health"; role: 2; }
+                            Label { text: root.view.score; role: 2; }
+                        }
+
+                        for reason in root.view.reasons : Text {
+                            text: reason;
+                            font-family: Theme.font-family;
+                            font-size: Theme.size-body;
+                            color: Theme.ink;
+                            wrap: TextWrap.word-wrap;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    width: Theme.readings-width;
+                    alignment: LayoutAlignment.start;
+                    spacing: Theme.space-16;
+
+                    Label { text: "Right now"; role: 2; }
+
+                    if root.view.waiting != "" : Label {
+                        text: root.view.waiting;
+                        role: 1;
+                        label-color: Theme.muted;
+                    }
+
+                    for reading in root.readings : ReadingRow {
+                        reading: reading;
+                    }
+
+                    if root.processes.length > 0 : VerticalLayout {
+                        spacing: Theme.space-4;
+
+                        HorizontalLayout {
+                            spacing: Theme.space-8;
+
+                            Label { text: "Busiest apps"; medium: true; horizontal-stretch: 1; }
+                            Label { text: "Processor"; role: 1; label-color: Theme.muted; right-aligned: true; width: Theme.tile-label-min-width; }
+                            Label { text: "Memory"; role: 1; label-color: Theme.muted; right-aligned: true; width: Theme.tile-label-min-width; }
+                        }
+
+                        for process in root.processes : HorizontalLayout {
+                            height: Theme.space-24;
+                            spacing: Theme.space-8;
+
+                            Label { text: process.name; horizontal-stretch: 1; overflow: TextOverflow.elide; }
+                            Label { text: process.processor; right-aligned: true; width: Theme.tile-label-min-width; }
+                            Label { text: process.memory; right-aligned: true; width: Theme.tile-label-min-width; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

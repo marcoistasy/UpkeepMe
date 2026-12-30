@@ -1,7 +1,8 @@
 # Parity: PLAN section 4 against the reference
 
 Status values: `not started`, `built`, `tested`. One row per feature in
-section 4 of `docs/PLAN.md`. Reference files are relative to `ref/bcu/source`
+section 4 of `docs/PLAN.md`. "Screen built in demo" means the page and its
+states exist with invented data; no reference behaviour is ported yet. Reference files are relative to `ref/bcu/source`
 or `ref/mole` as noted. The first phase that builds each item is noted.
 
 ## From BCU
@@ -23,29 +24,29 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Finished screen: freed total with Recycle Bin reported separately, failures and leftovers with confidence ratings | `UninstallTools/Junk/Finders/`, `UninstallTools/Junk/Confidence/` | 1 | built |
 | Leftover search with confidence ratings and reasons | `UninstallTools/Junk/Finders/`, `UninstallTools/Junk/Confidence/` | 5 | not started |
 | Detection of orphaned program folders | `UninstallTools/Junk/ProgramFilesOrphans.cs` | 5 | not started |
-| Startup manager: Run keys, startup folders, scheduled tasks, non-Microsoft services | `UninstallTools/Startup/` | 8 | not started |
+| Startup manager: Run keys, startup folders, scheduled tasks, non-Microsoft services | `UninstallTools/Startup/` | 1, 8 | screen built in demo, real work not started |
 | Export of the app list to CSV and JSON | `BulkCrapUninstaller/Forms/Wizards/` | 9 | not started |
-| Optional restore point before a run | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 9 | not started |
+| Optional restore point before a run | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1, 9 | screen built in demo, real work not started |
 | Context menu: install folder, registry key, copy name or command, modify, search the web | `BulkCrapUninstaller/Forms/Windows/` | 9 | not started |
 
 ## From Mole
 
 | Feature | Reference file | Phase | Status |
 |---|---|---|---|
-| Clean: temp files, logs, crash reports, browser, app, developer and game launcher caches, system items when elevated | `bin/clean.ps1`, `lib/clean/*.ps1`, `.claude/rules/clean.md` | 6 | not started |
-| Projects: build folders such as `node_modules`, `target`, `.venv` | `bin/purge.ps1`, `.claude/rules/purge.md` | 6 | not started |
-| Installers: old `.msi` files in Downloads | `bin/installer.ps1` | 6 | not started |
-| Storage: folder sizes, largest files, treemap | `cmd/analyze/scanner.go`, `dir_enum_windows.go`, `file_id_bitmap.go`, `protect_windows.go` | 7 | not started |
-| Tune-up: drive optimisation, DNS flush, ARP flush, disk health, system image check, SFC, Windows Update check | `bin/optimize.ps1`, `.claude/rules/optimize.md` | 8 | not started |
-| Status: CPU, memory, disk, network, battery, top processes, health score | `cmd/status/metrics_windows.go`, `metrics.go`, `metrics_health.go`, `collection.go` | 8 | not started |
-| Exclusion list obeyed by every deleting feature | `lib/core/base.ps1` | 2 | not started |
-| History of every operation | `lib/core/file_ops.ps1` | 2 | not started |
+| Clean: temp files, logs, crash reports, browser, app, developer and game launcher caches, system items when elevated | `bin/clean.ps1`, `lib/clean/*.ps1`, `.claude/rules/clean.md` | 1, 6 | screen built in demo, real work not started |
+| Projects: build folders such as `node_modules`, `target`, `.venv` | `bin/purge.ps1`, `.claude/rules/purge.md` | 1, 6 | screen built in demo, real work not started |
+| Installers: old `.msi` files in Downloads | `bin/installer.ps1` | 1, 6 | screen built in demo, real work not started |
+| Storage: folder sizes, largest files, treemap | `cmd/analyze/scanner.go`, `dir_enum_windows.go`, `file_id_bitmap.go`, `protect_windows.go` | 1, 7 | screen built in demo, real work not started |
+| Tune-up: drive optimisation, DNS flush, ARP flush, disk health, system image check, SFC, Windows Update check | `bin/optimize.ps1`, `.claude/rules/optimize.md` | 1, 8 | screen built in demo, real work not started |
+| Status: CPU, memory, disk, network, battery, top processes, health score | `cmd/status/metrics_windows.go`, `metrics.go`, `metrics_health.go`, `collection.go` | 1, 8 | screen built in demo, real work not started |
+| Exclusion list obeyed by every deleting feature | `lib/core/base.ps1` | 1, 2 | screen built in demo, real work not started |
+| History of every operation | `lib/core/file_ops.ps1` | 1, 2 | screen built in demo, real work not started |
 
 ## From PatchCleanerPS
 
 | Feature | Reference file | Phase | Status |
 |---|---|---|---|
-| Unused Windows Installer files | `ref/patchcleaner/patchcleanerscript.ps1` | 10 | not started |
+| Unused Windows Installer files | `ref/patchcleaner/patchcleanerscript.ps1` | 1, 10 | screen built in demo, real work not started |
 
 ## Safety (PLAN section 7)
 

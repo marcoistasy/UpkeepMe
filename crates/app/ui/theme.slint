@@ -4,6 +4,10 @@
 // Windows theme (Phase 1, step 3) or from Settings; the gallery overrides
 // it with the `dark` property it is given.
 
+import "fonts/Chivo-Regular.ttf";
+import "fonts/Chivo-Medium.ttf";
+import "fonts/Chivo-SemiBold.ttf";
+
 export global Theme {
     in property <bool> dark: false;
 
@@ -30,11 +34,10 @@ export global Theme {
     out property <color> border: muted;
 
     // Drop shadow for floating elements (menus, sheets, tooltips).
-    out property <color> shadow: #00000066;
+    out property <color> shadow: dark ? #00000066 : #13262C40;
 
-    // Type (section 8, Type). Chivo is registered in slint-project.json
-    // once the font files land in ui/fonts/; until then the platform
-    // default stands in, so the UI still compiles and runs.
+    // Type (section 8, Type). Chivo is bundled in ui/fonts/ and
+    // imported at the top of this file, so it needs no installing.
     out property <string> font-family: "Chivo";
     out property <length> size-title: 24px;
     out property <length> size-figure: 32px;
@@ -67,10 +70,55 @@ export global Theme {
     out property <length> side-panel-width: 340px;
     out property <length> control-height: 36px;
     out property <length> nav-icon-size: 20px;
-    out property <length> nav-figure-width: 72px;
+    out property <length> nav-row-height: 36px;
+    out property <length> tray-tag-width: 112px;
+    out property <length> tray-tag-text: 64px;
 
     // App icon placeholder (section 8, Reference pictures): the lettered
     // squares stand in for real icons, which load after the rows appear.
     out property <length> icon-size: 32px;
     out property <color> icon-background: dark ? #2C515C : #D3DCDF;
+
+    // Line icons and small marks (icons.slint).
+    out property <length> icon-small: 16px;
+    out property <length> icon-stroke: 1.5px;
+    out property <length> tick-size: 18px;
+
+    // List columns shared by the pages, so they line up everywhere.
+    out property <length> content-padding: 24px;
+    out property <length> indent: 24px;
+    out property <length> column-size: 100px;
+    out property <length> column-status: 130px;
+    out property <length> column-middle: 150px;
+    out property <length> search-width: 260px;
+    out property <length> field-width: 360px;
+    out property <length> text-width: 640px;
+    out property <length> page-narrow: 860px;
+    out property <length> selected-edge: 4px;
+    out property <length> hairline: 1px;
+
+    // Review, Run and Finished sheets.
+    out property <length> sheet-row-height: 38px;
+    out property <length> sheet-icon: 28px;
+    out property <length> sheet-narrow: 860px;
+    out property <length> leftover-row-height: 52px;
+
+    // Home and Storage.
+    out property <length> readings-width: 340px;
+    out property <length> chart-height: 40px;
+    out property <length> chart-stroke: 1.5px;
+    out property <length> tile-gap: 2px;
+    out property <length> tile-label-min-width: 72px;
+    out property <length> tile-label-min-height: 36px;
+    out property <length> popup-height: 320px;
+
+    // Treemap tiles: palette colours let down with Surface, so Ink
+    // stays readable on every one. Yellow is left out on purpose:
+    // it means selected.
+    out property <color> tile-media: petrol.mix(surface, 0.38);
+    out property <color> tile-apps: moss.mix(surface, 0.34);
+    out property <color> tile-archives: amber.mix(surface, 0.30);
+    out property <color> tile-documents: muted.mix(surface, 0.34);
+    out property <color> tile-system: line;
+    out property <color> tile-other: muted.mix(surface, 0.14);
 }

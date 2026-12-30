@@ -1,0 +1,324 @@
+// Storage: a treemap above the list of the same folder, with a
+// breadcrumb trail, and a second tab for the largest files. The focused
+// row and its tile are outlined together, whichever one was clicked.
+// Rust lays the tiles out and caps them at 400; positions are fractions
+// of the map, so a resize never leaves a gap while it catches up.
+
+import { Theme } from "theme.slint";
+import { Label, Button, Tabs } from "controls.slint";
+import { Icon, IconName } from "icons.slint";
+import { ListItem, ListEvent, PickList } from "list.slint";
+import { PageView, PageCommand, PageHeader, ScanNotice, ColumnHeading } from "page.slint";
+
+export enum TileKind { media, apps, archives, documents, system, other }
+
+export struct Tile {
+    id: int,
+    kind: TileKind,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    name: string,
+    size: string,
+    ticked: bool,
+}
+
+export struct Crumb {
+    id: int,
+    name: string,
+}
+
+export global TileStyle {
+    public pure function fill(kind: TileKind) -> color {
+        return kind == TileKind.media ? Theme.tile-media
+            : kind == TileKind.apps ? Theme.tile-apps
+            : kind == TileKind.archives ? Theme.tile-archives
+            : kind == TileKind.documents ? Theme.tile-documents
+            : kind == TileKind.system ? Theme.tile-system : Theme.tile-other;
+    }
+    public pure function name(kind: TileKind) -> string {
+        return kind == TileKind.media ? "Pictures and video"
+            : kind == TileKind.apps ? "Apps and games"
+            : kind == TileKind.archives ? "Archives"
+            : kind == TileKind.documents ? "Documents"
+            : kind == TileKind.system ? "Windows" : "Other";
+    }
+}
+
+export component Treemap inherits Rectangle {
+    in property <[Tile]> tiles;
+    in property <int> current-id: -1;
+    // The tile under the pointer, for the line below the map.
+    out property <string> hovered: "";
+
+    callback picked(int);
+    callback opened(int);
+    callback resized(length, length);
+
+    changed width => { root.resized(self.width, self.height); }
+    changed height => { root.resized(self.width, self.height); }
+    init => { root.resized(self.width, self.height); }
+
+    accessible-role: AccessibleRole.image;
+    accessible-label: "Map of this folder by size. The list below has the same items.";
+    clip: true;
+
+    for tile in root.tiles : Rectangle {
+        x: tile.x * root.width;
+        y: tile.y * root.height;
+        width: max(1px, tile.w * root.width - Theme.tile-gap);
+        height: max(1px, tile.h * root.height - Theme.tile-gap);
+        background: TileStyle.fill(tile.kind);
+        clip: true;
+
+        touch := TouchArea {
+            changed has-hover => {
+                if self.has-hover {
+                    root.hovered = tile.name + ", " + tile.size;
+                } else if root.hovered == tile.name + ", " + tile.size {
+                    root.hovered = "";
+                }
+            }
+            clicked => { root.picked(tile.id); }
+            double-clicked => { root.opened(tile.id); }
+        }
+
+        if self.width > Theme.tile-label-min-width && self.height > Theme.tile-label-min-height : VerticalLayout {
+            padding: Theme.space-8;
+            alignment: LayoutAlignment.start;
+
+            Text {
+                text: tile.name;
+                font-family: Theme.font-family;
+                font-size: Theme.size-secondary;
+                font-weight: Theme.weight-medium;
+                color: Theme.ink;
+                overflow: TextOverflow.elide;
+            }
+
+            Text {
+                text: tile.size;
+                font-family: Theme.font-family;
+                font-size: Theme.size-secondary;
+                color: Theme.ink;
+                overflow: TextOverflow.elide;
+            }
+        }
+
+        if tile.ticked : Rectangle {
+            x: 0;
+            width: Theme.selected-edge;
+            background: Theme.tag;
+        }
+
+        if tile.id == root.current-id || touch.has-hover : Rectangle {
+            border-width: tile.id == root.current-id ? Theme.focus-ring : Theme.hairline;
+            border-color: Theme.petrol;
+        }
+    }
+}
+
+export component StoragePage {
+    in property <PageView> view;
+    in property <[ListItem]> rows;
+    in property <[Tile]> tiles;
+    in property <[Crumb]> crumbs;
+    in property <bool> compact: false;
+    in-out property <int> tab: 0;
+    in-out property <string> search: "";
+    in-out property <int> cursor: 0;
+    out property <bool> list-active: list.active;
+    in property <int> find-request: 0;
+    in property <int> all-request: 0;
+    in property <int> scroll-request: 0;
+
+    callback list-event(ListEvent, int);
+    callback command(PageCommand);
+    callback crumb-chosen(int);
+    callback map-resized(length, length);
+
+    property <bool> folders: root.tab == 0;
+
+    changed search => { root.command(PageCommand.search); }
+    changed find-request => { header.focus-search(); }
+    changed all-request => { root.list-event(ListEvent.all, -1); }
+    init => { scope.focus(); }
+    forward-focus: scope;
+
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if self.has-focus && (event.text == Key.UpArrow || event.text == Key.DownArrow) && root.rows.length > 0 {
+                list.focus-list();
+                return EventResult.accept;
+            }
+            // Backspace goes up one folder, as it does in File Explorer.
+            if event.text == Key.Backspace && root.folders && root.crumbs.length > 1 {
+                root.crumb-chosen(root.crumbs[root.crumbs.length - 2].id);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            spacing: Theme.space-8;
+
+            header := PageHeader {
+                title: "Storage";
+                searchable: true;
+                refreshable: true;
+                placeholder: root.view.placeholder;
+                search <=> root.search;
+                refresh-requested => { root.command(PageCommand.refresh); }
+            }
+
+            HorizontalLayout {
+                padding-left: Theme.content-padding;
+                padding-right: Theme.content-padding;
+                height: Theme.control-height;
+                spacing: Theme.space-16;
+
+                Tabs {
+                    label: "Storage";
+                    labels: ["Folders", "Largest files"];
+                    current <=> root.tab;
+                    changed(index) => { root.command(PageCommand.tab); }
+                }
+
+                Text {
+                    text: root.view.summary;
+                    horizontal-stretch: 1;
+                    horizontal-alignment: TextHorizontalAlignment.right;
+                    font-family: Theme.font-family;
+                    font-size: Theme.size-secondary;
+                    color: Theme.ink;
+                    vertical-alignment: TextVerticalAlignment.center;
+                    overflow: TextOverflow.elide;
+                }
+            }
+
+            if root.view.scan.state != 1 : ScanNotice {
+                scan: root.view.scan;
+                action-requested => { root.command(PageCommand.scan-action); }
+            }
+
+            if root.folders && root.crumbs.length > 0 : HorizontalLayout {
+                padding-left: Theme.content-padding - Theme.space-4;
+                padding-right: Theme.content-padding;
+                height: Theme.min-touch;
+                spacing: Theme.space-4;
+                alignment: LayoutAlignment.start;
+
+                for crumb[index] in root.crumbs : HorizontalLayout {
+                    spacing: Theme.space-4;
+
+                    if index > 0 : VerticalLayout {
+                        alignment: LayoutAlignment.center;
+
+                        Icon {
+                            name: IconName.chevron-right;
+                            stroke-color: Theme.muted;
+                            icon-size: Theme.space-12;
+                        }
+                    }
+
+                    if index + 1 < root.crumbs.length : Button {
+                        text: crumb.name;
+                        link: true;
+                        control-height: Theme.min-touch;
+                        clicked => { root.crumb-chosen(crumb.id); }
+                    }
+
+                    if index + 1 == root.crumbs.length : HorizontalLayout {
+                        padding-left: Theme.space-4;
+
+                        Label {
+                            text: crumb.name;
+                            medium: true;
+                        }
+                    }
+                }
+            }
+
+            if root.folders && root.tiles.length > 0 : HorizontalLayout {
+                padding-left: Theme.content-padding;
+                padding-right: Theme.content-padding;
+                height: root.height * 0.32;
+
+                map := Treemap {
+                    tiles: root.tiles;
+                    current-id: root.cursor >= 0 && root.cursor < root.rows.length ? root.rows[root.cursor].id : -1;
+                    picked(id) => { root.list-event(ListEvent.moved, id); }
+                    opened(id) => { root.list-event(ListEvent.open, id); }
+                    resized(w, h) => { root.map-resized(w, h); }
+                    changed hovered => { root.hovered = self.hovered; }
+                }
+            }
+
+            // What the colours mean, or the tile under the pointer.
+            if root.folders && root.tiles.length > 0 : HorizontalLayout {
+                padding-left: Theme.content-padding;
+                padding-right: Theme.content-padding;
+                height: Theme.space-16;
+                spacing: Theme.space-16;
+                alignment: LayoutAlignment.start;
+
+                if root.hovered != "" : Label { text: root.hovered; role: 1; }
+
+                for kind in root.hovered != "" ? [] : [TileKind.media, TileKind.apps, TileKind.archives, TileKind.documents, TileKind.system, TileKind.other] : HorizontalLayout {
+                    spacing: Theme.space-4;
+
+                    VerticalLayout {
+                        alignment: LayoutAlignment.center;
+
+                        Rectangle {
+                            width: Theme.space-12;
+                            height: Theme.space-12;
+                            background: TileStyle.fill(kind);
+                            border-width: Theme.hairline;
+                            border-color: Theme.muted;
+                        }
+                    }
+
+                    Label { text: TileStyle.name(kind); role: 1; label-color: Theme.muted; }
+                }
+            }
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                visible: root.rows.length > 0;
+
+                HorizontalLayout {
+                    height: Theme.min-touch;
+                    padding-left: Theme.content-padding;
+                    padding-right: Theme.content-padding;
+                    spacing: Theme.space-8;
+
+                    ColumnHeading { text: "Name"; horizontal-stretch: 1; }
+                    ColumnHeading { text: root.folders ? "Files" : "Changed"; width: Theme.column-size; }
+                    ColumnHeading { text: "Size, largest first"; width: Theme.column-status; right: true; }
+                }
+
+                Rectangle { height: Theme.hairline; background: Theme.line; }
+
+                list := PickList {
+                    label: root.folders ? "Folders and files here" : "Largest files";
+                    rows: root.rows;
+                    compact: root.compact;
+                    cursor <=> root.cursor;
+                    scroll-request: root.scroll-request;
+                    middle-width: Theme.column-size;
+                    size-width: Theme.column-status;
+                    list-event(event, id) => { root.list-event(event, id); }
+                }
+            }
+        }
+    }
+
+    property <string> hovered: "";
+}

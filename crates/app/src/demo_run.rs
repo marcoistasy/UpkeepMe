@@ -1,212 +1,521 @@
-//! Demo-mode controller for the Run view and Finished screen
-//! (Phase 1, step 4c). Owns the demo run plan and the leftover
-//! list, and builds the Slint models from upkeepme_core::demo.
-//! Demo data only: every value comes from upkeepme_core::demo.
-//! Nothing here uninstalls anything, touches files or starts
-//! processes. The Slint Timer drives the demo script; the
-//! controller only records the decisions that the real runner will
-//! record in Phase 4 and builds the Finished models when a run
-//! ends.
+//! Demo controller for the Run view and the Finished screen. A timer
+//! plays the run over the items that were in the tray: Lumen Photo Editor
+//! fails and Orbit Meetings stalls, so every state can be seen. Nothing is
+//! uninstalled, moved or deleted.
+//!
+//! Order, from PLAN.md section 8: uninstalls, leftover search, caches,
+//! files.
 
-use upkeepme_core::demo::{demo_leftovers, demo_run_plan, format_size};
-
-use crate::{LeftoverItem, MainWindow, RunItem};
 use slint::{ModelRc, VecModel};
+use upkeepme_core::demo::{DemoLeftover, demo_leftovers, format_size};
+use upkeepme_core::demo_care::{Outcome, RunRecord, RunRecordItem};
 
+use crate::basket::{Fate, Origin, TrayItem, run_label};
+use crate::demo_apps::AppsController;
+use crate::rows::count;
+use crate::{
+    FailureItem, FinishedCommand, FinishedStatus, IconName, LeftoverItem, MainWindow, RunCommand,
+    RunItem, RunRowState, RunStatus,
+};
+
+/// Steps before the demo skips a stuck app by itself, so an unattended
+/// demo still ends. At 700 ms a step this leaves time to choose. The real
+/// runner waits for the user.
+const STUCK_STEPS: u32 = 10;
+const DENIED: &str = "Its uninstaller closed with error 5: access denied.";
+
+/// What a run did to one item, for the page it came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    App(usize),
+    Tray(Origin, i32),
+}
+
+struct Step {
+    source: Source,
+    name: String,
+    detail: String,
+    letter: String,
+    icon: IconName,
+    size: u64,
+    fate: Option<Fate>,
+    state: RunRowState,
+}
+
+impl Step {
+    fn is_app(&self) -> bool {
+        matches!(self.source, Source::App(_))
+    }
+
+    fn outcome(&self) -> Outcome {
+        match (self.state, self.fate) {
+            (RunRowState::Failed, _) => Outcome::Failed,
+            (RunRowState::Done, None) => Outcome::Uninstalled,
+            (RunRowState::Done, Some(Fate::Permanent)) => Outcome::Deleted,
+            (RunRowState::Done, Some(Fate::RecycleBin)) => Outcome::InRecycleBin,
+            (RunRowState::Done, Some(Fate::Holding)) => Outcome::InHoldingFolder,
+            _ => Outcome::Skipped,
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct RunController {
-    apps: Vec<upkeepme_core::demo::DemoRunItem>,
-    rest: Vec<upkeepme_core::demo::DemoRunItem>,
-    leftovers: Vec<upkeepme_core::demo::DemoLeftover>,
-    // How the demo run ended: 0 still running, 1 finished on its
-    // own, 2 stopped early. The Finished screen reports the same
-    // scripted failure either way; the sentence differs.
-    ended: i32,
+    steps: Vec<Step>,
+    title: String,
+    paused: bool,
+    pause_asked: bool,
+    stopping: bool,
+    stuck_for: u32,
+    // Keep waiting was pressed, or the app was retried in its own window.
+    helped: Vec<usize>,
+    leftovers: Vec<DemoLeftover>,
 }
 
 impl RunController {
-    pub fn new() -> Self {
-        let (apps, rest) = demo_run_plan();
-        Self {
-            apps,
-            rest,
-            leftovers: demo_leftovers(),
-            ended: 0,
-        }
+    /// Takes the tray over. Returns false when there is nothing to do.
+    pub fn start(&mut self, apps: &AppsController, items: &[TrayItem]) -> bool {
+        let mut steps: Vec<Step> = apps
+            .ticked()
+            .map(|(index, app)| Step {
+                source: Source::App(index),
+                name: app.name.clone(),
+                detail: String::new(),
+                letter: app.icon_letter.clone(),
+                icon: IconName::None,
+                size: app.size_bytes,
+                fate: None,
+                state: RunRowState::Waiting,
+            })
+            .collect();
+        let number = steps.len();
+        let mut rest: Vec<&TrayItem> = items.iter().collect();
+        rest.sort_by_key(|item| item.group);
+        steps.extend(rest.into_iter().map(|item| Step {
+            source: Source::Tray(item.origin, item.id),
+            name: item.name.clone(),
+            detail: item.detail.clone(),
+            letter: String::new(),
+            icon: item.icon,
+            size: item.size,
+            fate: Some(item.fate),
+            state: RunRowState::Waiting,
+        }));
+        *self = Self {
+            title: past_tense(&run_label(number, items)),
+            steps,
+            ..Self::default()
+        };
+        !self.steps.is_empty()
     }
 
-    /// Pushes the plan and the Finished models. The Slint Timer
-    /// drives the progress; this only supplies the rows.
-    pub fn refresh(&self, window: &MainWindow) {
-        let apps: Vec<RunItem> = self
-            .apps
+    /// One step of the timer. Returns true when the run is over.
+    pub fn tick(&mut self) -> bool {
+        if self.paused {
+            return false;
+        }
+        let active = self
+            .steps
             .iter()
-            .map(|item| RunItem {
-                name: item.name.clone().into(),
-                size: format_size(item.size_bytes).into(),
-                icon_letter: item.icon_letter.clone().into(),
-                app: item.app,
-            })
-            .collect();
-        let rest: Vec<RunItem> = self
-            .rest
-            .iter()
-            .map(|item| RunItem {
-                name: item.name.clone().into(),
-                size: format_size(item.size_bytes).into(),
-                icon_letter: item.icon_letter.clone().into(),
-                app: item.app,
-            })
-            .collect();
-        window.set_run_app_items(ModelRc::new(VecModel::from(apps)));
-        window.set_run_rest_items(ModelRc::new(VecModel::from(rest)));
-
-        let leftovers: Vec<LeftoverItem> = self
-            .leftovers
-            .iter()
-            .map(|item| LeftoverItem {
-                path: item.path.clone().into(),
-                reason: item.reason.clone().into(),
-                kind: item.kind.clone().into(),
-                rating: item.rating,
-                // Unknown sizes stay "Unknown", never 0.
-                size: item
-                    .size_bytes
-                    .map(format_size)
-                    .unwrap_or_else(|| "Unknown".to_string())
-                    .into(),
-                selected: item.selected,
-                locked: item.locked,
-                icon_letter: item.icon_letter.clone().into(),
-            })
-            .collect();
-        window.set_finished_leftovers(ModelRc::new(VecModel::from(leftovers)));
-
-        let selected = self
-            .leftovers
-            .iter()
-            .filter(|item| item.selected && !item.locked)
-            .count();
-        let recycle_bytes: u64 = self
-            .leftovers
-            .iter()
-            .filter(|item| item.selected && item.kind != "registry")
-            .filter_map(|item| item.size_bytes)
-            .sum();
-        // Five of the six demo apps go (Lumen fails); the freed
-        // figure is the done apps' sizes only. Recycle Bin items
-        // are reported separately, never counted as freed.
-        window.set_finished_summary(if self.ended == 2 {
-            "Stopped early. Nothing more was removed.".into()
+            .position(|step| matches!(step.state, RunRowState::Removing | RunRowState::Stuck));
+        let Some(at) = active else {
+            return self.start_next();
+        };
+        let helped = self.helped.contains(&at);
+        let next = match (self.steps[at].state, self.steps[at].name.as_str()) {
+            (RunRowState::Stuck, _) if !helped => {
+                self.stuck_for += 1;
+                if self.stuck_for < STUCK_STEPS {
+                    return false;
+                }
+                RunRowState::Skipped
+            }
+            (_, "Lumen Photo Editor") if !helped => RunRowState::Failed,
+            (_, "Orbit Meetings") if !helped => {
+                self.stuck_for = 0;
+                RunRowState::Stuck
+            }
+            _ => RunRowState::Done,
+        };
+        self.steps[at].state = next;
+        if next != RunRowState::Stuck {
+            self.settled()
         } else {
-            "Removed 5 apps and freed 28.0 GB".into()
-        });
-        window.set_finished_recycle_note(
-            format!(
+            false
+        }
+    }
+
+    /// An item is finished: stop or pause here if that was asked for.
+    fn settled(&mut self) -> bool {
+        if self.stopping {
+            return true;
+        }
+        if self.pause_asked && self.waiting() {
+            self.paused = true;
+            self.pause_asked = false;
+        }
+        !self.waiting()
+    }
+
+    fn waiting(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| step.state == RunRowState::Waiting)
+    }
+
+    fn start_next(&mut self) -> bool {
+        let next = self
+            .steps
+            .iter_mut()
+            .find(|step| step.state == RunRowState::Waiting);
+        match next {
+            Some(step) if !self.stopping => {
+                step.state = RunRowState::Removing;
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// Rows count from the top of the list, where the note about
+    /// leftovers sits after the apps.
+    fn step_at(&self, row: i32) -> Option<usize> {
+        let row = usize::try_from(row).ok()?;
+        let apps = self.steps.iter().filter(|step| step.is_app()).count();
+        match apps {
+            0 => Some(row),
+            _ if row < apps => Some(row),
+            _ if row == apps => None,
+            _ => Some(row - 1),
+        }
+        .filter(|&at| at < self.steps.len())
+    }
+
+    /// Returns true when the run is over.
+    pub fn command(&mut self, command: RunCommand, row: i32) -> bool {
+        match command {
+            RunCommand::Pause if self.paused => self.paused = false,
+            RunCommand::Pause => self.pause_asked = !self.pause_asked,
+            RunCommand::Stop => {
+                self.stopping = true;
+                self.paused = false;
+                // Nothing is under way, so there is nothing to finish.
+                let busy = self
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step.state, RunRowState::Removing | RunRowState::Stuck));
+                return !busy;
+            }
+            _ => {
+                let Some(at) = self.step_at(row) else {
+                    return false;
+                };
+                match command {
+                    RunCommand::KeepWaiting => {
+                        self.helped.push(at);
+                        self.steps[at].state = RunRowState::Removing;
+                    }
+                    RunCommand::TryWindow => {
+                        self.helped.push(at);
+                        self.steps[at].state = RunRowState::Waiting;
+                    }
+                    _ => {
+                        self.steps[at].state = RunRowState::Skipped;
+                        return self.settled();
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    pub fn push(&self, window: &MainWindow) {
+        let mut rows: Vec<RunItem> = self
+            .steps
+            .iter()
+            .map(|step| RunItem {
+                name: step.name.as_str().into(),
+                size: format_size(step.size).into(),
+                icon_letter: step.letter.as_str().into(),
+                icon: step.icon,
+                state: step.state,
+                detail: match step.state {
+                    RunRowState::Failed => format!("{DENIED} The app is still installed."),
+                    RunRowState::Stuck => {
+                        "No activity for 40 seconds. It may be waiting for an answer in another window."
+                            .to_string()
+                    }
+                    _ => String::new(),
+                }
+                .into(),
+            })
+            .collect();
+        let apps = self.steps.iter().filter(|step| step.is_app()).count();
+        if apps > 0 {
+            rows.insert(
+                apps,
+                RunItem {
+                    name: "Then UpkeepMe looks for anything these apps left behind.".into(),
+                    icon: IconName::Search,
+                    state: RunRowState::Note,
+                    ..Default::default()
+                },
+            );
+        }
+        crate::demo::sync_runs(window, rows);
+        window.set_run_status(self.status());
+    }
+
+    fn number(&self, state: RunRowState) -> usize {
+        self.steps.iter().filter(|step| step.state == state).count()
+    }
+
+    fn status(&self) -> RunStatus {
+        let (done, failed, skipped) = (
+            self.number(RunRowState::Done),
+            self.number(RunRowState::Failed),
+            self.number(RunRowState::Skipped),
+        );
+        let settled = done + failed + skipped;
+        let total = self.steps.len();
+        let counts = [(done, "done"), (failed, "failed"), (skipped, "skipped")]
+            .into_iter()
+            .filter(|(number, _)| *number > 0)
+            .map(|(number, word)| format!("{number} {word}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        RunStatus {
+            title: if self.paused {
+                format!("Paused before item {} of {total}", settled + 1)
+            } else {
+                format!("Removing item {} of {total}", (settled + 1).min(total))
+            }
+            .into(),
+            counts: counts.into(),
+            progress: settled as f32 / total.max(1) as f32,
+            note: if self.stopping {
+                "Stopping after this item. The rest stay as they are."
+            } else if self.pause_asked {
+                "Pausing after this item."
+            } else {
+                ""
+            }
+            .into(),
+            paused: self.paused,
+            pause_asked: self.pause_asked,
+            stopping: self.stopping,
+        }
+    }
+
+    /// Collects the leftovers of the apps that are really gone.
+    pub fn finish(&mut self) {
+        self.leftovers = demo_leftovers()
+            .into_iter()
+            .filter(|leftover| {
+                self.steps
+                    .iter()
+                    .any(|step| step.state == RunRowState::Done && step.name == leftover.app)
+            })
+            .collect();
+    }
+
+    /// Everything the run removed, for the pages to take off their lists.
+    pub fn removed(&self) -> Vec<Source> {
+        self.steps
+            .iter()
+            .filter(|step| step.state == RunRowState::Done)
+            .map(|step| step.source)
+            .collect()
+    }
+
+    fn bytes(&self, outcomes: &[Outcome]) -> u64 {
+        self.steps
+            .iter()
+            .filter(|step| outcomes.contains(&step.outcome()))
+            .map(|step| step.size)
+            .sum()
+    }
+
+    fn summary(&self) -> String {
+        let apps = self
+            .steps
+            .iter()
+            .filter(|step| step.outcome() == Outcome::Uninstalled)
+            .count();
+        let freed = self.bytes(&[Outcome::Uninstalled, Outcome::Deleted]);
+        let done = self.number(RunRowState::Done);
+        let text = match (apps, freed) {
+            _ if done == 0 => "Nothing was removed".to_string(),
+            (0, 0) => format!("Moved {}", count(done, "item", "items")),
+            (0, _) => format!("Freed {}", format_size(freed)),
+            _ => format!(
+                "Removed {} and freed {}",
+                count(apps, "app", "apps"),
+                format_size(freed)
+            ),
+        };
+        if self.stopping {
+            format!("Stopped early. {text}")
+        } else {
+            text
+        }
+    }
+
+    /// Space that is not free yet, and why.
+    fn space_note(&self) -> String {
+        let mut notes = Vec::new();
+        let bin = self.bytes(&[Outcome::InRecycleBin]);
+        if bin > 0 {
+            notes.push(format!(
                 "Another {} is in the Recycle Bin. That space is freed when you empty it.",
-                format_size(recycle_bytes)
+                format_size(bin)
+            ));
+        }
+        let held = self.bytes(&[Outcome::InHoldingFolder]);
+        if held > 0 {
+            notes.push(format!(
+                "{} moved to the holding folder. That space is freed when you delete the files permanently.",
+                format_size(held)
+            ));
+        }
+        notes.join(" ")
+    }
+
+    pub fn push_finished(&self, window: &MainWindow) {
+        let ticked = |leftover: &&DemoLeftover| leftover.selected && !leftover.locked;
+        let selected = self.leftovers.iter().filter(ticked).count();
+        let keys = self.leftovers.iter().any(|left| left.kind == "registry");
+        window.set_finished_status(FinishedStatus {
+            summary: self.summary().into(),
+            space_note: self.space_note().into(),
+            leftovers_title: format!(
+                "These apps left {} behind",
+                count(self.leftovers.len(), "thing", "things")
             )
             .into(),
-        );
-        window.set_finished_leftovers_title(
-            format!("These apps left {} things behind", self.leftovers.len()).into(),
-        );
-        window.set_finished_leftovers_note(
-            "Nothing here is removed until you choose. The rating shows how sure UpkeepMe is that an item belongs to a removed app.".into(),
-        );
-        window.set_finished_footer_note(
-            "Folders go to the Recycle Bin. The registry key is backed up first.".into(),
-        );
-        window.set_finished_remove_label(
-            format!(
-                "Remove {selected} leftover{}",
-                if selected == 1 { "" } else { "s" }
-            )
+            leftovers_note: "Nothing here is removed until you choose. The rating shows how sure UpkeepMe is that an item belongs to a removed app.".into(),
+            footer_note: match (self.leftovers.is_empty(), keys) {
+                (true, _) => "This run is saved in Activity.",
+                (false, true) => "Folders go to the Recycle Bin. The registry key is backed up first.",
+                (false, false) => "Folders go to the Recycle Bin.",
+            }
             .into(),
-        );
+            remove_label: format!("Remove {}", count(selected, "leftover", "leftovers")).into(),
+        });
+        let failures: Vec<FailureItem> = self
+            .steps
+            .iter()
+            .filter(|step| step.state == RunRowState::Failed)
+            .map(|step| FailureItem {
+                name: format!("{} is still installed.", step.name).into(),
+                detail: DENIED.into(),
+            })
+            .collect();
+        window.set_finished_failures(ModelRc::new(VecModel::from(failures)));
+        let leftovers: Vec<LeftoverItem> = self.leftovers.iter().map(leftover_row).collect();
+        window.set_finished_leftovers(ModelRc::new(VecModel::from(leftovers)));
     }
 
-    /// Opens the Run view over the Apps page. The Review sheet
-    /// closes first, and the tray hides: the run has taken the
-    /// selection over.
-    pub fn on_start(&self, window: &MainWindow) {
-        self.refresh(window);
-        window.set_review_shown(false);
-        window.set_tray_mode(false);
-        window.set_run_shown(true);
-        window.set_run_phase(0);
-        window.set_run_current(0);
-        window.set_run_done_count(0);
-        window.set_run_failed_count(0);
-        window.set_run_skipped_count(0);
-        window.set_run_demo_step(0);
-        window.set_run_stuck_flag(false);
-        window.set_run_pause_after(false);
-        window.set_run_phase_note(String::new().into());
-    }
-
-    /// The Slint Timer sets phase 3 when the script ends. Rust
-    /// only swaps the view: Run hides, Finished shows. The
-    /// leftover search between the uninstalls and the caches is
-    /// part of the script's finish, so the Finished screen always
-    /// shows the same five leftovers.
-    pub fn on_finished(&mut self, window: &MainWindow) {
-        if self.ended == 0 {
-            self.ended = 1;
+    /// Returns the finished record once the user is done with the screen.
+    pub fn finished_command(&mut self, command: FinishedCommand, row: i32) -> Option<RunRecord> {
+        match command {
+            FinishedCommand::Toggle => {
+                if let Some(item) = self.leftovers.get_mut(row as usize)
+                    && !item.locked
+                {
+                    item.selected = !item.selected;
+                }
+                None
+            }
+            FinishedCommand::TryWindow => {
+                let failed = self
+                    .steps
+                    .iter_mut()
+                    .filter(|step| step.state == RunRowState::Failed)
+                    .nth(row as usize);
+                if let Some(step) = failed {
+                    step.state = RunRowState::Done;
+                }
+                None
+            }
+            FinishedCommand::Remove => Some(self.record(true)),
+            FinishedCommand::Leave => Some(self.record(false)),
         }
-        self.refresh(window);
-        window.set_run_shown(false);
-        window.set_finished_shown(true);
     }
 
-    /// Stop finishes the current item safely; the Timer then ends
-    /// the run, and Finished reports the stopped state.
-    pub fn on_stop(&mut self, window: &MainWindow) {
-        self.ended = 2;
-        window.set_run_phase(2);
-    }
-
-    pub fn on_toggle_leftover(&mut self, index: i32, window: &MainWindow) {
-        if let Some(item) = self.leftovers.get_mut(index as usize)
-            && !item.locked
-        {
-            item.selected = !item.selected;
+    fn record(&self, with_leftovers: bool) -> RunRecord {
+        let mut items: Vec<RunRecordItem> = self
+            .steps
+            .iter()
+            .map(|step| RunRecordItem {
+                name: step.name.clone(),
+                detail: match step.state {
+                    RunRowState::Failed => DENIED.trim_end_matches('.').to_string(),
+                    _ => step.detail.clone(),
+                },
+                outcome: step.outcome(),
+                size: Some(step.size),
+            })
+            .collect();
+        if with_leftovers {
+            let ticked = |left: &&DemoLeftover| left.selected && !left.locked;
+            items.extend(self.leftovers.iter().filter(ticked).map(|left| {
+                let key = left.kind == "registry";
+                RunRecordItem {
+                    name: left.path.clone(),
+                    detail: if key {
+                        "Leftover registry key"
+                    } else {
+                        "Leftover folder"
+                    }
+                    .to_string(),
+                    outcome: if key {
+                        Outcome::BackedUp
+                    } else {
+                        Outcome::InRecycleBin
+                    },
+                    size: left.size_bytes,
+                }
+            }));
         }
-        self.refresh(window);
+        RunRecord {
+            day: "Today".to_string(),
+            time: "Just now".to_string(),
+            title: self.title.clone(),
+            items,
+        }
     }
-
-    /// The leftover decisions are demo no-ops: in Phase 4 the
-    /// runner removes the ticked leftovers for a second,
-    /// separate confirmation, and Activity records the run.
-    pub fn on_remove_leftovers(&self) {}
-    pub fn on_leave(&self) {}
-    pub fn on_try_window(&self) {}
-    pub fn on_pause_after(&self) {}
-    pub fn on_keep_waiting(&self) {}
-    pub fn on_skip(&self) {}
-    pub fn on_end(&self) {}
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn leftover_size_formats_unknown_not_zero() {
-        let leftovers = demo_leftovers();
-        let registry = leftovers
-            .iter()
-            .find(|item| item.kind == "registry")
-            .unwrap();
-        assert_eq!(registry.size_bytes, None);
-        assert!(!registry.locked);
+fn leftover_row(leftover: &DemoLeftover) -> LeftoverItem {
+    LeftoverItem {
+        path: leftover.path.as_str().into(),
+        reason: leftover.reason.as_str().into(),
+        icon: if leftover.kind == "registry" {
+            IconName::Registry
+        } else {
+            IconName::Folder
+        },
+        rating: leftover.rating,
+        // An unknown size stays unknown. It is never shown as 0.
+        size: leftover
+            .size_bytes
+            .map_or_else(|| "Unknown".to_string(), format_size)
+            .into(),
+        selected: leftover.selected,
+        locked: leftover.locked,
     }
+}
 
-    #[test]
-    fn plan_totals_match_the_reference_picture() {
-        let (apps, rest) = demo_run_plan();
-        assert_eq!(apps.len(), 6);
-        assert_eq!(rest.len(), 5);
-        let apps_total: u64 = apps.iter().map(|item| item.size_bytes).sum();
-        assert_eq!(format_size(apps_total), "28.4 GB");
-    }
+/// "Uninstall 6 apps and remove 5 items" becomes the title in Activity.
+fn past_tense(label: &str) -> String {
+    [
+        ("Uninstall ", "Uninstalled "),
+        ("Permanently delete ", "Permanently deleted "),
+        ("Move ", "Moved "),
+        ("Remove ", "Removed "),
+        (" remove ", " removed "),
+    ]
+    .iter()
+    .fold(label.to_string(), |text, (from, to)| text.replace(from, to))
 }

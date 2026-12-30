@@ -1,0 +1,400 @@
+// The list every page except Apps uses. Apps keeps its own row because
+// it has sort columns and app icons; this one covers groups that open,
+// tick boxes with a partial state, switches, results and row buttons.
+//
+// The caller passes a flat list of rows in display order. Opening a
+// group adds its rows below it, so the ListView still creates only the
+// rows on screen. Rust owns ticks, open groups and order; this file only
+// reports what the user did, with the row's id.
+//
+// Keyboard (section 8, Accessibility): the list is one Tab stop. Up,
+// Down, Page Up, Page Down, Home and End move the focused row; Space
+// ticks or switches it; Shift+arrows extend a range; Enter opens it;
+// Left and Right close and open a group. If the focused row has buttons,
+// Tab goes to those next, then leaves the list.
+
+import { Theme } from "theme.slint";
+import { Label, Button, CheckBox, Switch } from "controls.slint";
+import { Icon, IconName } from "icons.slint";
+import { ListView } from "std-widgets.slint";
+
+export enum RowKind { item, heading, detail, note }
+// `fixed-switch` shows its state but cannot be changed now.
+export enum RowControl { none, tick, locked, switch, fixed-switch }
+export enum Tone { normal, good, attention, bad }
+
+export struct ListItem {
+    id: int,
+    kind: RowKind,
+    control: RowControl,
+    depth: int,
+    icon: IconName,
+    title: string,
+    subtitle: string,
+    // Amber line that takes the subtitle's place: why a row cannot be
+    // ticked, or what ticking it costs.
+    warning: string,
+    middle: string,
+    status: string,
+    tone: Tone,
+    size: string,
+    // 1 on, 0 off, -1 partly.
+    checked: int,
+    openable: bool,
+    open: bool,
+    action: string,
+    second-action: string,
+}
+
+// What the user did. The int that goes with it is the row's id.
+// `clicked` is a mouse click on the row; `open` is Enter, a double-click
+// or a click on the arrow.
+export enum ListEvent { moved, clicked, toggle, range, open, collapse, expand, action, second-action, all }
+
+export component ListRow {
+    in property <ListItem> item;
+    in property <bool> compact: false;
+    in property <bool> focused: false;
+    in property <bool> show-focus: false;
+    in property <length> middle-width: 0;
+    in property <length> status-width: 0;
+    in property <length> size-width: Theme.column-size;
+    in property <bool> last: false;
+
+    callback row-event(ListEvent);
+
+    property <bool> shift-click: false;
+    property <bool> is-heading: root.item.kind == RowKind.heading;
+    property <bool> is-quiet: root.item.kind == RowKind.detail || root.item.kind == RowKind.note;
+    property <color> tone-color: root.item.tone == Tone.good ? Theme.moss
+        : root.item.tone == Tone.attention ? Theme.amber
+        : root.item.tone == Tone.bad ? Theme.rust : Theme.muted;
+
+    height: root.compact ? Theme.row-height-compact : Theme.row-height;
+    vertical-stretch: 0;
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.item.title;
+    accessible-description: root.item.warning != "" ? root.item.warning : root.item.subtitle;
+    accessible-checkable: root.item.control == RowControl.tick || root.item.control == RowControl.switch;
+    accessible-checked: root.item.checked == 1;
+
+    // Under everything else, so ticks, switches and buttons get their
+    // own clicks.
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.shift-click = event.modifiers.shift;
+            }
+        }
+        clicked => { root.row-event(root.shift-click ? ListEvent.range : ListEvent.clicked); }
+        double-clicked => { root.row-event(ListEvent.open); }
+    }
+
+    Rectangle {
+        background: touch.has-hover && !root.is-quiet ? Theme.canvas : Theme.surface;
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.hairline;
+        background: Theme.line;
+    }
+
+    if root.item.control == RowControl.tick && root.item.checked == 1 : Rectangle {
+        x: 0;
+        width: Theme.selected-edge;
+        background: Theme.tag;
+    }
+
+    HorizontalLayout {
+        // Arrows and tick boxes have air inside them; plain text does not.
+        padding-left: Theme.content-padding + root.item.depth * Theme.indent
+            - (root.item.openable || root.item.control != RowControl.none ? Theme.space-8 : 0);
+        padding-right: Theme.content-padding;
+        spacing: Theme.space-8;
+
+        if root.item.openable : Rectangle {
+            width: Theme.indent;
+
+            Icon {
+                name: root.item.open ? IconName.chevron-down : IconName.chevron-right;
+                stroke-color: Theme.muted;
+            }
+
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.row-event(ListEvent.open); }
+            }
+        }
+
+        if root.item.control != RowControl.none : Rectangle {
+            width: root.item.control == RowControl.switch || root.item.control == RowControl.fixed-switch ? Theme.row-height : Theme.min-touch;
+
+            if root.item.control == RowControl.tick : CheckBox {
+                checked: root.item.checked;
+                controlled: true;
+                focusable: false;
+            }
+
+            if root.item.control == RowControl.switch || root.item.control == RowControl.fixed-switch : Switch {
+                enabled: root.item.control == RowControl.switch;
+                checked: root.item.checked == 1;
+                controlled: true;
+                focusable: false;
+                label: root.item.title;
+            }
+
+            if root.item.control == RowControl.locked : Icon {
+                name: IconName.lock;
+                stroke-color: Theme.muted;
+            }
+
+            if root.item.control == RowControl.tick || root.item.control == RowControl.switch : TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        root.shift-click = event.modifiers.shift;
+                    }
+                }
+                clicked => { root.row-event(root.shift-click ? ListEvent.range : ListEvent.toggle); }
+            }
+        }
+
+        if root.item.icon != IconName.none : VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            Icon {
+                name: root.item.icon;
+                stroke-color: Theme.muted;
+                icon-size: Theme.nav-icon-size;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            // In a compact row the two texts share the space one to two, so
+            // the second one starts at the same place in every row.
+            preferred-width: 0;
+            alignment: LayoutAlignment.center;
+
+            Text {
+                text: root.item.title;
+                font-family: Theme.font-family;
+                font-size: root.is-quiet ? Theme.size-secondary : Theme.size-body;
+                font-weight: root.is-heading ? Theme.weight-semi-bold
+                    : root.is-quiet ? Theme.weight-regular : Theme.weight-medium;
+                color: root.item.kind == RowKind.note ? root.tone-color
+                    : root.is-quiet ? Theme.muted : Theme.ink;
+                wrap: root.item.kind == RowKind.note ? TextWrap.word-wrap : TextWrap.no-wrap;
+                overflow: TextOverflow.elide;
+            }
+
+            if !root.compact && (root.item.warning != "" || root.item.subtitle != "") : Text {
+                text: root.item.warning != "" ? root.item.warning : root.item.subtitle;
+                font-family: Theme.font-family;
+                font-size: Theme.size-secondary;
+                color: root.item.warning != "" ? Theme.amber : Theme.muted;
+                overflow: TextOverflow.elide;
+            }
+        }
+
+        // A compact row is one line: its second line moves beside it.
+        if root.compact && (root.item.warning != "" || root.item.subtitle != "") : Text {
+            text: root.item.warning != "" ? root.item.warning : root.item.subtitle;
+            horizontal-stretch: 2;
+            preferred-width: 0;
+            font-family: Theme.font-family;
+            font-size: Theme.size-secondary;
+            color: root.item.warning != "" ? Theme.amber : Theme.muted;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: TextOverflow.elide;
+        }
+
+        if root.item.action != "" : VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            Button {
+                text: root.item.action;
+                label: root.item.action + ", " + root.item.title;
+                control-height: root.compact ? Theme.row-height-compact - Theme.space-4 : Theme.min-touch;
+                tab-stop: root.focused;
+                clicked => { root.row-event(ListEvent.action); }
+            }
+        }
+
+        if root.item.second-action != "" : VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            Button {
+                text: root.item.second-action;
+                label: root.item.second-action + ", " + root.item.title;
+                control-height: root.compact ? Theme.row-height-compact - Theme.space-4 : Theme.min-touch;
+                tab-stop: root.focused;
+                clicked => { root.row-event(ListEvent.second-action); }
+            }
+        }
+
+        if root.middle-width > 0 && root.item.kind != RowKind.note : Text {
+            text: root.item.middle;
+            width: root.middle-width;
+            font-family: Theme.font-family;
+            font-size: Theme.size-secondary;
+            color: Theme.muted;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: TextOverflow.elide;
+        }
+
+        if root.status-width > 0 && root.item.kind != RowKind.note : Text {
+            text: root.item.status;
+            width: root.status-width;
+            font-family: Theme.font-family;
+            font-size: Theme.size-secondary;
+            color: root.tone-color;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: TextOverflow.elide;
+        }
+
+        if root.size-width > 0 && root.item.kind != RowKind.note : Text {
+            text: root.item.size;
+            width: root.size-width;
+            font-family: Theme.font-family;
+            font-size: root.item.kind == RowKind.detail ? Theme.size-secondary : Theme.size-body;
+            font-weight: root.is-heading ? Theme.weight-semi-bold : Theme.weight-regular;
+            color: root.item.kind == RowKind.detail ? Theme.muted : Theme.ink;
+            horizontal-alignment: TextHorizontalAlignment.right;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: TextOverflow.elide;
+        }
+    }
+
+    // Focus is a Petrol outline; the yellow edge means selected.
+    if root.focused && root.show-focus : Rectangle {
+        x: Theme.selected-edge;
+        width: parent.width - self.x - Theme.focus-ring;
+        border-width: Theme.focus-ring;
+        border-color: Theme.petrol;
+        border-radius: Theme.radius-control;
+    }
+}
+
+export component PickList {
+    in property <[ListItem]> rows;
+    in property <bool> compact: false;
+    in property <string> label: "";
+    in property <length> middle-width: 0;
+    in property <length> status-width: 0;
+    in property <length> size-width: Theme.column-size;
+    // Position of the focused row. Rust sets it after a search or a
+    // rescan, so the focus stays on the same item.
+    in-out property <int> cursor: 0;
+    // Add one to scroll the focused row back into view.
+    in property <int> scroll-request: 0;
+    out property <bool> active: scope.has-focus;
+
+    callback list-event(ListEvent, int);
+
+    property <int> page-step: 10;
+    property <int> own-scroll: 0;
+
+    public function focus-list() { scope.focus(); }
+
+    function send(event: ListEvent) {
+        if root.cursor >= 0 && root.cursor < root.rows.length {
+            root.list-event(event, root.rows[root.cursor].id);
+        }
+    }
+
+    function go-to(index: int, extend: bool) {
+        scope.focus();
+        if root.rows.length > 0 {
+            root.cursor = clamp(index, 0, root.rows.length - 1);
+            root.own-scroll += 1;
+            root.send(extend ? ListEvent.range : ListEvent.moved);
+        }
+    }
+
+    vertical-stretch: 1;
+    horizontal-stretch: 1;
+    accessible-role: AccessibleRole.list;
+    accessible-label: root.label;
+    forward-focus: scope;
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            let extend = event.modifiers.shift;
+            if event.text == Key.UpArrow {
+                root.go-to(root.cursor - 1, extend);
+            } else if event.text == Key.DownArrow {
+                root.go-to(root.cursor + 1, extend);
+            } else if event.text == Key.PageUp {
+                root.go-to(root.cursor - root.page-step, extend);
+            } else if event.text == Key.PageDown {
+                root.go-to(root.cursor + root.page-step, extend);
+            } else if event.text == Key.Home {
+                root.go-to(0, extend);
+            } else if event.text == Key.End {
+                root.go-to(root.rows.length - 1, extend);
+            } else if event.modifiers.control {
+                // Ctrl+Enter opens Review and Ctrl+A selects the list.
+                return EventResult.reject;
+            } else if event.text == Key.Space {
+                root.send(ListEvent.toggle);
+            } else if event.text == Key.Return {
+                root.send(ListEvent.open);
+            } else if event.text == Key.LeftArrow {
+                root.send(ListEvent.collapse);
+            } else if event.text == Key.RightArrow {
+                root.send(ListEvent.expand);
+            } else {
+                return EventResult.reject;
+            }
+            return EventResult.accept;
+        }
+
+        list := ListView {
+            width: 100%;
+            height: 100%;
+
+            property <length> row-height: root.compact ? Theme.row-height-compact : Theme.row-height;
+            property <int> rows-shown: max(1, floor(self.visible-height / self.row-height));
+            init => { root.page-step = self.rows-shown; }
+            changed rows-shown => { root.page-step = self.rows-shown; }
+
+            // The tray rising or the window shrinking must not cover the
+            // focused row.
+            property <length> room: self.visible-height;
+            changed room => {
+                if root.cursor >= 0 && root.cursor < root.rows.length && scope.has-focus {
+                    self.ensure-row-visible(root.cursor, ScrollBehavior.instant);
+                }
+            }
+
+            property <int> request: root.scroll-request + root.own-scroll;
+            changed request => {
+                if root.cursor >= 0 && root.cursor < root.rows.length {
+                    self.ensure-row-visible(root.cursor, ScrollBehavior.instant);
+                }
+            }
+
+            for item[index] in root.rows : ListRow {
+                item: item;
+                compact: root.compact;
+                focused: index == root.cursor;
+                show-focus: scope.has-focus;
+                middle-width: root.middle-width;
+                status-width: root.status-width;
+                size-width: root.size-width;
+                row-event(event) => {
+                    root.cursor = index;
+                    // Also after a row's button: it may go away, as Check
+                    // does, and would take the focus with it.
+                    scope.focus();
+                    if event != ListEvent.range {
+                        root.list-event(ListEvent.moved, item.id);
+                    }
+                    root.list-event(event, item.id);
+                }
+            }
+        }
+    }
+}

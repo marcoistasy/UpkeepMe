@@ -9,118 +9,97 @@
 // same properties from demo data in --demo mode.
 
 import { Theme } from "theme.slint";
-import { Label, Button } from "controls.slint";
+import { Label, Button, Tooltip } from "controls.slint";
+import { Icon, IconName } from "icons.slint";
 import { Palette } from "std-widgets.slint";
 
 export struct NavItem {
     name: string,
-    icon: string,
+    icon: IconName,
     figure: string,
     enabled: bool,
 }
 
-// NavRow: one sidebar entry, 44 px high. The selected row is washed
-// with Petrol and its label is Petrol; the figure is right-aligned and
+// NavRow: one sidebar entry. The selected row sits on Line with a
+// Petrol icon and label; the figure is right-aligned and
 // only shown when the caller provides one. In compact mode the label
 // and figure drop away, leaving the icon, and the Shell shows a
 // tooltip for the hovered entry. Keyboard: Tab reaches it, Space or
 // Enter selects it.
 export component NavRow {
-    in property <string> name: "";
-    in property <string> icon: "";
-    in property <string> figure: "";
+    in property <NavItem> item;
     in property <bool> selected: false;
     in property <bool> compact: false;
-    in property <bool> enabled: true;
+    out property <bool> has-hover: touch.has-hover;
 
     callback chosen();
 
-    height: Theme.row-height;
+    height: Theme.nav-row-height;
     horizontal-stretch: 1;
     vertical-stretch: 0;
+    accessible-role: AccessibleRole.tab;
+    accessible-label: root.item.name;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.chosen(); }
 
-    Rectangle {
-        width: parent.width;
-        height: parent.height;
-        background: selected ? Theme.petrol.with-alpha(0.12)
-            : hover.has-hover ? Theme.surface.with-alpha(0.6) : transparent;
-        opacity: enabled ? 1.0 : 0.45;
-    }
-
-    if focus-scope.has-focus : Rectangle {
-        x: Theme.space-4;
-        y: Theme.space-4;
-        width: parent.width - Theme.space-4 * 2;
-        height: parent.height - Theme.space-4 * 2;
-        border-width: Theme.focus-ring;
-        border-color: Theme.petrol;
-        border-radius: Theme.radius-control;
-    }
-
-    // Icon zone: in compact mode it fills the 64 px column; otherwise
-    // it sits left of the label and figure zones.
-    Text {
-        text: root.icon;
-        font-family: Theme.font-family;
-        font-size: Theme.size-body;
-        font-weight: Theme.weight-medium;
-        color: selected ? Theme.petrol : Theme.ink;
-        x: compact ? (parent.width - Theme.nav-icon-size) / 2 : Theme.space-16;
-        y: 0;
-        width: Theme.nav-icon-size;
-        height: parent.height;
-        horizontal-alignment: TextHorizontalAlignment.center;
-        vertical-alignment: TextVerticalAlignment.center;
-        overflow: elide;
-    }
-
-    if !compact : Text {
-        text: root.name;
-        font-family: Theme.font-family;
-        font-size: Theme.size-body;
-        font-weight: selected ? Theme.weight-medium : Theme.weight-regular;
-        color: selected ? Theme.petrol : Theme.ink;
-        x: Theme.space-16 + Theme.nav-icon-size + Theme.space-12;
-        y: 0;
-        width: parent.width - Theme.space-16 - Theme.nav-icon-size - Theme.space-12 - Theme.space-16 - Theme.nav-figure-width;
-        height: parent.height;
-        vertical-alignment: TextVerticalAlignment.center;
-        overflow: elide;
-    }
-
-    if !compact && figure != "" : Text {
-        text: root.figure;
-        font-family: Theme.font-family;
-        font-size: Theme.size-secondary;
-        color: Theme.muted;
-        x: parent.width - Theme.space-16 - Theme.nav-figure-width;
-        y: 0;
-        width: Theme.nav-figure-width;
-        height: parent.height;
-        horizontal-alignment: TextHorizontalAlignment.right;
-        vertical-alignment: TextVerticalAlignment.center;
-        overflow: elide;
-    }
-
-    focus-scope := FocusScope {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-
+    scope := FocusScope {
+        enabled: root.item.enabled;
         key-pressed(event) => {
-            if event.text == " " || event.text == "\n" {
-                if enabled {
-                    root.chosen();
-                }
+            if (event.text == Key.Return || event.text == Key.Space) && !event.modifiers.control {
+                root.chosen();
                 return EventResult.accept;
             }
             return EventResult.reject;
         }
     }
 
-    hover := TouchArea {
-        enabled: root.enabled;
+    Rectangle {
+        background: root.selected ? Theme.line
+            : touch.has-hover ? Theme.line.with-alpha(0.5) : transparent;
+        border-radius: Theme.radius-control;
+        border-width: scope.has-focus ? Theme.focus-ring : 0;
+        border-color: Theme.petrol;
+        opacity: root.item.enabled ? 1.0 : 0.45;
+
+        HorizontalLayout {
+            padding-left: Theme.space-12;
+            padding-right: Theme.space-12;
+            spacing: Theme.space-12;
+            alignment: root.compact ? LayoutAlignment.center : LayoutAlignment.stretch;
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                Icon {
+                    name: root.item.icon;
+                    stroke-color: root.selected ? Theme.petrol : Theme.ink;
+                    icon-size: Theme.nav-icon-size;
+                }
+            }
+
+            if !root.compact : Text {
+                text: root.item.name;
+                horizontal-stretch: 1;
+                font-family: Theme.font-family;
+                font-size: Theme.size-body;
+                font-weight: root.selected ? Theme.weight-semi-bold : Theme.weight-regular;
+                color: root.selected ? Theme.petrol : Theme.ink;
+                vertical-alignment: TextVerticalAlignment.center;
+                overflow: TextOverflow.elide;
+            }
+
+            if !root.compact && root.item.figure != "" : Text {
+                text: root.item.figure;
+                font-family: Theme.font-family;
+                font-size: Theme.size-secondary;
+                color: root.selected ? Theme.ink : Theme.muted;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.item.enabled;
         mouse-cursor: MouseCursor.pointer;
         clicked => { root.chosen(); }
     }
@@ -134,62 +113,62 @@ export component Sidebar {
     in property <NavItem> settings-item;
     in-out property <int> current: 0;
     in property <bool> compact: false;
+    // Name and middle of the entry under the pointer, for the tooltip,
+    // which the window draws so that it can overlap the page.
+    out property <string> hovered: "";
+    out property <length> hovered-y;
 
     callback navigated(int);
 
-    preferred-width: compact ? Theme.sidebar-width-compact : Theme.sidebar-width;
-    min-width: compact ? Theme.sidebar-width-compact : Theme.sidebar-width;
-    max-width: compact ? Theme.sidebar-width-compact : Theme.sidebar-width;
+    width: compact ? Theme.sidebar-width-compact : Theme.sidebar-width;
     vertical-stretch: 1;
     horizontal-stretch: 0;
 
-    Rectangle {
-        background: Theme.canvas;
+    function hover(over: bool, name: string, top: length) {
+        if over {
+            root.hovered = name;
+            root.hovered-y = top;
+        } else if root.hovered == name {
+            root.hovered = "";
+        }
     }
 
-    // Right divider, drawn as a line because per-side borders are
-    // not documented in the bundled Slint docs.
+    Rectangle { background: Theme.canvas; }
+
     Rectangle {
-        x: parent.width - 1px;
-        width: 1px;
+        x: parent.width - self.width;
+        width: Theme.hairline;
         background: Theme.line;
     }
 
     VerticalLayout {
-        x: 0;
-        y: 0;
+        padding: Theme.space-8;
         padding-top: Theme.space-16;
+        padding-bottom: Theme.space-16;
+        spacing: Theme.space-4;
 
         for item[index] in root.items : NavRow {
-            name: item.name;
-            icon: item.icon;
-            figure: item.figure;
+            item: item;
             selected: index == root.current;
             compact: root.compact;
-            enabled: item.enabled;
             chosen => {
                 root.current = index;
                 root.navigated(index);
             }
+            changed has-hover => { root.hover(self.has-hover, item.name, self.y); }
         }
 
-        // Fills the space above Settings.
-        Rectangle {
-            vertical-stretch: 1;
-            background: transparent;
-        }
+        Rectangle { vertical-stretch: 1; }
 
         NavRow {
-            name: root.settings-item.name;
-            icon: root.settings-item.icon;
-            figure: root.settings-item.figure;
+            item: root.settings-item;
             selected: root.current < 0;
             compact: root.compact;
-            enabled: root.settings-item.enabled;
             chosen => {
                 root.current = -1;
                 root.navigated(-1);
             }
+            changed has-hover => { root.hover(self.has-hover, root.settings-item.name, self.y); }
         }
     }
 }
@@ -235,87 +214,114 @@ export component Tray {
     Path {
         x: 0;
         y: 0;
-        width: 96px;
+        width: Theme.tray-tag-width;
         height: Theme.tray-height;
         fill: Theme.tag;
         MoveTo { x: 0.0; y: 0.0; }
-        LineTo { x: 80.0; y: 0.0; }
-        LineTo { x: 96.0; y: 28.0; }
-        LineTo { x: 80.0; y: 56.0; }
+        LineTo { x: 96.0; y: 0.0; }
+        LineTo { x: 112.0; y: 28.0; }
+        LineTo { x: 96.0; y: 56.0; }
         LineTo { x: 0.0; y: 56.0; }
         Close {}
     }
 
+    // The hole in the tag shows the tray behind it.
     Rectangle {
-        x: 12px;
-        y: (Theme.tray-height - 8px) / 2;
-        width: 8px;
-        height: 8px;
-        background: Theme.ink-on-tag;
-        border-radius: 4px;
+        x: Theme.space-16;
+        y: (Theme.tray-height - self.height) / 2;
+        width: Theme.space-8;
+        height: Theme.space-8;
+        background: Theme.surface;
+        border-radius: Theme.space-4;
     }
 
     Text {
         text: root.count;
         font-family: Theme.font-family;
-        font-size: Theme.size-heading;
+        font-size: Theme.size-title;
         font-weight: Theme.weight-semi-bold;
         color: Theme.ink-on-tag;
-        x: 32px;
+        x: Theme.space-24;
         y: 0;
-        width: 48px;
+        width: Theme.tray-tag-text;
         height: Theme.tray-height;
-        horizontal-alignment: TextHorizontalAlignment.left;
+        horizontal-alignment: TextHorizontalAlignment.center;
         vertical-alignment: TextVerticalAlignment.center;
         overflow: elide;
     }
 
     HorizontalLayout {
-        x: 112px;
+        x: Theme.tray-tag-width + Theme.space-16;
         y: (Theme.tray-height - Theme.control-height) / 2;
-        width: parent.width - 112px - Theme.space-16;
+        width: parent.width - self.x - Theme.content-padding;
         height: Theme.control-height;
-        alignment: LayoutAlignment.start;
-        spacing: Theme.space-16;
-        padding-left: Theme.space-16;
-        padding-top: 0px;
-        padding-bottom: 0px;
+        spacing: Theme.space-24;
 
-        Label {
-            text: total-size;
-            role: 2;
-            medium: true;
-        }
-
-        Label {
-            text: breakdown;
-            role: 1;
-            label-color: Theme.muted;
+        summary-button := Rectangle {
             horizontal-stretch: 1;
+            accessible-role: AccessibleRole.button;
+            accessible-label: "Show the " + root.count + " selected items";
+            accessible-action-default => { root.summary-clicked(); }
+
+            HorizontalLayout {
+                spacing: Theme.space-16;
+
+                Label { text: root.total-size; role: 2; }
+
+                Label {
+                    text: root.breakdown;
+                    label-color: Theme.muted;
+                    horizontal-stretch: 1;
+                    overflow: TextOverflow.elide;
+                }
+            }
         }
 
         Button {
             text: "Clear";
             link: true;
-            control-height: Theme.control-height;
             clicked => { root.cleared(); }
         }
 
         Button {
             text: "Review";
             primary: true;
-            control-height: Theme.control-height;
             clicked => { root.review-requested(); }
         }
     }
 
+    // The tag and the summary both open the list of ticked items.
     TouchArea {
+        width: Theme.tray-tag-width + Theme.space-16 + summary-button.width;
         x: 0;
         y: 0;
-        width: 96px;
         height: Theme.tray-height;
         mouse-cursor: MouseCursor.pointer;
         clicked => { root.summary-clicked(); }
+    }
+
+    summary-scope := FocusScope {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) && !event.modifiers.control {
+                root.summary-clicked();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    if summary-scope.has-focus : Rectangle {
+        x: Theme.tray-tag-width + Theme.space-8;
+        y: Theme.space-8;
+        width: summary-button.width;
+        height: Theme.tray-height - Theme.space-16;
+        border-width: Theme.focus-ring;
+        border-color: Theme.petrol;
+        border-radius: Theme.radius-control;
     }
 }
 
@@ -334,20 +340,19 @@ export component Shell inherits Window {
 
     in property <bool> dark: false;
     in property <bool> demo: false;
-    // Icon glyphs stay in the common text blocks: the platform
-    // fallback font has no dingbat or symbol glyphs, and the
-    // reference pictures draw simple shapes, so the letters stand
-    // in until real icons arrive with the pages.
+    // Filled in from scans, so an entry has no figure before one.
+    in property <string> apps-found: "";
+    in property <string> clean-found: "";
     in property <[NavItem]> items: [
-        { name: "Home", icon: "H", figure: "", enabled: true },
-        { name: "Apps", icon: "A", figure: "184", enabled: true },
-        { name: "Clean", icon: "C", figure: "6.2 GB", enabled: true },
-        { name: "Storage", icon: "S", figure: "", enabled: true },
-        { name: "Tune-up", icon: "T", figure: "", enabled: true },
-        { name: "Startup", icon: "U", figure: "", enabled: true },
-        { name: "Activity", icon: "L", figure: "", enabled: true },
+        { name: "Home", icon: IconName.home, enabled: true },
+        { name: "Apps", icon: IconName.apps, figure: root.apps-found, enabled: true },
+        { name: "Clean", icon: IconName.clean, figure: root.clean-found, enabled: true },
+        { name: "Storage", icon: IconName.storage, enabled: true },
+        { name: "Tune-up", icon: IconName.tune-up, enabled: true },
+        { name: "Startup", icon: IconName.startup, enabled: true },
+        { name: "Activity", icon: IconName.activity, enabled: true },
     ];
-    in property <NavItem> settings-item: { name: "Settings", icon: "G", figure: "", enabled: true };
+    in property <NavItem> settings-item: { name: "Settings", icon: IconName.settings, enabled: true };
     in-out property <int> current-page: 1;
     in property <bool> tray-visible: false;
     in property <string> tray-count: "11";
@@ -361,7 +366,11 @@ export component Shell inherits Window {
     // review-requested / tray-cleared and hook them in Rust.
     callback forwarded-review-requested();
     callback forwarded-tray-cleared();
-    callback page-pressed(int);
+    // Window-wide keys for the page that is showing. The Apps page and
+    // the search fields take theirs first.
+    callback find-pressed();
+    callback select-all-pressed();
+    callback refresh-pressed();
 
     changed dark => {
         Theme.dark = root.dark;
@@ -385,13 +394,28 @@ export component Shell inherits Window {
             activated => { root.forwarded-review-requested(); }
         }
 
+        KeyBinding {
+            keys: @keys(Control + F);
+            activated => { root.find-pressed(); }
+        }
+
+        KeyBinding {
+            keys: @keys(Control + A);
+            activated => { root.select-all-pressed(); }
+        }
+
+        KeyBinding {
+            keys: @keys(F5);
+            activated => { root.refresh-pressed(); }
+        }
+
         VerticalLayout {
             x: 0;
             y: 0;
             HorizontalLayout {
                 vertical-stretch: 1;
 
-                Sidebar {
+                sidebar := Sidebar {
                     items: root.items;
                     settings-item: root.settings-item;
                     current <=> root.current-page;
@@ -405,7 +429,7 @@ export component Shell inherits Window {
                 // geometry, since @children alone would place it at
                 // preferred size.
                 Rectangle {
-                    background: Theme.canvas;
+                    background: Theme.surface;
                     clip: true;
                     horizontal-stretch: 1;
 
@@ -427,7 +451,11 @@ export component Shell inherits Window {
         }
     }
 
-    // The empty-tray hint from step 3 is gone: the Apps page (step
-    // 4a) owns the content area, and the tray itself appears when
-    // the first item is ticked.
+    // Below 1000 px the sidebar is icons only, so the name shows here.
+    Tooltip {
+        text: sidebar.hovered;
+        shown: root.width < 1000px && sidebar.hovered != "";
+        tooltip-x: Theme.sidebar-width-compact + Theme.space-4;
+        tooltip-y: sidebar.hovered-y + Theme.focus-ring;
+    }
 }

@@ -2,13 +2,64 @@
 
 ## Current phase
 
-Phase 1: The whole GUI in demo mode — steps 1, 2, 3, 4a, 4b and
-4c done (theme, base controls, gallery page, window frame,
-sidebar, tray, the Apps page, the Review sheet, and the Run view
-with the Finished screen). Step 5 (Clean, Storage, Home, Tune-up,
-Startup, Activity, Settings) next. Phase 0 done and approved.
+Phase 1: The whole GUI in demo mode. All steps are built. **Waiting for
+the user to approve the screenshots in `docs/screens`. Do not start
+Phase 2 before that.** Phase 0 done and approved.
+
+Still owed on Windows, because this step was built on Linux with the
+Windows-only calls stubbed: `scripts/ci.ps1`, a try by hand, and a look at
+how smoothly 1,000 apps scroll. The screenshots use Slint's software
+renderer; the app uses Skia, so edges may differ slightly.
 
 ## Last finished step
+
+Steps 5a to 5e and the Phase 1 review.
+
+**Pages.** Clean (Caches, Projects, Installers with the unused Windows
+Installer files), Storage, Home, Tune-up, Startup, Activity and Settings.
+The sidebar opens them. Ticks on Apps, Clean and Storage share one tray
+(`basket.rs`), and Review, Run and Finished work from that tray instead of
+fixed lists. A finished run takes its items off the pages and appears in
+Activity.
+
+**Where things are.** `ui/list.slint` is the list every page except Apps
+uses. `ui/page.slint` is the frame around it, with the scan states.
+`ui/list-pages.slint` sets it up for four pages. `ui/overlays.slint` holds
+every layer that opens over a page. In `src/`, `demo.rs` connects the
+window to one controller per page, `rows.rs` has what they share, and
+`treemap.rs` lays out tiles. The run is played by a timer in
+`demo_run.rs`; `run.slint` only shows it.
+
+**Looking at the states.** `cargo run -p app -- --demo --demo-state X`,
+with X one of scanning, empty, partial, failed or admin. Search for
+something that is not there to see "no matches".
+
+**Fixed in the review.** Chivo was never bundled, so Windows' own font was
+used. Letters stood in for icons. Pages were grey instead of white. Run's
+progress bar was drawn in the middle. Sheet footers were not at the right.
+Warnings hid how an app would be removed. The tray could cover the focused
+row. A row button that went away took the keyboard focus with it. Lock and
+Open install folder in the details panel did nothing. The tray's summary
+did not open its list. Search matched only the start of a name. The
+"Publisher" heading sorted by name.
+
+**Decisions to confirm.**
+- Caches start with nothing ticked. Section 8 says shader caches and
+  recordings "start unticked", which could mean the others start ticked,
+  but it also hides the tray until something is ticked. Group ticks and
+  Ctrl+A leave the costly items out.
+- "System items are hidden" from the Apps picture is not built. The
+  Filter menu's "System items" still means "only system items".
+- "Same as Windows" is light in the demo, which reads nothing real.
+- The demo skips a stuck app after 7 seconds so it can end by itself.
+
+**Not built.** The unmatched parts of the pictures are the app count (184
+there, 1,000 here) and "0.9 GB", which the app writes as "900 MB".
+Windows high contrast and reduced motion are not handled yet.
+`run-data` and `finished-data` samples were removed: their properties
+changed.
+
+## Previous step
 
 Fixed two layout bugs, nothing else. Tray: the divider line had no
 `y`, so it fell to the bottom edge of the tray instead of the top

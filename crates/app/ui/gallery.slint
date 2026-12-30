@@ -7,7 +7,12 @@ import { Theme } from "theme.slint";
 import { Button, CheckBox, Switch, SearchField, Label, Row, Menu, Tooltip, Tabs, Sheet, SidePanel, ProgressLine, LineChart, MenuItem } from "controls.slint";
 import { AppRow } from "apps.slint";
 import { ReviewRow } from "review.slint";
-import { RunRow, LeftoverRow } from "run.slint";
+import { RunRow, RunRowState, LeftoverRow } from "run.slint";
+import { Icon, IconName } from "icons.slint";
+import { ListRow, RowKind, RowControl, Tone } from "list.slint";
+import { ScanNotice, PageHeader } from "page.slint";
+import { Treemap, TileKind } from "storage.slint";
+import { ReadingRow } from "home.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 
 export component Gallery inherits Window {
@@ -24,7 +29,6 @@ export component Gallery inherits Window {
     in property <string> gallery-title: "Controls";
     in property <string> gallery-subtitle: "Every base control, in every state.";
     in property <[string]> tab-labels: ["Caches", "Projects", "Installers"];
-    in property <[int]> tab-counts: [6, 2, 0];
     in property <[MenuItem]> menu-items: [
         { title: "All sources", checked: true, enabled: true },
         { title: "System items", checked: false, enabled: true },
@@ -47,7 +51,7 @@ export component Gallery inherits Window {
         background: Theme.canvas;
 
         ScrollView {
-            content-width: 1180px;
+            content-width: 1900px;
             content-height: 760px;
             mouse-drag-pan-enabled: true;
 
@@ -80,7 +84,7 @@ export component Gallery inherits Window {
 
                 VerticalLayout {
                     alignment: LayoutAlignment.start;
-                    width: 400px;
+                    width: 480px;
                     spacing: Theme.space-16;
 
                     Label { text: "Buttons"; role: 2; }
@@ -105,7 +109,7 @@ export component Gallery inherits Window {
                         }
 
                         Button {
-                            icon: "↻";
+                            icon: IconName.refresh;
                             label: "Refresh";
                             clicked => { debug("Icon button"); }
                         }
@@ -150,14 +154,13 @@ export component Gallery inherits Window {
 
                 VerticalLayout {
                     alignment: LayoutAlignment.start;
-                    width: 500px;
+                    width: 660px;
                     spacing: Theme.space-16;
 
                     Label { text: "Tabs"; role: 2; }
 
                     Tabs {
                         labels: root.tab-labels;
-                        counts: root.tab-counts;
                     }
 
                     Label { text: "Line chart"; role: 2; }
@@ -251,49 +254,64 @@ export component Gallery inherits Window {
 
                 VerticalLayout {
                     alignment: LayoutAlignment.start;
-                    width: 300px;
+                    width: 660px;
                     spacing: Theme.space-16;
 
                     Label { text: "Review rows (Review sheet)"; role: 2; }
 
                     ReviewRow {
                         width: 640px;
-                        icon-letter: "S";
-                        name: "Starfall Tactics";
-                        method: "Handled by Steam";
-                        warning: "Steam will ask you to confirm";
-                        size: "21.4 GB";
+                        sheet-width: 640px;
+                        item: {
+                            icon-letter: "S",
+                            icon: IconName.none,
+                            name: "Starfall Tactics",
+                            method: "Handled by Steam",
+                            warning: "Steam will ask you to confirm",
+                            size: "21.4 GB",
+                        };
                         remove-requested => { debug("ReviewRow removed"); }
                     }
 
                     ReviewRow {
                         width: 640px;
-                        icon-letter: "O";
-                        name: "Orbit Meetings";
-                        method: "Quietly";
-                        warning: "Open now. Save your work and close it first";
-                        size: "1.2 GB";
+                        sheet-width: 640px;
+                        item: {
+                            icon-letter: "O",
+                            icon: IconName.none,
+                            name: "Orbit Meetings",
+                            method: "Quietly",
+                            warning: "Open now. Save your work and close it first",
+                            size: "1.2 GB",
+                        };
                         remove-requested => { debug("ReviewRow removed"); }
                     }
 
                     ReviewRow {
                         width: 640px;
-                        icon-letter: "f";
-                        app: false;
-                        name: "field-recording-raw.wav";
-                        method: "Videos\\Projects";
-                        size: "3.6 GB";
+                        sheet-width: 640px;
+                        item: {
+                            icon-letter: "f",
+                            icon: IconName.file,
+                            name: "field-recording-raw.wav",
+                            method: "Videos\\Projects",
+                            warning: "",
+                            size: "3.6 GB",
+                        };
                         remove-requested => { debug("ReviewRow removed"); }
                     }
 
                     ReviewRow {
                         width: 640px;
-                        icon-letter: "T";
-                        app: false;
-                        name: "Temporary files";
-                        method: "Older than 7 days";
-                        size: "1.9 GB";
-                        dangerous: true;
+                        sheet-width: 640px;
+                        item: {
+                            icon-letter: "T",
+                            icon: IconName.folder,
+                            name: "Temporary files",
+                            method: "Older than 7 days",
+                            warning: "",
+                            size: "1.9 GB",
+                        };
                         remove-requested => { debug("ReviewRow removed"); }
                     }
 
@@ -301,101 +319,128 @@ export component Gallery inherits Window {
 
                     RunRow {
                         width: 640px;
-                        icon-letter: "S";
-                        name: "Starfall Tactics";
-                        size: "21.4 GB";
-                        state: 2;
+                        item: {
+                            icon-letter: "S",
+                            icon: IconName.none,
+                            name: "Starfall Tactics",
+                            size: "21.4 GB",
+                            state: RunRowState.done,
+                            detail: "",
+                        };
                     }
 
                     RunRow {
                         width: 640px;
-                        icon-letter: "C";
-                        name: "Cadence Studio 12";
-                        size: "9.8 GB";
-                        state: 1;
+                        item: {
+                            icon-letter: "C",
+                            icon: IconName.none,
+                            name: "Cadence Studio 12",
+                            size: "9.8 GB",
+                            state: RunRowState.removing,
+                            detail: "",
+                        };
                     }
 
                     RunRow {
                         width: 640px;
-                        icon-letter: "L";
-                        name: "Lumen Photo Editor";
-                        size: "4.6 GB";
-                        state: 4;
-                        action: 1;
+                        item: {
+                            icon-letter: "L",
+                            icon: IconName.none,
+                            name: "Lumen Photo Editor",
+                            size: "4.6 GB",
+                            state: RunRowState.failed,
+                            detail: "Its uninstaller closed with error 5: access denied.",
+                        };
                     }
 
                     RunRow {
                         width: 640px;
-                        icon-letter: "O";
-                        name: "Orbit Meetings";
-                        size: "1.2 GB";
-                        state: 5;
-                        action: 2;
+                        item: {
+                            icon-letter: "O",
+                            icon: IconName.none,
+                            name: "Orbit Meetings",
+                            size: "1.2 GB",
+                            state: RunRowState.stuck,
+                            detail: "No activity for 40 seconds.",
+                        };
                     }
 
                     RunRow {
                         width: 640px;
-                        icon-letter: "S";
-                        name: "SwiftZip Pro";
-                        size: "236 MB";
-                        state: 0;
+                        item: {
+                            icon-letter: "S",
+                            icon: IconName.none,
+                            name: "SwiftZip Pro",
+                            size: "236 MB",
+                            state: RunRowState.waiting,
+                            detail: "",
+                        };
                     }
 
                     RunRow {
                         width: 640px;
-                        app: false;
-                        icon-letter: "T";
-                        name: "Temporary files";
-                        size: "1.9 GB";
-                        state: 3;
+                        item: {
+                            icon-letter: "T",
+                            icon: IconName.folder,
+                            name: "Temporary files",
+                            size: "1.9 GB",
+                            state: RunRowState.skipped,
+                            detail: "",
+                        };
                     }
 
                     Label { text: "Leftover rows (Finished screen)"; role: 2; }
 
                     LeftoverRow {
                         width: 640px;
-                        path: "C:\\Program Files\\PrintHub Companion";
-                        reason: "Name matches exactly. No other app uses this folder.";
-                        kind: "folder";
-                        rating: 0;
-                        size: "64 MB";
-                        selected: true;
-                        icon-letter: "C";
-                        toggle-requested => { debug("Leftover toggled"); }
+                        item: {
+                            path: "C:\\Program Files\\PrintHub Companion",
+                            reason: "Name matches exactly. No other app uses this folder.",
+                            icon: IconName.folder,
+                            rating: 0,
+                            size: "64 MB",
+                            selected: true,
+                            locked: false,
+                        };
                     }
 
                     LeftoverRow {
                         width: 640px;
-                        path: "HKCU\\Software\\Kestrel Utilities\\SwiftZip Pro";
-                        reason: "Registry key. Name matches and sits under its publisher.";
-                        kind: "registry";
-                        rating: 1;
-                        size: "Unknown";
-                        selected: true;
-                        icon-letter: "R";
-                        toggle-requested => { debug("Leftover toggled"); }
+                        item: {
+                            path: "HKCU\\Software\\Kestrel Utilities\\SwiftZip Pro",
+                            reason: "Registry key. Name matches and sits under its publisher.",
+                            icon: IconName.registry,
+                            rating: 1,
+                            size: "Unknown",
+                            selected: true,
+                            locked: false,
+                        };
                     }
 
                     LeftoverRow {
                         width: 640px;
-                        path: "C:\\ProgramData\\Marlow Printers";
-                        reason: "Matches the publisher, not the app itself.";
-                        kind: "folder";
-                        rating: 2;
-                        size: "18 MB";
-                        icon-letter: "C";
-                        toggle-requested => { debug("Leftover toggled"); }
+                        item: {
+                            path: "C:\\ProgramData\\Marlow Printers",
+                            reason: "Matches the publisher, not the app itself.",
+                            icon: IconName.folder,
+                            rating: 2,
+                            size: "18 MB",
+                            selected: false,
+                            locked: false,
+                        };
                     }
 
                     LeftoverRow {
                         width: 640px;
-                        path: "C:\\Program Files\\Kestrel Shared";
-                        reason: "Still used by Kestrel Sync, so it stays.";
-                        kind: "folder";
-                        rating: 3;
-                        size: "41 MB";
-                        locked: true;
-                        icon-letter: "C";
+                        item: {
+                            path: "C:\\Program Files\\Kestrel Shared",
+                            reason: "Still used by Kestrel Sync, so it stays.",
+                            icon: IconName.folder,
+                            rating: 3,
+                            size: "41 MB",
+                            selected: false,
+                            locked: true,
+                        };
                     }
 
                     Label { text: "Colour roles"; role: 2; }
@@ -461,6 +506,81 @@ export component Gallery inherits Window {
                     Label { text: "Secondary, 12 regular"; role: 1; }
                     Label { text: "Body medium, app names"; medium: true; }
                     Label { text: "Right-aligned"; right-aligned: true; }
+                }
+            }
+
+            // Parts added with the list pages, Storage and Home.
+            VerticalLayout {
+                alignment: LayoutAlignment.start;
+                width: 1000px;
+                spacing: Theme.space-16;
+
+                Label { text: "Icons"; role: 2; }
+
+                HorizontalLayout {
+                    alignment: LayoutAlignment.start;
+                    spacing: Theme.space-16;
+
+                    for name in [
+                        IconName.home, IconName.apps, IconName.clean, IconName.storage, IconName.tune-up, IconName.startup,
+                        IconName.activity, IconName.settings, IconName.file, IconName.folder, IconName.registry,
+                        IconName.search, IconName.refresh, IconName.close, IconName.check, IconName.minus, IconName.lock,
+                        IconName.warning, IconName.chevron-right, IconName.chevron-down, IconName.circle, IconName.play,
+                    ] : Icon { name: name; icon-size: Theme.nav-icon-size; }
+                }
+
+                Label { text: "List rows (Clean, Storage, Tune-up, Startup, Activity)"; role: 2; }
+
+                VerticalLayout {
+                    for item[index] in [
+                        { kind: RowKind.heading, control: RowControl.tick, title: "Browsers", size: "1.9 GB", checked: -1, openable: true, open: true },
+                        { depth: 1, control: RowControl.tick, title: "Browser caches", subtitle: "2 browsers", size: "1.4 GB", checked: 1, openable: true },
+                        { depth: 1, control: RowControl.locked, title: "Chrome cache", warning: "Close Chrome to clean this", size: "460 MB", action: "Check again", openable: true },
+                        { kind: RowKind.detail, depth: 4, title: "Chrome\\User Data\\Default\\Cache", size: "460 MB" },
+                        { kind: RowKind.note, depth: 1, tone: Tone.attention, title: "If one of these turns out to be needed, an app may not update or uninstall. You can put files back." },
+                        { control: RowControl.switch, title: "Orbit Meetings", subtitle: "Orbit Communications", middle: "Registry", status: "Starts", checked: 1 },
+                        { icon: IconName.file, title: "0d9e66.msi", subtitle: "PrintHub Companion 2", action: "Put back", second-action: "Delete permanently", size: "129 MB" },
+                        { depth: 2, title: "Falcon Backup", status: "Failed", tone: Tone.bad },
+                    ] : ListRow {
+                        item: item;
+                        middle-width: Theme.column-size;
+                        status-width: Theme.column-size;
+                        focused: index == 1;
+                        show-focus: true;
+                    }
+
+                    ListRow {
+                        compact: true;
+                        item: { control: RowControl.tick, title: "Compact row", subtitle: "Its second line moves beside it", size: "88 MB" };
+                    }
+                }
+
+                Label { text: "Page header and scan notices"; role: 2; }
+
+                PageHeader { title: "Clean"; searchable: true; refreshable: true; placeholder: "Search caches"; primary: "Run selected"; }
+
+                ScanNotice { scan: { state: 0, title: "Looking for things to clean", action: "Stop", progress: 0.4 }; }
+                ScanNotice { scan: { state: 4, title: "Some folders could not be read", message: "Everything else is listed.", action: "Scan again" }; }
+                ScanNotice { scan: { state: 6, title: "System items need administrator rights to show", message: "Everything else is listed below.", action: "Restart as administrator" }; }
+
+                Label { text: "Treemap and live reading"; role: 2; }
+
+                Treemap {
+                    height: 160px;
+                    current-id: 2;
+                    tiles: [
+                        { id: 1, kind: TileKind.media, x: 0, y: 0, w: 0.4, h: 1, name: "Pictures", size: "51.0 GB" },
+                        { id: 2, kind: TileKind.system, x: 0.4, y: 0, w: 0.3, h: 0.6, name: "Windows", size: "28.9 GB" },
+                        { id: 3, kind: TileKind.apps, x: 0.7, y: 0, w: 0.3, h: 0.6, name: "Games", size: "22.7 GB", ticked: true },
+                        { id: 4, kind: TileKind.archives, x: 0.4, y: 0.6, w: 0.25, h: 0.4, name: "Downloads", size: "5.4 GB" },
+                        { id: 5, kind: TileKind.documents, x: 0.65, y: 0.6, w: 0.2, h: 0.4, name: "Documents", size: "4.1 GB" },
+                        { id: -1, kind: TileKind.other, x: 0.85, y: 0.6, w: 0.15, h: 0.4, name: "Smaller items", size: "2.0 GB" },
+                    ];
+                }
+
+                ReadingRow {
+                    width: Theme.readings-width;
+                    reading: { name: "Processor", value: "21%", values: root.chart-values };
                 }
             }
 

@@ -1,34 +1,41 @@
-// Main window: the Shell from frame.slint with the Apps page
-// (Phase 1, step 4a) as its content page. The other pages arrive
-// in step 5; until then, every nav entry shows the Apps page, but
-// only the Apps entry is wired to the demo model. `demo` marks demo
-// data only. Rust feeds `apps`, the filter state and the selection
-// summary from upkeepme_core::demo in --demo mode; slint-viewer
-// loads the same properties with --load-data for screenshots.
+// Main window: the Shell from frame.slint, one page at a time, and the
+// layers that open over it. Everything a page shows arrives through the
+// public properties below, so Rust and slint-viewer --load-data can both
+// fill them.
+//
+// Pages by number: 0 Home, 1 Apps, 2 Clean, 3 Storage, 4 Tune-up,
+// 5 Startup, 6 Activity, -1 Settings.
 
 import { Theme } from "theme.slint";
 import { Shell } from "frame.slint";
 import { AppsPage, AppRecord } from "apps.slint";
+import { ListItem, ListEvent } from "list.slint";
+import { PageView, PageCommand } from "page.slint";
+import { CleanPage, TuneUpPage, StartupPage, ActivityPage } from "list-pages.slint";
+import { StoragePage, Tile, Crumb } from "storage.slint";
+import { HomePage, HomeView, Suggestion, Reading, ProcessItem } from "home.slint";
+import { SettingsPage, SettingsView, SettingKey } from "settings.slint";
 import { ReviewItem } from "review.slint";
-import { RunItem, LeftoverItem } from "run.slint";
+import { RunItem, RunStatus, RunCommand, FailureItem, LeftoverItem, FinishedStatus, FinishedCommand } from "run.slint";
+import { Overlays, Layer, ConfirmView } from "overlays.slint";
 
 export component MainWindow inherits Shell {
+    in-out property <bool> demo-mode: false;
+    in-out property <bool> dark-mode: false;
+    in property <bool> compact: false;
+    in-out property <int> page: 1;
+    in property <string> apps-figure: "";
+    in property <string> clean-figure: "";
+
+    // Apps
     in property <[AppRecord]> apps;
     in property <int> total-count: 1000;
     in property <string> selected-summary: "";
     in property <int> selected-count: 0;
-    in property <bool> has-hidden-selection: false;
+    in property <int> hidden-count: 0;
     in property <int> scan-state: 1;
     in property <string> scan-message: "";
-    in property <bool> compact: false;
     in property <bool> filter-active: false;
-
-    in-out property <bool> demo-mode: false;
-    in-out property <bool> dark-mode: false;
-    in-out property <bool> tray-mode: false;
-    in-out property <string> tray-count-text: "11";
-    in-out property <string> tray-size-text: "38.4 GB";
-    in-out property <string> tray-breakdown-text: "6 apps, 3 caches, 2 files";
     in-out property <string> search-text: "";
     in-out property <int> sort-key: 0;
     in-out property <int> sort-direction: -1;
@@ -44,47 +51,12 @@ export component MainWindow inherits Shell {
     in-out property <bool> filter-system: false;
     in-out property <bool> filter-quiet: false;
     in-out property <int> details-index: -1;
+    in property <string> details-note: "";
     in-out property <int> cursor-index: -1;
     in-out property <int> cursor-id: -1;
     in-out property <int> scroll-request: 0;
     in-out property <bool> list-active: false;
     in-out property <bool> filter-menu-shown: false;
-    in property <[ReviewItem]> uninstall-items;
-    in property <[ReviewItem]> recycle-items;
-    in property <[ReviewItem]> permanent-items;
-    in property <string> review-total: "0 GB";
-    in property <string> review-uninstall-total: "";
-    in property <string> review-recycle-total: "";
-    in property <string> review-permanent-total: "";
-    in property <string> review-run-label: "";
-    in-out property <bool> review-shown: false;
-    in-out property <bool> review-restore-point: false;
-    // Run view (step 4c): the Review list as a progress list in
-    // place, driven by the Timer in run.slint. Finished is the
-    // result screen with the leftovers. Both sit over the Apps
-    // page, like the Review sheet.
-    in property <[RunItem]> run-app-items;
-    in property <[RunItem]> run-rest-items;
-    in-out property <int> run-current: 0;
-    in-out property <int> run-done-count: 0;
-    in-out property <int> run-failed-count: 0;
-    in-out property <int> run-skipped-count: 0;
-    in-out property <int> run-phase: 0;
-    in-out property <string> run-phase-note: "";
-    in-out property <bool> run-pause-after: false;
-    in-out property <bool> run-shown: false;
-    in-out property <int> run-demo-step: 0;
-    in-out property <bool> run-stuck-flag: false;
-    // (the run/finished properties and callbacks are forwarded
-    // into AppsPage below, where the overlays live)
-    in property <string> finished-summary: "";
-    in property <string> finished-recycle-note: "";
-    in property <[LeftoverItem]> finished-leftovers;
-    in property <string> finished-leftovers-title: "";
-    in property <string> finished-leftovers-note: "";
-    in property <string> finished-footer-note: "";
-    in property <string> finished-remove-label: "";
-    in-out property <bool> finished-shown: false;
 
     callback rescan-requested();
     callback search-changed(string);
@@ -98,40 +70,143 @@ export component MainWindow inherits Shell {
     callback clear-requested();
     callback details-requested(int);
     callback details-closed();
-    callback tray-summary-requested();
     callback admin-required();
-    callback remove-review-item(int);
-    callback review-run-requested();
-    callback run-pause-after-requested(bool);
-    callback run-stop-requested();
-    callback run-try-window-requested(int);
-    callback run-keep-waiting-requested(int);
-    callback run-skip-requested(int);
-    callback run-end-requested(int);
-    callback run-finished-requested();
-    callback finished-remove-leftovers-requested();
-    callback finished-leave-requested();
-    callback finished-try-window-requested(int);
-    callback finished-toggle-leftover-requested(int);
-    callback finished-back-requested();
-    // MainWindow's own Review and Clear, fired by the Shell's
-    // forwarded-* callbacks through the handlers below.
-    callback review-requested();
+    callback lock-requested(int);
+    callback folder-requested(int);
+
+    // Clean, Tune-up, Startup and Activity share one page and one set of
+    // events. `page-search` and `page-cursor` belong to whichever of them,
+    // or Storage, is showing; Rust loads them when the page changes.
+    in property <[ListItem]> page-rows;
+    in property <PageView> page-view;
+    in-out property <string> page-search: "";
+    in-out property <int> page-cursor: 0;
+    in-out property <int> page-scroll: 0;
+    in-out property <int> clean-tab: 0;
+    in-out property <int> storage-tab: 0;
+    in-out property <bool> page-list-active: false;
+    callback page-list(ListEvent, int);
+    callback page-command(PageCommand);
+    callback page-opened(int);
+
+    // Storage
+    in property <[Tile]> tiles;
+    in property <[Crumb]> crumbs;
+    callback crumb-chosen(int);
+    callback map-resized(length, length);
+
+    // Home
+    in property <HomeView> home-view;
+    in property <[Suggestion]> suggestions;
+    in property <[Reading]> readings;
+    in property <[ProcessItem]> processes;
+    callback suggestion-chosen(int);
+
+    // Settings
+    in property <SettingsView> settings-view;
+    callback setting-changed(SettingKey, int);
+    callback folder-added(SettingKey, string);
+    callback folder-removed(SettingKey, int);
+
+    // Tray
+    in-out property <bool> tray-mode: false;
+    in-out property <string> tray-count-text: "11";
+    in-out property <string> tray-size-text: "38.4 GB";
+    in-out property <string> tray-breakdown-text: "6 apps, 3 caches, 2 files";
+    in-out property <bool> tray-list-shown: false;
     callback tray-cleared();
 
-    // Rust-facing flags: forward to the Shell's `demo`, `dark` and
-    // `tray-visible`, which are not reachable from Rust through the
-    // generated API. Changing `dark` still fires the Shell's
-    // `changed dark` handler, which drives the Theme.
+    // Review
+    in property <[ReviewItem]> uninstall-items;
+    in property <[ReviewItem]> recycle-items;
+    in property <[ReviewItem]> holding-items;
+    in property <[ReviewItem]> permanent-items;
+    in property <string> review-total: "0 GB";
+    in property <string> review-uninstall-total: "";
+    in property <string> review-recycle-total: "";
+    in property <string> review-holding-total: "";
+    in property <string> review-permanent-total: "";
+    in property <string> review-permanent-note: "Apps rebuild these when they need them";
+    in property <string> review-run-label: "";
+    in-out property <bool> review-shown: false;
+    in-out property <bool> review-restore-point: false;
+    callback review-requested();
+    callback remove-review-item(int);
+    callback review-run-requested();
+
+    // Run and Finished
+    in property <[RunItem]> run-items;
+    in property <RunStatus> run-status;
+    in-out property <bool> run-shown: false;
+    callback run-command(RunCommand, int);
+    in property <FinishedStatus> finished-status;
+    in property <[FailureItem]> finished-failures;
+    in property <[LeftoverItem]> finished-leftovers;
+    in-out property <bool> finished-shown: false;
+    callback finished-command(FinishedCommand, int);
+
+    // The one confirmation: deleting held installer files.
+    in property <ConfirmView> confirm;
+    in-out property <bool> confirm-shown: false;
+    callback confirmed();
+
+    property <bool> layer-open: root.review-shown || root.run-shown || root.finished-shown || root.confirm-shown || root.tray-list-shown;
+    property <int> find-request: 0;
+    property <int> all-request: 0;
+
+    // Rust cannot reach the Shell's own properties, so these mirror them.
     demo <=> demo-mode;
     dark <=> dark-mode;
-    tray-visible <=> tray-mode;
+    current-page <=> page;
+    apps-found: root.apps-figure;
+    clean-found: root.clean-figure;
+    // Review, Run and Finished cover the tray's place.
+    tray-visible: root.tray-mode && !root.review-shown && !root.run-shown && !root.finished-shown;
     tray-count <=> tray-count-text;
     tray-size <=> tray-size-text;
     tray-breakdown <=> tray-breakdown-text;
 
-    forwarded-review-requested => { root.review-requested(); }
+    forwarded-review-requested => {
+        if !root.run-shown && !root.finished-shown && !root.confirm-shown {
+            root.review-requested();
+        }
+    }
     forwarded-tray-cleared => { root.tray-cleared(); }
+    tray-summary => { root.tray-list-shown = !root.tray-list-shown; }
+
+    find-pressed => {
+        if !root.layer-open {
+            root.find-request += 1;
+        }
+    }
+    select-all-pressed => {
+        if !root.layer-open {
+            root.all-request += 1;
+        }
+    }
+    refresh-pressed => {
+        if !root.layer-open && root.current-page != 1 {
+            root.page-command(PageCommand.refresh);
+        }
+    }
+
+    // The rows belong to the page that was showing, so Rust swaps them
+    // before the new page is drawn.
+    changed current-page => { root.show-page(); }
+
+    public function show-page() {
+        root.page-opened(root.current-page);
+        root.focus-page();
+    }
+
+    public function focus-page() {
+        if root.current-page == 1 {
+            apps-page.focus-page();
+        } else {
+            root.page-focus += 1;
+        }
+    }
+    property <int> page-focus: 0;
 
     changed search-text => { root.search-changed(root.search-text); }
     changed filter-store => { root.filter-changed(); }
@@ -147,97 +222,228 @@ export component MainWindow inherits Shell {
     changed filter-quiet => { root.filter-changed(); }
 
     // The page starts with the focus, so its shortcuts work at once.
-    init => { page.focus-page(); }
+    init => {
+        if root.current-page == 1 {
+            apps-page.focus-page();
+        }
+    }
 
-    page := AppsPage {
-        apps: root.apps;
-        total-count: root.total-count;
-        page-title: "Apps";
-        compact: root.compact;
-        needs-admin: false;
-        scan-state: root.scan-state;
-        scan-message: root.scan-message;
-        selected-summary: root.selected-summary;
-        selected-count: root.selected-count;
-        has-hidden-selection: root.has-hidden-selection;
-        filter-active: root.filter-active;
-        search-text <=> root.search-text;
-        sort-key <=> root.sort-key;
-        sort-direction <=> root.sort-direction;
-        filter-store <=> root.filter-store;
-        filter-steam <=> root.filter-steam;
-        filter-registry <=> root.filter-registry;
-        filter-unregistered <=> root.filter-unregistered;
-        filter-large <=> root.filter-large;
-        filter-small <=> root.filter-small;
-        filter-recent <=> root.filter-recent;
-        filter-old <=> root.filter-old;
-        filter-unused-folders <=> root.filter-unused-folders;
-        filter-system <=> root.filter-system;
-        filter-quiet <=> root.filter-quiet;
-        details-index <=> root.details-index;
-        cursor-index <=> root.cursor-index;
-        cursor-id <=> root.cursor-id;
-        scroll-request <=> root.scroll-request;
-        list-active <=> root.list-active;
-        filter-menu-shown <=> root.filter-menu-shown;
-        uninstall-items: root.uninstall-items;
-        recycle-items: root.recycle-items;
-        permanent-items: root.permanent-items;
-        review-total: root.review-total;
-        review-uninstall-total: root.review-uninstall-total;
-        review-recycle-total: root.review-recycle-total;
-        review-permanent-total: root.review-permanent-total;
-        review-run-label: root.review-run-label;
-        review-shown <=> root.review-shown;
-        review-restore-point <=> root.review-restore-point;
-        review-cover: root.review-shown;
-        run-app-items: root.run-app-items;
-        run-rest-items: root.run-rest-items;
-        run-current <=> root.run-current;
-        run-done-count <=> root.run-done-count;
-        run-failed-count <=> root.run-failed-count;
-        run-skipped-count <=> root.run-skipped-count;
-        run-phase <=> root.run-phase;
-        run-phase-note <=> root.run-phase-note;
-        run-pause-after <=> root.run-pause-after;
-        run-shown: root.run-shown;
-        run-demo-step <=> root.run-demo-step;
-        run-stuck-flag <=> root.run-stuck-flag;
-        finished-summary: root.finished-summary;
-        finished-recycle-note: root.finished-recycle-note;
-        finished-leftovers: root.finished-leftovers;
-        finished-leftovers-title: root.finished-leftovers-title;
-        finished-leftovers-note: root.finished-leftovers-note;
-        finished-footer-note: root.finished-footer-note;
-        finished-remove-label: root.finished-remove-label;
-        finished-shown: root.finished-shown;
+    Rectangle {
+        apps-page := AppsPage {
+            // Hidden pages take no clicks and no Tab stops.
+            visible: root.current-page == 1;
+            width: 100%;
+            height: 100%;
+            apps: root.apps;
+            total-count: root.total-count;
+            compact: root.compact;
+            scan-state: root.scan-state;
+            scan-message: root.scan-message;
+            selected-summary: root.selected-summary;
+            selected-count: root.selected-count;
+            hidden-count: root.hidden-count;
+            filter-active: root.filter-active;
+            details-note: root.details-note;
+            search-text <=> root.search-text;
+            sort-key <=> root.sort-key;
+            sort-direction <=> root.sort-direction;
+            filter-store <=> root.filter-store;
+            filter-steam <=> root.filter-steam;
+            filter-registry <=> root.filter-registry;
+            filter-unregistered <=> root.filter-unregistered;
+            filter-large <=> root.filter-large;
+            filter-small <=> root.filter-small;
+            filter-recent <=> root.filter-recent;
+            filter-old <=> root.filter-old;
+            filter-unused-folders <=> root.filter-unused-folders;
+            filter-system <=> root.filter-system;
+            filter-quiet <=> root.filter-quiet;
+            details-index <=> root.details-index;
+            cursor-index <=> root.cursor-index;
+            cursor-id <=> root.cursor-id;
+            scroll-request <=> root.scroll-request;
+            list-active <=> root.list-active;
+            filter-menu-shown <=> root.filter-menu-shown;
 
-        rescan-requested => { root.rescan-requested(); }
-        sort-requested(key) => { root.sort-requested(key); }
-        toggle-requested(index) => { root.toggle-requested(index); }
-        range-requested(to) => { root.range-requested(to); }
-        cursor-moved(index) => { root.cursor-moved(index); }
-        select-all-requested => { root.select-all-requested(); }
-        invert-requested => { root.invert-requested(); }
-        clear-requested => { root.clear-requested(); }
-        details-requested(index) => { root.details-requested(index); }
-        details-closed => { root.details-closed(); }
-        tray-summary-requested => { root.tray-summary-requested(); }
-        admin-required => { root.admin-required(); }
-        remove-review-item(id) => { root.remove-review-item(id); }
-        review-run-requested => { root.review-run-requested(); }
-        toggle-filter-menu => { root.filter-menu-shown = !root.filter-menu-shown; }
-        run-pause-after-requested(checked) => { root.run-pause-after-requested(checked); }
-        run-stop-requested => { root.run-stop-requested(); }
-        run-try-window-requested(index) => { root.run-try-window-requested(index); }
-        run-keep-waiting-requested(index) => { root.run-keep-waiting-requested(index); }
-        run-skip-requested(index) => { root.run-skip-requested(index); }
-        run-end-requested(index) => { root.run-end-requested(index); }
-        run-finished-requested => { root.run-finished-requested(); }
-        finished-remove-leftovers-requested => { root.finished-remove-leftovers-requested(); }
-        finished-leave-requested => { root.finished-leave-requested(); }
-        finished-try-window-requested(index) => { root.finished-try-window-requested(index); }
-        finished-toggle-leftover-requested(index) => { root.finished-toggle-leftover-requested(index); }
+            rescan-requested => { root.rescan-requested(); }
+            sort-requested(key) => { root.sort-requested(key); }
+            toggle-requested(index) => { root.toggle-requested(index); }
+            range-requested(to) => { root.range-requested(to); }
+            cursor-moved(index) => { root.cursor-moved(index); }
+            select-all-requested => { root.select-all-requested(); }
+            invert-requested => { root.invert-requested(); }
+            clear-requested => { root.clear-requested(); }
+            details-requested(index) => { root.details-requested(index); }
+            details-closed => { root.details-closed(); }
+            admin-required => { root.admin-required(); }
+            lock-requested(index) => { root.lock-requested(index); }
+            folder-requested(index) => { root.folder-requested(index); }
+            toggle-filter-menu => { root.filter-menu-shown = !root.filter-menu-shown; }
+        }
+
+        if root.current-page == 0 : HomePage {
+            width: 100%;
+            height: 100%;
+            property <int> focus-request: root.page-focus;
+            changed focus-request => { self.focus(); }
+            view: root.home-view;
+            suggestions: root.suggestions;
+            readings: root.readings;
+            processes: root.processes;
+            suggestion-chosen(index) => { root.suggestion-chosen(index); }
+        }
+
+        if root.current-page == 2 : CleanPage {
+            width: 100%;
+            height: 100%;
+            property <int> focus-request: root.page-focus;
+            changed focus-request => { self.focus(); }
+            changed list-active => { root.page-list-active = self.list-active; }
+            view: root.page-view;
+            rows: root.page-rows;
+            compact: root.compact;
+            tab <=> root.clean-tab;
+            search <=> root.page-search;
+            cursor <=> root.page-cursor;
+            scroll-request: root.page-scroll;
+            find-request: root.find-request;
+            all-request: root.all-request;
+            list-event(event, id) => { root.page-list(event, id); }
+            command(what) => { root.page-command(what); }
+        }
+
+        if root.current-page == 3 : StoragePage {
+            width: 100%;
+            height: 100%;
+            property <int> focus-request: root.page-focus;
+            changed focus-request => { self.focus(); }
+            changed list-active => { root.page-list-active = self.list-active; }
+            view: root.page-view;
+            rows: root.page-rows;
+            tiles: root.tiles;
+            crumbs: root.crumbs;
+            compact: root.compact;
+            tab <=> root.storage-tab;
+            search <=> root.page-search;
+            cursor <=> root.page-cursor;
+            scroll-request: root.page-scroll;
+            find-request: root.find-request;
+            all-request: root.all-request;
+            list-event(event, id) => { root.page-list(event, id); }
+            command(what) => { root.page-command(what); }
+            crumb-chosen(id) => { root.crumb-chosen(id); }
+            map-resized(w, h) => { root.map-resized(w, h); }
+        }
+
+        if root.current-page == 4 : TuneUpPage {
+            width: 100%;
+            height: 100%;
+            property <int> focus-request: root.page-focus;
+            changed focus-request => { self.focus(); }
+            changed list-active => { root.page-list-active = self.list-active; }
+            view: root.page-view;
+            rows: root.page-rows;
+            compact: root.compact;
+            cursor <=> root.page-cursor;
+            scroll-request: root.page-scroll;
+            all-request: root.all-request;
+            list-event(event, id) => { root.page-list(event, id); }
+            command(what) => { root.page-command(what); }
+        }
+
+        if root.current-page == 5 : StartupPage {
+            width: 100%;
+            height: 100%;
+            property <int> focus-request: root.page-focus;
+            changed focus-request => { self.focus(); }
+            changed list-active => { root.page-list-active = self.list-active; }
+            view: root.page-view;
+            rows: root.page-rows;
+            compact: root.compact;
+            search <=> root.page-search;
+            cursor <=> root.page-cursor;
+            scroll-request: root.page-scroll;
+            find-request: root.find-request;
+            list-event(event, id) => { root.page-list(event, id); }
+            command(what) => { root.page-command(what); }
+        }
+
+        if root.current-page == 6 : ActivityPage {
+            width: 100%;
+            height: 100%;
+            property <int> focus-request: root.page-focus;
+            changed focus-request => { self.focus(); }
+            changed list-active => { root.page-list-active = self.list-active; }
+            view: root.page-view;
+            rows: root.page-rows;
+            compact: root.compact;
+            search <=> root.page-search;
+            cursor <=> root.page-cursor;
+            scroll-request: root.page-scroll;
+            find-request: root.find-request;
+            list-event(event, id) => { root.page-list(event, id); }
+            command(what) => { root.page-command(what); }
+        }
+
+        if root.current-page == -1 : SettingsPage {
+            width: 100%;
+            height: 100%;
+            property <int> focus-request: root.page-focus;
+            changed focus-request => { self.focus(); }
+            view: root.settings-view;
+            number-changed(key, value) => { root.setting-changed(key, value); }
+            folder-added(key, path) => { root.folder-added(key, path); }
+            folder-removed(key, index) => { root.folder-removed(key, index); }
+        }
+
+        Overlays {
+            width: 100%;
+            height: 100%;
+            uninstall-items: root.uninstall-items;
+            recycle-items: root.recycle-items;
+            holding-items: root.holding-items;
+            permanent-items: root.permanent-items;
+            review-total: root.review-total;
+            uninstall-total: root.review-uninstall-total;
+            recycle-total: root.review-recycle-total;
+            holding-total: root.review-holding-total;
+            permanent-total: root.review-permanent-total;
+            permanent-note: root.review-permanent-note;
+            run-label: root.review-run-label;
+            restore-point <=> root.review-restore-point;
+            review-shown: root.review-shown;
+            run-items: root.run-items;
+            run-status: root.run-status;
+            run-shown: root.run-shown;
+            finished-status: root.finished-status;
+            finished-failures: root.finished-failures;
+            finished-leftovers: root.finished-leftovers;
+            finished-shown: root.finished-shown;
+            tray-list-shown: root.tray-list-shown && root.tray-mode;
+            confirm: root.confirm;
+            confirm-shown: root.confirm-shown;
+
+            close-requested(layer) => {
+                if layer == Layer.review {
+                    root.review-shown = false;
+                } else if layer == Layer.confirm {
+                    root.confirm-shown = false;
+                } else {
+                    root.tray-list-shown = false;
+                }
+            }
+            all-closed => {
+                if root.current-page == 1 {
+                    apps-page.focus-list();
+                } else {
+                    root.focus-page();
+                }
+            }
+            remove-requested(id) => { root.remove-review-item(id); }
+            run-requested => { root.review-run-requested(); }
+            run-command(what, index) => { root.run-command(what, index); }
+            finished-command(what, index) => { root.finished-command(what, index); }
+            confirmed => { root.confirmed(); }
+        }
     }
 }

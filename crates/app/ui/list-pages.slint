@@ -1,0 +1,43 @@
+// Clean, Tune-up, Startup and Activity: the shared list page with each
+// page's own title, tabs and columns. Their words, states and rows come
+// from the controllers in src/.
+
+import { ListPage } from "page.slint";
+
+// Clean: Caches, Projects and Installers (section 8, Clean, and
+// "Screen" in docs/INSTALLER-CACHE.MD). Ticked rows join the tray.
+export component CleanPage inherits ListPage {
+    title: "Clean";
+    tabs: ["Caches", "Projects", "Installers"];
+    middle-heading: root.tab == 0 ? "" : "Date";
+    size-heading: "Size";
+}
+
+// Tune-up: checks that only read, then tasks that change something. It
+// has its own ticks and its own run button; nothing here joins the tray.
+export component TuneUpPage inherits ListPage {
+    title: "Tune-up";
+    searchable: false;
+    refreshable: false;
+    name-heading: "Task";
+    middle-heading: "Usually takes";
+    status-heading: "Last ran";
+}
+
+// Startup: one switch per item. Switching off can be undone, so it asks
+// nothing first.
+export component StartupPage inherits ListPage {
+    title: "Startup";
+    middle-heading: "Source";
+    status-heading: "At sign-in";
+}
+
+// Activity: runs by day; opening one lists every item with its result.
+export component ActivityPage inherits ListPage {
+    title: "Activity";
+    refreshable: false;
+    name-heading: "Run";
+    middle-heading: "Time";
+    status-heading: "Result";
+    size-heading: "Freed";
+}

@@ -1,34 +1,20 @@
-// Review sheet (Phase 1, step 4b): the tray opened as one sheet over
-// the content area, from section 8, "The tray, Review and Run", and
-// the reference pictures in docs/reference-screens
-// (2-review-light.png, 2-review-dark.png). Demo data only: every
-// item arrives through public properties, so slint-viewer loads it
-// with --load-data and Rust feeds it from upkeepme_core::demo in
-// --demo mode. Nothing here touches the registry, files or processes.
+// Review sheet: everything in the tray, grouped by how it will be
+// removed, from section 8, "The tray, Review and Run", and the pictures
+// docs/reference-screens/2-review-*.png.
 //
-// Reused base controls: Label, Button, Switch. One new control,
-// ReviewRow, because a Review row carries a method, a warning and a
-// remove button beside the name and size, which fits neither Row
-// (one right-text) nor AppRow (Size and Installed columns). The
-// sheet itself is a plain Rectangle styled like Sheet: a covering
-// overlay, not a floating pop-up.
+// Sections show only when used: Uninstall, Move to Recycle Bin, Move to
+// holding folder (docs/INSTALLER-CACHE.MD) and Delete permanently.
+// Warnings sit beside the item they concern. The main button names the
+// action. Permanent deletion needs no typed confirmation, but its size
+// and the word "permanently" stay in view.
 //
-// Sections show only when used: Uninstall, Move to Recycle Bin and
-// Delete permanently. The caller passes one model per section, in
-// that order. Warnings sit beside the item they concern. The main
-// button names the action and is never "OK" or "Continue";
-// permanent deletion needs no typed confirmation, but its size and
-// the word "permanently" stay in view. The restore point switch
-// is off by default and remembered: it is a two-way property the
-// caller persists (in demo mode Rust keeps it in memory).
-//
-// Keyboard: Tab reaches every row's remove button, the switch and
-// both footer buttons; Space or Enter activates the focused one.
-// Esc goes back to the tray. The sheet never steals focus on open,
-// so keyboard users stay where they were.
+// Keyboard: Tab reaches every remove button, the switch and both footer
+// buttons. Esc goes back to the page.
 
 import { Theme } from "theme.slint";
 import { Label, Button, Switch } from "controls.slint";
+import { Icon, IconName } from "icons.slint";
+import { SheetPanel, SheetLine, SheetFooter, ItemIcon } from "sheet-parts.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export struct ReviewItem {
@@ -43,142 +29,155 @@ export struct ReviewItem {
     // publisher. Empty when there is nothing to flag.
     warning: string,
     icon-letter: string,
-    // App rows carry the lettered icon square of the Apps page;
-    // file and folder rows carry a plain glyph instead.
     app: bool,
+    // `none` for an app, which shows its lettered square instead.
+    icon: IconName,
     // Stable identity for removing the item: the app's index in
     // the demo list, or the position in the extras list.
     id: int,
 }
 
-// ReviewRow: one Review line. Icon, name, method and warning in
-// columns; size right-aligned; a 32 px remove button at the end.
+// ReviewRow: icon, name, how it will go, any warning, size, remove. On a
+// narrow sheet the warning takes the place of the method.
 export component ReviewRow {
-    in property <string> icon-letter: "";
-    in property <bool> app: true;
-    in property <string> name: "";
-    in property <string> method: "";
-    in property <string> warning: "";
-    in property <string> size: "";
-    in property <bool> dangerous: false;
+    in property <ReviewItem> item;
+    // The sheet's width, which sets the columns. The row's own width
+    // comes from the layout, so columns cannot depend on it.
+    in property <length> sheet-width: Theme.sheet-narrow;
 
     callback remove-requested();
 
-    height: Theme.row-height;
+    property <bool> narrow: root.sheet-width < Theme.sheet-narrow;
+
+    height: Theme.sheet-row-height;
     vertical-stretch: 0;
-    horizontal-stretch: 1;
 
-    if app : Rectangle {
-        width: Theme.icon-size;
-        height: Theme.icon-size;
-        x: Theme.space-16;
-        y: (parent.height - Theme.icon-size) / 2;
-        background: Theme.icon-background;
-        border-radius: Theme.radius-control;
+    HorizontalLayout {
+        spacing: Theme.space-12;
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+            ItemIcon { letter: root.item.icon-letter; icon: root.item.icon; }
+        }
+
+        Label {
+            text: root.item.name;
+            medium: true;
+            width: root.sheet-width * (root.narrow ? 0.26 : 0.215);
+            overflow: TextOverflow.elide;
+        }
+
+        if !root.narrow || root.item.warning == "" : Label {
+            text: root.item.method;
+            label-color: Theme.muted;
+            width: root.sheet-width * 0.165;
+            horizontal-stretch: root.item.warning == "" ? 1 : 0;
+            overflow: TextOverflow.elide;
+        }
+
+        if root.item.warning != "" : HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.space-4;
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+                Icon { name: IconName.warning; stroke-color: Theme.amber; }
+            }
+
+            Label {
+                text: root.item.warning;
+                role: 1;
+                label-color: Theme.amber;
+                horizontal-stretch: 1;
+                overflow: TextOverflow.elide;
+            }
+        }
+
+        if root.item.warning == "" : Rectangle { horizontal-stretch: 1; }
+
+        Label {
+            text: root.item.size;
+            right-aligned: true;
+            width: Theme.column-size;
+        }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            Button {
+                icon: IconName.close;
+                link: true;
+                label: "Remove " + root.item.name + " from the tray";
+                control-height: Theme.min-touch;
+                clicked => { root.remove-requested(); }
+            }
+        }
     }
 
-    if app && icon-letter != "" : Text {
-        text: root.icon-letter;
-        font-family: Theme.font-family;
-        font-size: Theme.size-body;
-        font-weight: Theme.weight-medium;
-        color: Theme.ink;
-        x: Theme.space-16;
-        y: (parent.height - Theme.icon-size) / 2;
-        width: Theme.icon-size;
-        height: Theme.icon-size;
-        horizontal-alignment: TextHorizontalAlignment.center;
-        vertical-alignment: TextVerticalAlignment.center;
-    }
+    SheetLine { y: parent.height - self.height; }
+}
 
-    if !app : Text {
-        text: icon-letter != "" ? icon-letter : "▢";
-        font-family: Theme.font-family;
-        font-size: Theme.size-body;
-        color: Theme.muted;
-        x: Theme.space-16;
-        y: 0;
-        width: Theme.icon-size;
-        height: parent.height;
-        horizontal-alignment: TextHorizontalAlignment.center;
-        vertical-alignment: TextVerticalAlignment.center;
-    }
+// ReviewSection: heading, one-line note, total and rows. Takes no space
+// when it has no rows.
+export component ReviewSection {
+    in property <string> title;
+    in property <string> note;
+    in property <string> total;
+    in property <bool> permanent: false;
+    in property <[ReviewItem]> items;
+    in property <length> sheet-width: Theme.sheet-narrow;
 
-    Text {
-        text: root.name;
-        font-family: Theme.font-family;
-        font-size: Theme.size-body;
-        font-weight: Theme.weight-medium;
-        color: root.dangerous ? Theme.rust : Theme.ink;
-        x: Theme.space-16 + Theme.icon-size + Theme.space-12;
-        y: 0;
-        width: parent.width - Theme.space-16 - Theme.icon-size - Theme.space-12 - 300px - Theme.space-16 - 100px - Theme.min-touch - Theme.space-12;
-        height: parent.height;
-        vertical-alignment: TextVerticalAlignment.center;
-        overflow: elide;
-    }
+    callback remove-requested(int);
 
-    if warning != "" : Text {
-        text: "⚠ " + root.warning;
-        font-family: Theme.font-family;
-        font-size: Theme.size-secondary;
-        color: Theme.amber;
-        x: parent.width - 300px - Theme.space-16 - 100px - Theme.min-touch - Theme.space-12;
-        y: 0;
-        width: 300px;
-        height: parent.height;
-        vertical-alignment: TextVerticalAlignment.center;
-        overflow: elide;
-    }
+    vertical-stretch: 0;
 
-    if warning == "" : Text {
-        text: root.method;
-        font-family: Theme.font-family;
-        font-size: Theme.size-body;
-        color: Theme.muted;
-        x: parent.width - 300px - Theme.space-16 - 100px - Theme.min-touch - Theme.space-12;
-        y: 0;
-        width: 300px;
-        height: parent.height;
-        vertical-alignment: TextVerticalAlignment.center;
-        overflow: elide;
-    }
+    if root.items.length > 0 : VerticalLayout {
+        padding-bottom: Theme.space-16;
 
-    Text {
-        text: root.size;
-        font-family: Theme.font-family;
-        font-size: Theme.size-body;
-        color: Theme.ink;
-        x: parent.width - 100px - Theme.min-touch - Theme.space-12;
-        y: 0;
-        width: 100px;
-        height: parent.height;
-        horizontal-alignment: TextHorizontalAlignment.right;
-        vertical-alignment: TextVerticalAlignment.center;
-        overflow: elide;
-    }
+        HorizontalLayout {
+            spacing: Theme.space-12;
+            padding-bottom: Theme.space-4;
+            // Lines the total up with the sizes under it.
+            padding-right: Theme.min-touch + Theme.space-12;
 
-    Button {
-        text: "×";
-        link: true;
-        label: "Remove " + root.name + " from the tray";
-        x: parent.width - Theme.min-touch;
-        y: (parent.height - Theme.control-height) / 2;
-        clicked => { root.remove-requested(); }
+            Label {
+                text: root.title;
+                role: 2;
+                label-color: root.permanent ? Theme.rust : Theme.ink;
+            }
+
+            Label {
+                text: root.note;
+                role: 1;
+                label-color: Theme.muted;
+                horizontal-stretch: 1;
+                overflow: TextOverflow.elide;
+            }
+
+            Label { text: root.total; right-aligned: true; medium: true; }
+        }
+
+        SheetLine { }
+
+        for item in root.items : ReviewRow {
+            item: item;
+            sheet-width: root.sheet-width;
+            remove-requested => { root.remove-requested(item.id); }
+        }
     }
 }
 
-// ReviewSheet: the overlay. The caller places it as a sibling of
-// the page it covers, so it paints above the page. The sections
-// are three models in fixed order, each shown only when used.
-export component ReviewSheet inherits Rectangle {
+export component ReviewSheet inherits SheetPanel {
     in property <[ReviewItem]> uninstall-items;
     in property <[ReviewItem]> recycle-items;
+    in property <[ReviewItem]> holding-items;
     in property <[ReviewItem]> permanent-items;
     in property <string> total-size: "0 GB";
     in property <string> uninstall-total: "";
     in property <string> recycle-total: "";
+    in property <string> holding-total: "";
     in property <string> permanent-total: "";
+    in property <string> permanent-note: "Apps rebuild these when they need them";
     in property <string> run-label: "";
     in-out property <bool> restore-point: false;
 
@@ -186,234 +185,90 @@ export component ReviewSheet inherits Rectangle {
     callback back-requested();
     callback run-requested();
 
-    in-out property <bool> shown: false;
-    in property <length> sheet-width: 900px;
-    in property <length> sheet-height: 600px;
-
-    x: 0;
-    y: 0;
-    width: root.sheet-width;
-    height: root.sheet-height;
-    background: Theme.raised;
-    border-width: 1px;
-    border-color: Theme.line-on-raised;
-    border-radius: Theme.radius-sheet;
-    drop-shadow-blur: 24px;
-    drop-shadow-color: Theme.shadow;
-    drop-shadow-offset-y: 8px;
-    visible: root.shown;
+    property <int> count: root.uninstall-items.length + root.recycle-items.length
+        + root.holding-items.length + root.permanent-items.length;
+    property <bool> narrow: root.width - Theme.space-32 < Theme.sheet-narrow;
 
     VerticalLayout {
-        x: Theme.space-16;
-        y: Theme.space-16;
-        width: root.sheet-width - Theme.space-16 * 2;
-        height: root.sheet-height - Theme.space-16 * 2;
-        spacing: Theme.space-16;
-
-        // Header: title and the total on one line.
         HorizontalLayout {
-            alignment: LayoutAlignment.space-between;
+            padding-left: Theme.content-padding;
+            padding-right: Theme.content-padding + Theme.min-touch + Theme.space-12;
+            padding-top: Theme.space-16;
+            padding-bottom: Theme.space-12;
 
             Label {
-                text: "Review " + (root.uninstall-items.length + root.recycle-items.length + root.permanent-items.length == 1 ? "1 item" : root.uninstall-items.length + root.recycle-items.length + root.permanent-items.length + " items");
+                text: root.count == 1 ? "Review 1 item" : "Review " + root.count + " items";
                 role: 3;
+                horizontal-stretch: 1;
             }
 
-            Label {
-                text: root.total-size;
-                role: 3;
-                right-aligned: true;
-            }
+            Label { text: root.total-size; role: 3; right-aligned: true; }
         }
 
         ScrollView {
             vertical-stretch: 1;
+            content-width: self.visible-width;
 
             VerticalLayout {
-                spacing: Theme.space-16;
+                alignment: LayoutAlignment.start;
+                padding-left: Theme.content-padding;
+                padding-right: Theme.content-padding;
 
-                if root.uninstall-items.length > 0 : VerticalLayout {
-                    HorizontalLayout {
-                        alignment: LayoutAlignment.space-between;
-                        spacing: Theme.space-16;
-
-                        Label {
-                            text: "Uninstall";
-                            role: 2;
-                        }
-
-                        Label {
-                            text: root.uninstall-total;
-                            role: 2;
-                            right-aligned: true;
-                        }
-                    }
-
-                    Rectangle { height: 1px; background: Theme.line-on-raised; }
-
-                    for item[index] in root.uninstall-items : ReviewRow {
-                        icon-letter: item.icon-letter;
-                        app: item.app;
-                        name: item.name;
-                        method: item.method;
-                        warning: item.warning;
-                        size: item.size;
-                        remove-requested => { root.remove-requested(item.id); }
-                    }
+                ReviewSection {
+                    title: "Uninstall";
+                    total: root.uninstall-total;
+                    items: root.uninstall-items;
+                    sheet-width: root.width - Theme.space-32;
+                    remove-requested(id) => { root.remove-requested(id); }
                 }
 
-                if root.recycle-items.length > 0 : VerticalLayout {
-                    HorizontalLayout {
-                        alignment: LayoutAlignment.space-between;
-                        spacing: Theme.space-16;
-
-                        HorizontalLayout {
-                            alignment: LayoutAlignment.start;
-                            spacing: Theme.space-12;
-
-                            Label {
-                                text: "Move to Recycle Bin";
-                                role: 2;
-                            }
-
-                            Label {
-                                text: "You can put these back";
-                                role: 1;
-                                label-color: Theme.muted;
-                            }
-                        }
-
-                        Label {
-                            text: root.recycle-total;
-                            role: 2;
-                            right-aligned: true;
-                        }
-                    }
-
-                    Rectangle { height: 1px; background: Theme.line-on-raised; }
-
-                    for item[index] in root.recycle-items : ReviewRow {
-                        icon-letter: item.icon-letter;
-                        app: item.app;
-                        name: item.name;
-                        method: item.method;
-                        warning: item.warning;
-                        size: item.size;
-                        remove-requested => { root.remove-requested(item.id); }
-                    }
+                ReviewSection {
+                    title: "Move to Recycle Bin";
+                    note: "You can put these back";
+                    total: root.recycle-total;
+                    items: root.recycle-items;
+                    sheet-width: root.width - Theme.space-32;
+                    remove-requested(id) => { root.remove-requested(id); }
                 }
 
-                if root.permanent-items.length > 0 : VerticalLayout {
-                    HorizontalLayout {
-                        alignment: LayoutAlignment.space-between;
-                        spacing: Theme.space-16;
+                ReviewSection {
+                    title: "Move to holding folder";
+                    note: "Frees space once you delete them permanently";
+                    total: root.holding-total;
+                    items: root.holding-items;
+                    sheet-width: root.width - Theme.space-32;
+                    remove-requested(id) => { root.remove-requested(id); }
+                }
 
-                        HorizontalLayout {
-                            alignment: LayoutAlignment.start;
-                            spacing: Theme.space-12;
-
-                            Label {
-                                text: "Delete permanently";
-                                role: 2;
-                                label-color: Theme.rust;
-                            }
-
-                            Label {
-                                text: "Apps rebuild these when they need them";
-                                role: 1;
-                                label-color: Theme.muted;
-                            }
-                        }
-
-                        Label {
-                            text: root.permanent-total;
-                            role: 2;
-                            right-aligned: true;
-                        }
-                    }
-
-                    Rectangle { height: 1px; background: Theme.line-on-raised; }
-
-                    for item[index] in root.permanent-items : ReviewRow {
-                        icon-letter: item.icon-letter;
-                        app: item.app;
-                        name: item.name;
-                        method: item.method;
-                        warning: item.warning;
-                        size: item.size;
-                        dangerous: true;
-                        remove-requested => { root.remove-requested(item.id); }
-                    }
+                ReviewSection {
+                    title: "Delete permanently";
+                    note: root.permanent-note;
+                    permanent: true;
+                    total: root.permanent-total;
+                    items: root.permanent-items;
+                    sheet-width: root.width - Theme.space-32;
+                    remove-requested(id) => { root.remove-requested(id); }
                 }
             }
         }
 
-        // Footer: restore point switch, then Back and the run button.
-        // Below 800 px the switch line and the buttons stack, so
-        // the run button never clips at the minimum window size.
-        if root.sheet-width < 800px : VerticalLayout {
-            spacing: Theme.space-8;
-
-            HorizontalLayout {
-                alignment: LayoutAlignment.start;
-                spacing: Theme.space-12;
+        SheetFooter {
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
 
                 Switch {
+                    label: "Create a restore point first";
                     checked <=> root.restore-point;
                 }
-
-                Label {
-                    text: "Create a restore point first";
-                    medium: true;
-                }
-
-                Label {
-                    text: "Windows will ask for permission once.";
-                    role: 1;
-                    label-color: Theme.muted;
-                }
             }
 
-            HorizontalLayout {
-                alignment: LayoutAlignment.end;
-                spacing: Theme.space-16;
-
-                Button {
-                    text: "Back";
-                    link: true;
-                    clicked => { root.back-requested(); }
-                }
-
-                Button {
-                    text: root.run-label;
-                    primary: true;
-                    clicked => { root.run-requested(); }
-                }
-            }
-        }
-
-        if root.sheet-width >= 800px : HorizontalLayout {
-            alignment: LayoutAlignment.start;
-            spacing: Theme.space-16;
-
-            Switch {
-                checked <=> root.restore-point;
-            }
+            Label { text: "Create a restore point first"; }
 
             Label {
-                text: "Create a restore point first";
-                medium: true;
-            }
-
-            Label {
-                text: "Windows will ask for permission once.";
+                text: root.narrow ? "" : "Windows will ask for permission once.";
                 role: 1;
                 label-color: Theme.muted;
-            }
-
-            Rectangle {
                 horizontal-stretch: 1;
-                background: transparent;
             }
 
             Button {
@@ -425,6 +280,7 @@ export component ReviewSheet inherits Rectangle {
             Button {
                 text: root.run-label;
                 primary: true;
+                enabled: root.count > 0;
                 clicked => { root.run-requested(); }
             }
         }

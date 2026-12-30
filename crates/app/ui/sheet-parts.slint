@@ -1,0 +1,79 @@
+// Parts shared by the Review, Run and Finished sheets, so the three keep
+// the same edges, footer and icons as one turns into the next.
+
+import { Theme } from "theme.slint";
+import { Label } from "controls.slint";
+import { Icon, IconName } from "icons.slint";
+
+// SheetPanel: covers the content area. It meets the bottom of the
+// window, so only its top corners are round. The caller's children fill
+// it, above the shared footer line.
+export component SheetPanel inherits Rectangle {
+    background: Theme.canvas;
+
+    Rectangle {
+        x: Theme.space-16;
+        y: Theme.space-16;
+        width: parent.width - Theme.space-16 * 2;
+        height: parent.height - Theme.space-16;
+        background: Theme.raised;
+        border-top-left-radius: Theme.radius-sheet;
+        border-top-right-radius: Theme.radius-sheet;
+        drop-shadow-blur: Theme.space-16;
+        drop-shadow-color: Theme.shadow;
+        clip: true;
+
+        @children
+    }
+}
+
+export component SheetLine inherits Rectangle {
+    height: Theme.hairline;
+    background: Theme.line-on-raised;
+    vertical-stretch: 0;
+}
+
+// SheetFooter: a line across the sheet, then one row of controls.
+export component SheetFooter inherits VerticalLayout {
+    vertical-stretch: 0;
+
+    SheetLine { }
+
+    HorizontalLayout {
+        padding: Theme.space-16;
+        padding-left: Theme.content-padding;
+        padding-right: Theme.content-padding;
+        spacing: Theme.space-16;
+
+        @children
+    }
+}
+
+// ItemIcon: an app's lettered square, or a file or folder outline.
+export component ItemIcon {
+    in property <string> letter;
+    in property <IconName> icon;
+
+    width: Theme.sheet-icon;
+    height: Theme.sheet-icon;
+    horizontal-stretch: 0;
+
+    if root.icon == IconName.none : Rectangle {
+        background: Theme.icon-background;
+        border-radius: Theme.radius-control;
+
+        Text {
+            text: root.letter;
+            font-family: Theme.font-family;
+            font-size: Theme.size-body;
+            font-weight: Theme.weight-semi-bold;
+            color: Theme.ink;
+        }
+    }
+
+    if root.icon != IconName.none : Icon {
+        name: root.icon;
+        stroke-color: Theme.muted;
+        icon-size: Theme.nav-icon-size + Theme.space-4;
+    }
+}

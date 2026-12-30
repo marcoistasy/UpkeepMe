@@ -122,9 +122,9 @@
    "tag": "",
    "source": "Registry",
    "folder": "C:\\Program Files\\PrintHub Companion",
-   "removal": "Quietly",
+   "removal": "Opens its own window",
    "locked": false,
-   "quiet": true,
+   "quiet": false,
    "icon-letter": "P",
    "selected": false
   },
