@@ -40,6 +40,12 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Exclusion list obeyed by every deleting feature | `lib/core/base.ps1` | 2 | not started |
 | History of every operation | `lib/core/file_ops.ps1` | 2 | not started |
 
+## From PatchCleanerPS
+
+| Feature | Reference file | Phase | Status |
+|---|---|---|---|
+| Unused Windows Installer files | `ref/patchcleaner/patchcleanerscript.ps1` | 10 | not started |
+
 ## Safety (PLAN section 7)
 
 The thirteen numbered rules and the Program Files exception are built in

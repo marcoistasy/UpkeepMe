@@ -36,6 +36,7 @@ These are read-only and are never compiled, run or edited.
 |---|---|
 | `ref/bcu` | BCU source, commit `30da609` (v6.3) |
 | `ref/mole` | Mole, **branch `windows`**, commit `41c2110`. The `main` branch is macOS shell script and is the wrong source |
+| `ref/patchcleaner` | PatchCleanerPS, commit `9b03119`. For Phase 10 only. See `INSTALLER-CACHE.md` |
 | `ref/slint-docs` | Slint's documentation at tag `v1.19.1`, from `docs/astro/src/content/docs` in the Slint repo |
 
 BCU's engine is about 555,000 characters and Mole's PowerShell about 481,000. Together they do not fit in a 256k context, so **read only the files that the current phase lists.** Ignore BCU's `.resx` translation files and `HelperTools/ResultWin32.cs`.
@@ -123,6 +124,10 @@ Two kinds of action stay outside the tray because they delete nothing: tune-up t
 - An exclusion list that every deleting feature obeys
 - A history of every operation
 
+**From PatchCleanerPS**
+
+- Unused Windows Installer files: finds leftover `.msi` and `.msp` files in `C:\Windows\Installer` and moves them to a holding folder. Specified in `INSTALLER-CACHE.md`
+
 **Not in version 1:** user ratings, translations, a command-line interface, Oculus apps, Windows Update removal, automatic clicking through uninstall windows, uninstall by picking a window, certificate checks, uninstall list files, before and after commands, scheduled cleaning, app updates, and generic registry cleaning.
 
 ---
@@ -206,7 +211,9 @@ These come from Mole's `AGENTS.md`, `base.ps1` and `file_ops.ps1`. They outrank 
 12. **No fallback.** If a tool's own clean command or the Recycle Bin fails, keep the item. Never switch to direct deletion.
 13. **Log everything.** Each real change records the time, run, action, path or app, size and result. Logging failure never blocks or fails a removal.
 
-**The one exception to rule 3.** Mole never touches Program Files, so it leaves uninstalled apps' folders there. UpkeepMe may recycle such a folder, or an orphaned one the user picked, only if all of these hold:
+**Rule 3 has two exceptions.**
+
+**First: program folders.** Mole never touches Program Files, so it leaves uninstalled apps' folders there. UpkeepMe may recycle such a folder, or an orphaned one the user picked, only if all of these hold:
 
 - it is a folder strictly inside Program Files, never a root or a shared folder;
 - it passes Mole's install folder and content checks;
@@ -214,6 +221,8 @@ These come from Mole's `AGENTS.md`, `base.ps1` and `file_ops.ps1`. They outrank 
 - for a leftover, the app's uninstall entry is confirmed gone.
 
 Express this as a separate permission type that only the ownership check can create. Do not add a flag that turns protection off.
+
+**Second: unused Windows Installer files.** A single proven-unused file directly inside `C:\Windows\Installer` may be moved to the holding folder and back, and nothing else. `INSTALLER-CACHE.md` defines the proof. It needs its own separate permission type.
 
 ---
 
@@ -314,6 +323,7 @@ The sidebar is 200 wide and shows a figure only when a scan has produced one. Be
 - Items whose app is running are visible but not tickable, with "Close Chrome to clean this" and a Check again button
 - GPU shader caches and game recordings start unticked and explain the cost, such as "Games will rebuild these, so the next launch may be slow"
 - Projects and Installers always start with nothing ticked
+- Installers has two groups: old downloads, and unused Windows Installer files. The second follows the "Screen" section of `INSTALLER-CACHE.md`
 
 **Storage.** A treemap above a synchronised folder list, with a breadcrumb trail. Draw at most 400 tiles and combine the rest into "Smaller items". Colour tiles by broad file type using muted tones from the palette. A second tab lists the largest files. The scan fills in live and can be stopped. Protected folders can be opened but not ticked.
 
@@ -364,7 +374,7 @@ Every control works from the keyboard, with a visible 2 px Petrol focus ring. Ct
 ### Slint notes
 
 - Slint changed a lot in 2026. **Check `ref/slint-docs` before using any element, property or callback.** Do not rely on memory
-- Set the current edition in `slint-project.json`
+- `slint-project.json` in the app crate sets edition `"1.19"` and the main file. `build.rs` compiles the project folder, and `slint-viewer` always gets `--project-root`, because Slint ignores the project file when given a `.slint` file directly
 - The standard table shows text cells only. Build the app list from `ListView` with a custom row, which creates only the visible rows
 - `backdrop-blur` blurs only content inside the window. It is not Windows Mica, and this design does not need it
 - Put colours, sizes and type in one theme file. No raw colour or size may appear in any page file
@@ -504,7 +514,23 @@ Each phase should end in a working build and a commit.
 
 **Done when:** every row in `docs/PARITY.md` is tested or has a written reason, and no page still uses demo data in normal mode.
 
-### Phase 10: Proving and packaging
+### Phase 10: Unused Windows Installer files
+
+**Read:** `INSTALLER-CACHE.md` in full, then `ref/patchcleaner/patchcleanerscript.ps1`.
+
+**Build:** the feature as `INSTALLER-CACHE.md` specifies it. Build this after Phase 9 and before Phase 11. It relies on the safety code, the helper, app discovery and the run view, so all of those must be proven first. Phase 11 then tests it with everything else.
+
+In Phase 1 only the screen is built, using demo data.
+
+**Done when:**
+- Tests use fake Windows Installer data and temporary folders. They cover: a file in use, a superseded patch of an installed app, a file whose app is installed only for another user, a denied read, an empty list, an unreadable file, a recent file, an Acrobat patch and a truly unused file. Only the last is offered
+- A test shows that a failure at **each** step of building the list results in no offers
+- A file that becomes used between the check and the move is kept
+- Moving and putting back gives the same path, contents and permissions
+- In a virtual machine with a snapshot: after moving files, every remaining MSI app can still be repaired, updated and uninstalled
+- On that machine, every difference from PatchCleanerPS's own dry run is explained in `docs/PARITY.md`. The user runs that tool, not you
+
+### Phase 11: Proving and packaging
 
 **Build:** an installer and a portable zip, an app icon of its own, version details and a README with screenshots. The binaries will be unsigned unless the user supplies a certificate, so the README should mention the Windows SmartScreen warning.
 

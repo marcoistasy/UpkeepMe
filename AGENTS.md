@@ -6,7 +6,8 @@ These rules apply in every session. `/docs/PLAN.md` is the specification. If the
 
 1. Read this file, sections 1, 5, 6 and 7 of `/docs/PLAN.md`, and the current phase in section 9. For any UI work, also read section 8.
 2. Read `docs/PROGRESS.md` for the current phase, the last finished step and open problems.
-3. Say in two or three sentences what you will do next, then do it.
+3. If the work is on the Installers tab or Phase 10, also read `docs/INSTALLER-CACHE.md` in full before starting.
+4. Say in two or three sentences what you will do next, then do it.
 
 Work on one phase only. Do not build ahead.
 
