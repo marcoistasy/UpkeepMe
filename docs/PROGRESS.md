@@ -10,6 +10,37 @@ Startup, Activity, Settings) next. Phase 0 done and approved.
 
 ## Last finished step
 
+Added keyboard navigation to the Apps list. Up and Down move a
+focus cursor through the visible rows and scroll the list so the
+cursor row stays in view (`ensure-row-visible`, driven by a
+`scroll-cursor` property mirrored inside the `ListView`, since
+the list's id is not visible from the `if` that declares it);
+the cursor row carries a 2 px Petrol left edge, distinct from
+the yellow selection edge. Enter selects or deselects the
+cursor row (with the details panel open, it toggles the open
+app, as Space does). Shift+arrow extends the range from the
+anchor, like Shift-click. Clicking a row now also moves the
+cursor to it, so the next arrow continues from where the mouse
+left off. The `cursor-index` property is forwarded through
+`MainWindow` so `--load-data` screenshots can show the cursor.
+No new controls; demo data only. Screenshots in `docs/screens/`:
+`apps-cursor-*` at 1180x760 and 900x600 in light and dark (the
+Petrol edge on Lumen Photo Editor), plus the plain Apps page at
+both sizes and themes. Verified: `slint-viewer --check` exits 0
+for all eight `.slint` files, `scripts/ci.ps1` passes (fmt,
+clippy `-D warnings`, 13 tests), and the app starts under
+`--demo` and stays up.
+
+Unfinished or different from the plan: the cursor still depends
+on the page `FocusScope` being focused, as before; focus
+capture was not changed. The cursor does not reset on
+search, filter or sort changes, so it can point past the end of
+a shortened list until the next arrow press clamps it. Enter on
+a locked row is a no-op through the Rust controller, as with
+the tick box.
+
+## Previous step
+
 Bug fix after step 4c: demo selection did not work. Three causes
 in the Apps selection path. (1) `AppRow`'s full-size row
 `TouchArea` was declared last, so per Slint's sibling stacking it

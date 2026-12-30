@@ -19,7 +19,9 @@
 //
 // Keyboard: Ctrl+F focuses search, Ctrl+A selects the filtered list,
 // Space toggles the focused row, F5 rescans, Esc closes the top
-// layer, Ctrl+Enter opens Review. Shift-click selects a range;
+// layer, Ctrl+Enter opens Review. Up and Down move the focus
+// cursor through the list, scrolling as needed; Enter selects or
+// deselects the cursor row, and Shift+arrow extends the range.
 // Shift is tracked from key events on the list focus scope.
 
 import { Theme } from "theme.slint";
@@ -56,6 +58,8 @@ export struct AppRecord {
 // receives clicks on the tick and only clicks elsewhere open
 // details. The CheckBox's `toggled` fires for both 1 and 0; a
 // single toggle-requested keeps the flip in the Rust controller.
+// The keyboard cursor is a Petrol edge on the left, distinct
+// from the yellow selection edge: yellow means selected only.
 export component AppRow {
     in property <bool> selected: false;
     in property <bool> compact: false;
@@ -71,6 +75,7 @@ export component AppRow {
     callback row-clicked();
 
     in property <bool> narrow: false;
+    in property <bool> focus-cursor: false;
 
     height: compact ? Theme.row-height-compact : Theme.row-height;
     vertical-stretch: 0;
@@ -91,6 +96,13 @@ export component AppRow {
         height: parent.height;
         x: 0;
         background: Theme.tag;
+    }
+
+    if focus-cursor : Rectangle {
+        width: Theme.focus-ring;
+        height: parent.height;
+        x: 0;
+        background: Theme.petrol;
     }
 
     // Lock: drawn with shapes, not an emoji, so no yellow leaks in
@@ -269,11 +281,13 @@ export component AppsPage {
     callback review-run-requested();
 
     in-out property <int> anchor-index: -1;
+    in-out property <int> cursor-index: -1;
     in-out property <int> details-index: -1;
     in property <bool> filter-menu-shown: false;
     in-out property <bool> shift-held: false;
 
     in property <int> selected-count: 0;
+    in-out property <int> scroll-cursor: -1;
 
     // Review sheet (step 4b). One model per section, plus the
     // totals and the named run button; Rust builds them from the
@@ -379,6 +393,30 @@ export component AppsPage {
         }
     }
 
+    function move-cursor(delta: int) {
+        if root.scan-state != 1 && root.scan-state != 4 {
+            return;
+        }
+        if root.apps.length == 0 {
+            root.cursor-index = -1;
+            return;
+        }
+        if root.cursor-index < 0 {
+            root.cursor-index = 0;
+        } else if root.shift-held && root.anchor-index >= 0 {
+            root.cursor-index = clamp(root.cursor-index + delta, 0, root.apps.length - 1);
+            root.range-requested(root.anchor-index, root.cursor-index);
+        } else {
+            root.cursor-index = clamp(root.cursor-index + delta, 0, root.apps.length - 1);
+            root.anchor-index = root.cursor-index;
+        }
+        // The ListView cannot be named from here: its id is not
+        // visible from outside the `if` that declares it. The
+        // scroll-cursor property is instead consumed by the
+        // ListView below, which scrolls the cursor row into view.
+        root.scroll-cursor = root.cursor-index;
+    }
+
     forward-focus: scope;
 
     scope := FocusScope {
@@ -416,6 +454,25 @@ export component AppsPage {
 
         key-pressed(event) => {
             root.shift-held = event.modifiers.shift;
+            if event.text == "\u{2191}" || event.text == "\u{2193}" {
+                if root.review-shown || root.filter-menu-shown {
+                    return EventResult.reject;
+                }
+                root.move-cursor(event.text == "\u{2193}" ? 1 : -1);
+                return EventResult.accept;
+            }
+            if event.text == "\u{000D}" || event.text == "\u{000A}" {
+                if root.review-shown || root.filter-menu-shown {
+                    return EventResult.reject;
+                }
+                if root.details-index >= 0 {
+                    root.toggle-requested(root.details-index);
+                    root.anchor-index = root.details-index;
+                } else if root.cursor-index >= 0 {
+                    root.on-row-toggled(root.cursor-index);
+                }
+                return EventResult.accept;
+            }
             if root.details-index >= 0 && event.text == " " {
                 root.toggle-requested(root.details-index);
                 return EventResult.accept;
@@ -661,6 +718,14 @@ export component AppsPage {
                     if root.scan-state == 1 || root.scan-state == 4 : ListView {
                         vertical-stretch: 1;
 
+                        property <int> scroll-cursor: root.scroll-cursor;
+
+                        changed scroll-cursor => {
+                            if root.scroll-cursor >= 0 {
+                                self.ensure-row-visible(root.scroll-cursor, ScrollBehavior.instant);
+                            }
+                        }
+
                         for app[index] in root.apps : AppRow {
                             selected: app.selected;
                             compact: root.compact;
@@ -672,7 +737,9 @@ export component AppsPage {
                             tag: app.tag;
                             size-text: app.size;
                             installed-text: app.installed;
+                            focus-cursor: index == root.cursor-index;
                             row-clicked => {
+                                root.cursor-index = index;
                                 root.details-index = index;
                                 root.details-requested(index);
                             }

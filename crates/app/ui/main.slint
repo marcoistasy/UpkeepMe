@@ -44,6 +44,7 @@ export component MainWindow inherits Shell {
     in-out property <bool> filter-system: false;
     in-out property <bool> filter-quiet: false;
     in-out property <int> details-index: -1;
+    in-out property <int> cursor-index: -1;
     in-out property <bool> filter-menu-shown: false;
     in property <[ReviewItem]> uninstall-items;
     in property <[ReviewItem]> recycle-items;
@@ -170,6 +171,7 @@ export component MainWindow inherits Shell {
         filter-system <=> root.filter-system;
         filter-quiet <=> root.filter-quiet;
         details-index <=> root.details-index;
+        cursor-index <=> root.cursor-index;
         filter-menu-shown <=> root.filter-menu-shown;
         uninstall-items: root.uninstall-items;
         recycle-items: root.recycle-items;
