@@ -22,7 +22,9 @@
 // layer, Ctrl+Enter opens Review. Up and Down move the focus
 // cursor through the list, scrolling as needed; Enter selects or
 // deselects the cursor row, and Shift+arrow extends the range.
-// Shift is tracked from key events on the list focus scope.
+// Row navigation is handled by each tick box's FocusScope and
+// forwarded to the page scope, so arrows work while Tab focus is
+// inside a row. Shift is tracked from key events on the page scope.
 
 import { Theme } from "theme.slint";
 import { Label, Button, CheckBox, SearchField, Menu, SidePanel, ProgressLine, MenuItem } from "controls.slint";
@@ -73,6 +75,8 @@ export component AppRow {
 
     callback toggle-requested();
     callback row-clicked();
+    callback navigate-requested(int);
+    callback activate-requested();
 
     in property <bool> narrow: false;
     in property <bool> focus-cursor: false;
@@ -136,6 +140,8 @@ export component AppRow {
                 root.toggle-requested();
             }
         }
+        navigate-requested(delta) => { root.navigate-requested(delta); }
+        activate-requested => { root.activate-requested(); }
     }
 
     Rectangle {
@@ -744,6 +750,8 @@ export component AppsPage {
                                 root.details-requested(index);
                             }
                             toggle-requested => { root.on-row-toggled(index); }
+                            navigate-requested(delta) => { root.move-cursor(delta); }
+                            activate-requested => { root.on-row-toggled(index); }
                         }
                     }
                 }

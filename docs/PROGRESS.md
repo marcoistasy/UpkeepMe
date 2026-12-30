@@ -10,6 +10,30 @@ Startup, Activity, Settings) next. Phase 0 done and approved.
 
 ## Last finished step
 
+Fixed arrow-key navigation in the Apps list. The navigation
+handler previously lived only on the page-level `FocusScope`,
+but Tab lands focus on each row's nested `CheckBox` `FocusScope`,
+which rejected Up/Down/Enter and never reached the page scope.
+`CheckBox` now forwards Up/Down as `navigate-requested` and Enter
+as `activate-requested` from its own `FocusScope`; `AppRow`
+forwards them to `move-cursor` and the row toggle, and the page
+scope keeps its handler for when focus is elsewhere. The
+2 px Petrol left edge still marks the cursor row and stays
+distinct from the yellow selection edge. No new controls; demo
+data only. Screenshots in `docs/screens/`: `apps-cursor-*` and
+the plain Apps page at 1180x760 and 900x600 in light and dark.
+Verified: `slint-viewer --check` exits 0 for all eight `.slint`
+files, `scripts/ci.ps1` passes (fmt, clippy `-D warnings`, 13
+tests), and the app starts under `--demo` and stays up.
+
+Unfinished or different from the plan: the cursor does not reset
+on search, filter or sort changes, so it can point past the
+end of a shortened list until the next arrow press clamps it.
+Enter on a locked row is a no-op through the Rust controller, as
+with the tick box.
+
+## Previous step
+
 Added keyboard navigation to the Apps list. Up and Down move a
 focus cursor through the visible rows and scroll the list so the
 cursor row stays in view (`ensure-row-visible`, driven by a
@@ -30,14 +54,6 @@ both sizes and themes. Verified: `slint-viewer --check` exits 0
 for all eight `.slint` files, `scripts/ci.ps1` passes (fmt,
 clippy `-D warnings`, 13 tests), and the app starts under
 `--demo` and stays up.
-
-Unfinished or different from the plan: the cursor still depends
-on the page `FocusScope` being focused, as before; focus
-capture was not changed. The cursor does not reset on
-search, filter or sort changes, so it can point past the end of
-a shortened list until the next arrow press clamps it. Enter on
-a locked row is a no-op through the Rust controller, as with
-the tick box.
 
 ## Previous step
 

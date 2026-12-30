@@ -117,11 +117,18 @@ export component Button {
 // CheckBox: three states. `checked` is -1 for partial, 0 for off,
 // 1 for on. Yellow fill means selected and nothing else. Locked rows
 // pass `enabled: false` and show the lock instead of the box.
+//
+// Navigation callbacks let a list row handle Up/Down and Enter
+// while its tick box has keyboard focus. Without them, arrows
+// would be rejected by this scope and never reach the page scope
+// that owns the list cursor.
 export component CheckBox {
     in-out property <int> checked: 0;
     in property <bool> enabled: true;
 
     callback toggled(int);
+    callback navigate-requested(int);
+    callback activate-requested();
 
     preferred-width: Theme.min-touch;
     preferred-height: Theme.min-touch;
@@ -139,6 +146,14 @@ export component CheckBox {
             if event.text == " " {
                 root.toggled(root.checked == 1 ? 0 : 1);
                 root.checked = root.checked == 1 ? 0 : 1;
+                return EventResult.accept;
+            }
+            if event.text == "\u{2191}" || event.text == "\u{2193}" {
+                root.navigate-requested(event.text == "\u{2193}" ? 1 : -1);
+                return EventResult.accept;
+            }
+            if event.text == "\u{000D}" || event.text == "\u{000A}" {
+                root.activate-requested();
                 return EventResult.accept;
             }
             return EventResult.reject;
