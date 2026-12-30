@@ -395,14 +395,7 @@ pub fn remove_item(
 ) -> Result<RemovalOutcome, RemovalError> {
     match kind {
         RemovalKind::Recycle => {
-            let result = crate::removal_impl::remove_recycle_inner(
-                ctx,
-                path,
-                purpose,
-                owner,
-                cancel,
-                &platform::recycle,
-            );
+            let result = crate::removal_impl::remove_recycle(ctx, path, purpose, owner, cancel);
             crate::removal_walk::finish_recycle(ctx, path, result)
         }
         RemovalKind::DeletePermanently => {

@@ -8,9 +8,17 @@
 # the log rotation in `rotate_if_needed`).
 # Tests build and clean up fixtures in folders they created, so
 # every `#[cfg(test)]` module carries
-# `#[allow(clippy::disallowed_methods)]`.
+# `#[allow(clippy::disallowed_methods)]` (20 in total: 15 test
+# modules, `remove_validated_tree`, `remove_recycle` and
+# `remove_recycle_inner` in removal_impl.rs,
+# `recycle_program_folder_inner`, and `rotate_if_needed` in
+# op_log_write.rs; see docs/PHASE2-REVIEW.md, Part 4).
 # Every other crate, and every other file in `safety`, is
-# linted by this list.
+# linted by this list. The write-side entries (`std::fs::write`,
+# `copy`, `hard_link`, `File::create`, `set_permissions`) have no
+# production caller at all: the only production overwrite is the
+# operation log's append-only `OpenOptions` in op_log_write.rs,
+# which is not one of these methods.
 disallowed-methods = [
     { path = "platform::delete_entry", reason = "only safety::removal may call the platform delete primitive" },
     { path = "platform::recycle", reason = "only safety::removal may call the platform recycle primitive" },

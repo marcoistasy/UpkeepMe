@@ -205,6 +205,20 @@ pub(crate) fn remove_validated_tree_inner(
     })
 }
 
+/// The production recycle: [`remove_recycle_inner`] with
+/// the real `platform::recycle`. Kept here so the lint's
+/// allowed call stays inside the door's own functions.
+#[allow(clippy::disallowed_methods)]
+pub(crate) fn remove_recycle(
+    ctx: &RemovalContext,
+    path: &str,
+    purpose: Purpose,
+    owner: OwnerGuard<'_>,
+    cancel: &dyn CancelSignal,
+) -> Result<RemovalOutcome, RemovalError> {
+    remove_recycle_inner(ctx, path, purpose, owner, cancel, &platform::recycle)
+}
+
 /// Recycle one item as one shell item, re-validating a
 /// directory in full first. The owner check runs after the
 /// walk. A failure keeps the item: there is no fallback to

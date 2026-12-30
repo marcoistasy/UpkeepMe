@@ -21,6 +21,37 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Phase 2 review
+
+`docs/PHASE2-REVIEW.md` is the review record: one row per
+rule with refused and allowed tests, mutation results for
+every row, attack tests, the one-door audit, and the
+problems found. Four things were fixed: reserved device
+names (`CON`, `NUL`, `COM1`...) were accepted and are now
+refused; the removal door checked the owner only once, and
+now re-proves it before each entry and the root; a failed
+recycle could not be forced deterministically, so
+`remove_recycle_inner` takes the recycle call as a parameter
+and a failing-stub test proves no fallback to deletion; and
+the one-door text scan missed `rename(`, `fs::write`,
+`File::create`, `OpenOptions` and other write-side calls,
+which it now catches (with a file-specific exemption only
+for the operation-log writer). 27 new tests in
+`safety/src/review_tests.rs`, 13 in `program_folder_tests.rs`
+and 1 locked-file test in `platform` were added. Mutation
+testing caught every rule except the `POSIX_SEMANTICS` flag
+(Windows refuses non-empty directories either way) and the
+old rule-12 fallback, which the new seam test now catches.
+Performance, recorded not fixed: 10,000 files validate and
+remove in 60 s debug / 12 s release, because every entry
+binds its whole ancestor chain. Could not test: a locked
+exclusion file (std cannot lock a file against a second read;
+the same branch is covered by directory/damaged-file
+tests), a file added inside the recycle shell-call window,
+and other users' Store packages in the real inventory (see
+the open problem below). Phase 2 is not declared complete
+in this session; the user has not approved the review.
+
 ## Step 2a fix, before step 2b
 
 Reworked the wrappers against Mole's `lib/core/file_ops.ps1` and

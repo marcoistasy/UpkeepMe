@@ -104,3 +104,11 @@ files) and leftover search; an elevated helper would read
 a different user's apps, so the permission must not be
 wired to the helper until that is solved (see
 `docs/PROGRESS.md`).
+
+Phase 2 was then reviewed (`docs/PHASE2-REVIEW.md`):
+every rule has a refused and an allowed test, mutation
+testing caught each rule, and the review added reserved
+device name refusal, an owner re-proof before each entry,
+a testable no-fallback seam for recycle, a strengthened
+one-door scan and attack tests for junctions, swaps,
+locks, the log and large trees.
