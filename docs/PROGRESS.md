@@ -3,7 +3,9 @@
 ## Current phase
 
 Phase 2: Safety. Phase 1 is approved, including the screenshots in
-`docs/screens`. Phase 0 done and approved.
+`docs/screens`. Phase 0 done and approved. Step 2a (file wrappers
+in `platform`) is done; `safety` is still an empty stub and nothing
+calls the wrappers yet.
 
 Still owed on Windows, because this step was built on Linux with the
 Windows-only calls stubbed: `scripts/ci.ps1`, a try by hand, and a look at
@@ -11,6 +13,57 @@ how smoothly 1,000 apps scroll. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
 ## Last finished step
+
+Phase 2, step 2a: the file wrappers in `platform`. Nothing calls
+them yet.
+
+**What landed** (`crates/platform/src/`): `error.rs` (`PlatformError`
+with operation, target and Windows error code; `is_sharing_violation`
+for codes 32/33), `paths.rs` (lexical `GetFullPath` equivalent plus
+`\\?\` prefix folding), `win32.rs` (shared open-handle helpers), and
+the five wrappers the step named: `file_identity.rs`
+(`snapshot`/`snapshot_still_matches`, volume serial + file ID for
+the leaf and every ancestor, leaf-first), `final_path.rs`
+(`final_path`/`resolve_safe`/`is_link`, three states: not found,
+resolved, exists-but-unresolvable), `delete_entry.rs` (one entry,
+non-recursive, read-only flag cleared and restored), and `recycle.rs`
+(`SHFileOperationW` `FO_DELETE` + `FOF_ALLOWUNDO`, fixed drives
+only, links refused, source verified gone, no fallback).
+
+**Design call, recorded.** The step puts the delete/recycle
+primitives in `platform` while PLAN section 7 rule 1 says only
+`safety` may delete or recycle. The resolution: only `platform` may
+use `unsafe`, so the Win32 calls live here as raw primitives that
+check no policy; `safety` becomes the one door that rechecks
+protection, whitelist and identity before calling them. No
+deletion call exists outside `platform` today.
+
+**Behaviour ports, from Mole's `lib/core/file_ops.ps1` and
+`lib/core/base.ps1`.** Identity binds every component and refuses a
+link anywhere above the leaf; a leaf link needs an explicit flag
+(and recycle binds with it off). The final path comes from
+`GetFinalPathNameByHandle` on a handle opened *following* reparse
+points, so a junction resolves to its target; the identity and link
+reads open *without* following, so a link is judged as itself.
+`GetFinalPathNameByHandle`'s returned size is the character count
+excluding the terminator (verified by probe). Directory opens need
+`FILE_FLAG_BACKUP_SEMANTICS` on this machine, which Mole's C# code
+gets away without as an administrator; both flags are set here. A
+non-empty folder fails a non-recursive delete and stays; a link
+is deleted as a link only; recycling verifies the source is gone.
+`SHUpdateRecycleBinIcon` is not in the `windows` 0.62 bindings and
+the SDK's shell32 import library has no entry for it, so the
+desktop icon refresh is omitted (cosmetic only; noted in `recycle.rs`).
+
+**Tests:** 28 in `platform`, all passing, each rule with a refused
+and an allowed case, all inside folders the test created.
+Junctions are made with `mklink` (no elevation needed) and the 8.3
+case ran for real on this volume. `scripts/ci.ps1` passes
+(fmt, clippy `-D warnings`, 62 app + 28 platform + 12 core tests).
+The `upkeepme-core` unused-dependency warning in `platform` predates
+this step and still appears in CI output.
+
+## Previous step (Phase 1)
 
 Steps 5a to 5e and the Phase 1 review.
 

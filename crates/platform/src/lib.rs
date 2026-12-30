@@ -1,8 +1,35 @@
 //! Thin safe wrappers over Windows APIs. The only crate that may use `unsafe`.
 //!
-//! Read-only for now: reports the current Windows theme so the app
-//! can pick its palette. It never writes, and `--demo` never calls it,
-//! so demo mode stays unable to reach the real system.
+//! The file wrappers (`file_identity`, `final_path`, `is_link`,
+//! `delete_entry`, `recycle`) are raw primitives: they check no
+//! policy. The only caller is `safety`, which rechecks protection,
+//! whitelist and path identity before calling them. `--demo` never
+//! calls any of them, so demo mode stays unable to reach the real
+//! system.
+
+pub mod delete_entry;
+pub mod error;
+pub mod file_identity;
+pub mod final_path;
+pub mod recycle;
+
+mod paths;
+mod win32;
+
+#[cfg(test)]
+mod delete_recycle_tests;
+#[cfg(test)]
+mod file_identity_tests;
+#[cfg(test)]
+mod final_path_tests;
+#[cfg(test)]
+mod test_support;
+
+pub use delete_entry::delete_entry;
+pub use error::PlatformError;
+pub use file_identity::{FileIdentity, IdentityEntry, PathSnapshot};
+pub use final_path::{ResolvedPath, final_path, is_link, resolve_safe};
+pub use recycle::recycle;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
