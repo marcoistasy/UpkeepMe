@@ -122,7 +122,7 @@ pub(crate) fn normalize_folder_path(raw: &str) -> Option<String> {
 /// as PowerShell's `[Environment]::ExpandEnvironmentVariables`
 /// does: an unknown name is left as written, so the drive
 /// check above then rejects it.
-fn expand_environment(text: &str) -> String {
+pub(crate) fn expand_environment(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find('%') {
@@ -163,26 +163,4 @@ pub(crate) fn first_path_token(text: &str) -> Option<String> {
     } else {
         Some(token.to_owned())
     }
-}
-
-/// Every path-shaped token in an uninstall command: each
-/// quoted string, plus the first whitespace-delimited token
-/// when it is not quoted. A command is checked by its
-/// executable, and also by any path it names as an argument.
-pub(crate) fn command_path_tokens(text: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut rest = text.trim();
-    while let Some(open) = rest.find('"') {
-        let Some(close) = rest[open + 1..].find('"') else {
-            break;
-        };
-        tokens.push(rest[open + 1..open + 1 + close].to_owned());
-        rest = &rest[open + 2 + close..];
-    }
-    if tokens.is_empty()
-        && let Some(first) = text.split_whitespace().next()
-    {
-        tokens.push(first.trim_matches('"').to_owned());
-    }
-    tokens
 }

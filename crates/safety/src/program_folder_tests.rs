@@ -1250,6 +1250,97 @@ fn review_orphan_claim_does_not_require_an_uninstall_entry() {
 }
 
 #[test]
+fn acme_tools_folder_is_owned_by_unquoted_and_argument_commands() {
+    // A folder with a space in its name, named in an uninstall
+    // command anywhere in the text: as a rundll32 argument with
+    // a `,Uninstall` suffix, as the `/c` argument after a quoted
+    // interpreter, with forward slashes, and as a `--dir=` value
+    // at the end of the command. Each must refuse.
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Acme Tools");
+    for command in [
+        format!(r"C:\Windows\System32\rundll32.exe {folder}\x.dll,Uninstall"),
+        format!(r#""C:\Windows\System32\cmd.exe" /c {folder}\un.bat"#),
+        folder.replace('\\', "/") + "/un.exe",
+        format!(r"un.exe --dir={folder}"),
+    ] {
+        let inv =
+            FakeInventory::with_apps(vec![app_with("AcmeApp", None, None, Some(&command), None)]);
+        assert!(
+            matches!(
+                check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
+                Err(ProgramFolderRefusal::CommandPointsInside { .. })
+            ),
+            "command {command:?} must own {folder}"
+        );
+    }
+    // The same-named sibling with a digit appended is a
+    // different folder and must stay allowed.
+    let sibling = fx.dir(r"Acme Tools2");
+    let inv = FakeInventory::with_apps(vec![app_with(
+        "SiblingApp",
+        None,
+        None,
+        Some(&format!(r"{sibling}\un.exe")),
+        None,
+    )]);
+    check(&fx, &folder, ProgramFolderClaim::Orphan, &inv)
+        .expect("Acme Tools2 must not own Acme Tools");
+}
+
+#[test]
+fn acme_tools_folder_is_owned_by_a_programfiles_variable() {
+    // `%ProgramFiles%` expands before the folder is searched for.
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Acme Tools");
+    let expand = {
+        let pf = fx.pf.clone();
+        move |text: &str| {
+            text.replace("%ProgramFiles%", &pf)
+                .replace("%PROGRAMFILES%", &pf)
+        }
+    };
+    let found = crate::program_folder::command_points_inside_with(
+        r"%ProgramFiles%\Acme Tools\un.exe /S",
+        std::slice::from_ref(&folder),
+        &expand,
+        &|_| None,
+    );
+    assert_eq!(found.as_deref(), Some(folder.as_str()));
+}
+
+#[test]
+fn acme_tools_folder_is_owned_by_a_short_8_3_path_argument() {
+    // A short 8.3 argument resolves to the long folder through
+    // the final-path resolver, even though the long name never
+    // appears in the command text.
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Acme Tools");
+    // Every long segment is shortened, so the argument has no
+    // space and stays one token: `C:\PROGRA~1\ACME_T~1`.
+    let short = format!(r"{}\PROGRA~1\ACME_T~1", &fx.pf[..2]);
+    let resolve = {
+        let short = short.clone();
+        let folder = folder.clone();
+        move |path: &str| {
+            if path == short {
+                Some(folder.clone())
+            } else {
+                None
+            }
+        }
+    };
+    let found = crate::program_folder::command_points_inside_with(
+        &format!(r"un.exe --dir={short}"),
+        std::slice::from_ref(&folder),
+        &|text: &str| text.to_owned(),
+        &resolve,
+    );
+    // The offending token is returned as read: the short form.
+    assert_eq!(found.as_deref(), Some(short.as_str()));
+}
+
+#[test]
 fn review_reserved_install_location_is_unresolvable_and_refuses() {
     let fx = Fixture::make();
     let folder = fx.dir(r"Vendor\App");

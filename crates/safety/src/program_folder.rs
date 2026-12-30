@@ -37,7 +37,7 @@ use crate::lexical::{
 };
 use crate::program_folder_content::{ContentRefusal, check_content_free};
 use crate::program_folder_inventory::{
-    RealInventorySource, command_path_tokens, first_path_token, normalize_folder_path,
+    RealInventorySource, expand_environment, first_path_token, normalize_folder_path,
 };
 use crate::program_folder_rules::{
     check_install_folder_names, check_steam_segments, steam_library_on_disk,
@@ -568,39 +568,123 @@ fn icon_points_inside(icon: &str, spellings: &[String]) -> Option<String> {
 }
 
 /// Whether an uninstall command points inside the folder:
-/// any path token inside it, or the folder itself named in
-/// the command. Returns the offending token as read.
+/// any path token inside it, or the folder itself named
+/// anywhere in the command. Returns the offending token as
+/// read, or the candidate spelling for a substring match.
 fn command_points_inside(command: &str, spellings: &[String]) -> Option<String> {
-    for token in command_path_tokens(command) {
-        if let Some(normalized) = normalize_folder_path(&token) {
-            for spelling in token_spellings(&normalized) {
-                if spellings
-                    .iter()
-                    .any(|candidate| is_at_or_below(&spelling, candidate))
-                {
-                    return Some(token);
-                }
-            }
+    let resolve = |path: &str| match platform::final_path(path) {
+        Ok(platform::ResolvedPath::Resolved(resolved)) => Some(resolved),
+        _ => None,
+    };
+    command_points_inside_with(command, spellings, &expand_environment, &resolve)
+}
+
+/// [`command_points_inside`] with the environment expansion
+/// and the final-path resolver supplied, so tests can expand
+/// `%ProgramFiles%` to a fake root and resolve an 8.3 short
+/// name without touching the real machine.
+pub(crate) fn command_points_inside_with(
+    command: &str,
+    spellings: &[String],
+    expand: &dyn Fn(&str) -> String,
+    resolve: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    for token in extract_command_tokens(command) {
+        if token_points_inside(&token, spellings, resolve) {
+            return Some(token);
         }
     }
+    let expanded = expand(command).replace('/', "\\");
     for candidate in spellings {
-        if contains_path(command, candidate) {
+        if contains_expanded_path(&expanded, candidate) {
             return Some(candidate.clone());
         }
     }
     None
 }
 
-/// Whether `text` names `candidate` as a path: the
-/// candidate itself, or the candidate followed by a
-/// separator, ignoring letter case.
-fn contains_path(text: &str, candidate: &str) -> bool {
+/// Whether a path token is inside any candidate folder, by
+/// its written spelling or by the final spelling `resolve`
+/// returns for it (which is how a short 8.3 argument is
+/// judged). Unresolvable tokens are judged on what was
+/// written only.
+fn token_points_inside(
+    token: &str,
+    spellings: &[String],
+    resolve: &dyn Fn(&str) -> Option<String>,
+) -> bool {
+    let Some(normalized) = normalize_folder_path(token) else {
+        return false;
+    };
+    let mut candidates = vec![normalized.clone()];
+    if let Some(resolved) = resolve(&normalized)
+        && let Ok(resolved) = normalize_lexical(&resolved)
+        && !folded_eq(&resolved, &normalized)
+    {
+        candidates.push(resolved);
+    }
+    candidates.iter().any(|spelling| {
+        spellings
+            .iter()
+            .any(|candidate| is_at_or_below(spelling, candidate))
+    })
+}
+
+/// The tokens of an uninstall command: whitespace-delimited
+/// pieces, with quoted strings kept whole and `=` splitting
+/// a switch from its value, so `--dir=<path>` yields the
+/// path as its own token. Quotes are stripped; everything
+/// else is kept as written.
+fn extract_command_tokens(command: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    for ch in command.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            _ if !in_quotes && ch.is_whitespace() => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            _ if !in_quotes && ch == '=' => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            _ => current.push(ch),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// Whether already-expanded, backslash-only `text` names
+/// `candidate` anywhere, ignoring letter case. The match
+/// must be followed by a separator, a quote, a space, a
+/// comma or the end of the text, so a longer segment such as
+/// `Acme Tools2` is a different folder. A match followed by
+/// anything else cannot be proved to be a different folder,
+/// so it refuses: when unsure, refuse.
+fn contains_expanded_path(text: &str, candidate: &str) -> bool {
     let folded_text = fold_case(text);
     let folded_candidate = fold_case(candidate);
-    folded_text == folded_candidate
-        || folded_text.starts_with(&format!("{folded_candidate}\\"))
-        || folded_text.contains(&format!("\\{folded_candidate}\\"))
-        || folded_text.ends_with(&format!("\\{folded_candidate}"))
+    let mut start = 0;
+    while let Some(offset) = folded_text[start..].find(&folded_candidate) {
+        let end = start + offset + folded_candidate.len();
+        match folded_text[end..].chars().next() {
+            None => return true,
+            Some(c) if matches!(c, '\\' | '"' | '\'' | ' ' | '\t' | ',') => return true,
+            Some(c) if c.is_alphanumeric() || c == '_' => {
+                // A longer segment name: a different folder.
+                start = end;
+            }
+            Some(_) => return true,
+        }
+    }
+    false
 }
 
 /// The written spelling of a path token plus its final
