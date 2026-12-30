@@ -218,6 +218,7 @@ pub(crate) fn remove_recycle_inner(
     purpose: Purpose,
     owner: OwnerGuard<'_>,
     cancel: &dyn CancelSignal,
+    recycle: &dyn Fn(&str, &platform::PathSnapshot) -> Result<String, platform::PlatformError>,
 ) -> Result<RemovalOutcome, RemovalError> {
     check_now(ctx, path, purpose)?;
     // The leaf flag off: recycling a link would act on its
@@ -243,7 +244,11 @@ pub(crate) fn remove_recycle_inner(
             path: root_snapshot.path.clone(),
         });
     }
-    let recycled_to = platform::recycle(&root_snapshot.path, &root_snapshot)?;
+    // No fallback: if the recycle call fails, this returns
+    // the error and the item stays. `recycle` is a parameter
+    // only so a test can make it fail deterministically; the
+    // production caller passes `platform::recycle`.
+    let recycled_to = recycle(&root_snapshot.path, &root_snapshot)?;
     Ok(RemovalOutcome {
         path: root_snapshot.path,
         kind: RemovalKind::Recycle,

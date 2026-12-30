@@ -328,6 +328,36 @@ fn owner_running_or_unknown_blocks_removal_until_it_is_clear() {
 }
 
 #[test]
+fn a_failed_recycle_call_keeps_the_item_and_never_deletes_it_instead() {
+    // The recycle call itself fails after every check passes.
+    // The door must report the failure and keep the file: no
+    // fallback to permanent deletion (rule 12). The failing
+    // stub stands in for `platform::recycle`, which no test
+    // can make fail deterministically on a real drive.
+    let tree = TempTree::new();
+    let file = tree.file("keep.txt", "data");
+    let failing = |path: &str, _snapshot: &platform::PathSnapshot| {
+        Err(platform::PlatformError::with_code("recycle", path, 5))
+    };
+    let result = crate::removal_impl::remove_recycle_inner(
+        &test_support::test_context(),
+        &file,
+        Purpose::Other,
+        OwnerGuard::NoOwner,
+        &|| false,
+        &failing,
+    );
+    assert!(
+        matches!(result, Err(RemovalError::Platform(_))),
+        "a failed recycle call must surface as an error, got {result:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("file survives a failed recycle"),
+        "data"
+    );
+}
+
+#[test]
 fn recycle_plain_file_returns_its_recycled_path_with_same_contents() {
     let tree = TempTree::new();
     let file = tree.file("recycled.txt", "data");
