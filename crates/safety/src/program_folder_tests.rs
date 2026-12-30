@@ -971,10 +971,7 @@ fn review_install_location_through_a_junction_still_owns_the_folder() {
     let result = check(&fx, &folder, ProgramFolderClaim::Orphan, &inv);
     crate::test_support::remove_junction(&link);
     assert!(
-        matches!(
-            result,
-            Err(ProgramFolderRefusal::OwnedByAnother { .. })
-        ),
+        matches!(result, Err(ProgramFolderRefusal::OwnedByAnother { .. })),
         "an owner reachable only through its final spelling must refuse, got {result:?}"
     );
 }
@@ -987,7 +984,8 @@ fn review_icon_with_an_index_suffix_and_quotes_still_owns_the_folder() {
         format!(r#""{folder}\app.ico,0""#),
         format!(r"{folder}\app.ico,1"),
     ] {
-        let inv = FakeInventory::with_apps(vec![app_with("IconApp", None, Some(&icon), None, None)]);
+        let inv =
+            FakeInventory::with_apps(vec![app_with("IconApp", None, Some(&icon), None, None)]);
         assert!(
             matches!(
                 check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
@@ -1045,12 +1043,14 @@ fn review_the_folder_itself_as_a_junction_is_refused() {
         eprintln!("SKIPPED: mklink refused junction creation");
         return;
     }
-    let result = check(&fx, &link, ProgramFolderClaim::Orphan, &FakeInventory::new());
-    crate::test_support::remove_junction(&link);
-    assert_eq!(
-        result,
-        Err(ProgramFolderRefusal::IsLink { path: link })
+    let result = check(
+        &fx,
+        &link,
+        ProgramFolderClaim::Orphan,
+        &FakeInventory::new(),
     );
+    crate::test_support::remove_junction(&link);
+    assert_eq!(result, Err(ProgramFolderRefusal::IsLink { path: link }));
 }
 
 #[test]
@@ -1065,7 +1065,12 @@ fn review_a_candidate_through_a_junction_whose_final_spelling_is_outside_is_refu
     }
     let candidate = format!(r"{link}\app.exe");
     let candidate_dir = format!(r"{link}");
-    let result = check(&fx, &candidate_dir, ProgramFolderClaim::Orphan, &FakeInventory::new());
+    let result = check(
+        &fx,
+        &candidate_dir,
+        ProgramFolderClaim::Orphan,
+        &FakeInventory::new(),
+    );
     crate::test_support::remove_junction(&link);
     assert!(
         matches!(
@@ -1110,7 +1115,12 @@ fn review_game_record_and_virtual_disk_files_refuse_on_content() {
         fx.file(&format!(r"Vendor\App\{name}"), "data");
         assert!(
             matches!(
-                check(&fx, &folder, ProgramFolderClaim::Orphan, &FakeInventory::new()),
+                check(
+                    &fx,
+                    &folder,
+                    ProgramFolderClaim::Orphan,
+                    &FakeInventory::new()
+                ),
                 Err(ProgramFolderRefusal::ContentNotFree {
                     reason: ContentRefusal::MediaFile { .. },
                     ..
@@ -1125,7 +1135,12 @@ fn review_game_record_and_virtual_disk_files_refuse_on_content() {
     let folder = fx.dir(r"Vendor\App");
     fx.file(r"Vendor\App\libraryfolder.vdf", "data");
     assert!(matches!(
-        check(&fx, &folder, ProgramFolderClaim::Orphan, &FakeInventory::new()),
+        check(
+            &fx,
+            &folder,
+            ProgramFolderClaim::Orphan,
+            &FakeInventory::new()
+        ),
         Err(ProgramFolderRefusal::SteamLibrary { .. })
     ));
     // A game folder one level below the root is seen in the
@@ -1134,7 +1149,12 @@ fn review_game_record_and_virtual_disk_files_refuse_on_content() {
     let folder = fx.dir(r"Vendor\App");
     fx.dir(r"Vendor\App\data\saves");
     assert!(matches!(
-        check(&fx, &folder, ProgramFolderClaim::Orphan, &FakeInventory::new()),
+        check(
+            &fx,
+            &folder,
+            ProgramFolderClaim::Orphan,
+            &FakeInventory::new()
+        ),
         Err(ProgramFolderRefusal::ContentNotFree {
             reason: ContentRefusal::GameFolder { .. },
             ..
@@ -1149,8 +1169,13 @@ fn review_exactly_256_child_folders_is_allowed() {
     for n in 0..256 {
         fx.dir(&format!(r"Vendor\App\sub{n}"));
     }
-    check(&fx, &folder, ProgramFolderClaim::Orphan, &FakeInventory::new())
-        .expect("257 folders in total, including the root, is the limit, not over it");
+    check(
+        &fx,
+        &folder,
+        ProgramFolderClaim::Orphan,
+        &FakeInventory::new(),
+    )
+    .expect("257 folders in total, including the root, is the limit, not over it");
 }
 
 #[test]
