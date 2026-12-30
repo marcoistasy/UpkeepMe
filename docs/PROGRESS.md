@@ -2,9 +2,8 @@
 
 ## Current phase
 
-Phase 1: The whole GUI in demo mode. All steps are built. **Waiting for
-the user to approve the screenshots in `docs/screens`. Do not start
-Phase 2 before that.** Phase 0 done and approved.
+Phase 2: Safety. Phase 1 is approved, including the screenshots in
+`docs/screens`. Phase 0 done and approved.
 
 Still owed on Windows, because this step was built on Linux with the
 Windows-only calls stubbed: `scripts/ci.ps1`, a try by hand, and a look at
@@ -43,11 +42,11 @@ Open install folder in the details panel did nothing. The tray's summary
 did not open its list. Search matched only the start of a name. The
 "Publisher" heading sorted by name.
 
+**Decision confirmed on Phase 1 approval.**
+- Caches start with nothing ticked, and group ticks and Ctrl+A skip the
+  costly items: shader caches and game recordings stay unticked.
+
 **Decisions to confirm.**
-- Caches start with nothing ticked. Section 8 says shader caches and
-  recordings "start unticked", which could mean the others start ticked,
-  but it also hides the tray until something is ticked. Group ticks and
-  Ctrl+A leave the costly items out.
 - "System items are hidden" from the Apps picture is not built. The
   Filter menu's "System items" still means "only system items".
 - "Same as Windows" is light in the demo, which reads nothing real.
@@ -397,8 +396,8 @@ Setup fixes after Phase 0:
 
 ## Open problems
 
-- Step 5 (Clean, Storage, Home, Tune-up, Startup, Activity,
-  Settings) is next; do not build it ahead of the user asking.
+- Phase 1 is approved; Phase 2 (Safety) is current. Do not build
+  ahead of Phase 2.
 - Step 4c differences from the plan are listed under "Previous
   step" above (demo script instead of a worker thread, no-op
   leftover decisions, fixed failure wording, Recycle Bin figure
