@@ -65,30 +65,52 @@ fn wire_demo(window: &MainWindow) {
         }};
     }
 
-    wire_mut!(
-        on_rescan_requested,
-        |controller: &mut AppsController, window: &MainWindow| {
-            controller.on_rescan_requested(window);
+    let rescan_controller = controller.clone();
+    let rescan_review = review.clone();
+    let rescan_weak = weak.clone();
+    window.on_rescan_requested(move || {
+        if let Some(window) = rescan_weak.upgrade() {
+            rescan_controller.borrow_mut().on_rescan_requested(&window);
+            rescan_review
+                .borrow()
+                .refresh(&rescan_controller.borrow(), &window);
         }
-    );
-    wire_mut!(
-        on_filter_changed,
-        |controller: &mut AppsController, window: &MainWindow| {
-            controller.on_filter_changed(window);
+    });
+    let filter_controller = controller.clone();
+    let filter_review = review.clone();
+    let filter_weak = weak.clone();
+    window.on_filter_changed(move || {
+        if let Some(window) = filter_weak.upgrade() {
+            filter_controller.borrow_mut().on_filter_changed(&window);
+            filter_review
+                .borrow()
+                .refresh(&filter_controller.borrow(), &window);
         }
-    );
-    wire_mut!(
-        on_select_all_requested,
-        |controller: &mut AppsController, window: &MainWindow| {
-            controller.on_select_all(window);
+    });
+    let select_all_controller = controller.clone();
+    let select_all_review = review.clone();
+    let select_all_weak = weak.clone();
+    window.on_select_all_requested(move || {
+        if let Some(window) = select_all_weak.upgrade() {
+            select_all_controller.borrow_mut().on_select_all(&window);
+            refresh_tray(&window, &select_all_controller, &select_all_review);
+            select_all_review
+                .borrow()
+                .refresh(&select_all_controller.borrow(), &window);
         }
-    );
-    wire_mut!(
-        on_invert_requested,
-        |controller: &mut AppsController, window: &MainWindow| {
-            controller.on_invert(window);
+    });
+    let invert_controller = controller.clone();
+    let invert_review = review.clone();
+    let invert_weak = weak.clone();
+    window.on_invert_requested(move || {
+        if let Some(window) = invert_weak.upgrade() {
+            invert_controller.borrow_mut().on_invert(&window);
+            refresh_tray(&window, &invert_controller, &invert_review);
+            invert_review
+                .borrow()
+                .refresh(&invert_controller.borrow(), &window);
         }
-    );
+    });
     let clear_controller = controller.clone();
     let clear_review = review.clone();
     let clear_weak = weak.clone();
@@ -106,18 +128,28 @@ fn wire_demo(window: &MainWindow) {
     );
 
     let toggle_controller = controller.clone();
+    let toggle_review = review.clone();
     let toggle_weak = weak.clone();
     window.on_toggle_requested(move |index| {
         if let Some(window) = toggle_weak.upgrade() {
             toggle_controller.borrow_mut().on_toggle(index, &window);
+            refresh_tray(&window, &toggle_controller, &toggle_review);
+            toggle_review
+                .borrow()
+                .refresh(&toggle_controller.borrow(), &window);
         }
     });
 
     let range_controller = controller.clone();
+    let range_review = review.clone();
     let range_weak = weak.clone();
     window.on_range_requested(move |from, to| {
         if let Some(window) = range_weak.upgrade() {
             range_controller.borrow_mut().on_range(from, to, &window);
+            refresh_tray(&window, &range_controller, &range_review);
+            range_review
+                .borrow()
+                .refresh(&range_controller.borrow(), &window);
         }
     });
 
@@ -311,9 +343,7 @@ fn refresh_tray(
     let total = if apps_count == 0 && extras_count == 0 {
         "0 GB".to_string()
     } else {
-        upkeepme_core::demo::format_size(
-            apps.selected_size_bytes() + extras.extra_size_bytes(),
-        )
+        upkeepme_core::demo::format_size(apps.selected_size_bytes() + extras.extra_size_bytes())
     };
     let mut parts: Vec<String> = Vec::new();
     if apps_count > 0 {

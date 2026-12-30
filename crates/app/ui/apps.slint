@@ -50,6 +50,12 @@ export struct AppRecord {
 // Clicking the tick toggles selection, clicking the row opens
 // details: the two areas never interfere. A selected row carries
 // the yellow left edge; a hovered row sits on Raised.
+//
+// Declaration order is hit order: the row's own TouchArea is
+// declared first, under everything, so the CheckBox above it
+// receives clicks on the tick and only clicks elsewhere open
+// details. The CheckBox's `toggled` fires for both 1 and 0; a
+// single toggle-requested keeps the flip in the Rust controller.
 export component AppRow {
     in property <bool> selected: false;
     in property <bool> compact: false;
@@ -68,6 +74,11 @@ export component AppRow {
 
     height: compact ? Theme.row-height-compact : Theme.row-height;
     vertical-stretch: 0;
+
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.row-clicked(); }
+    }
 
     Rectangle {
         background: hover.has-hover ? Theme.raised : Theme.surface;
@@ -109,7 +120,7 @@ export component AppRow {
         x: Theme.space-8;
         y: (parent.height - Theme.min-touch) / 2;
         toggled(value) => {
-            if value == 1 {
+            if value == 1 || value == 0 {
                 root.toggle-requested();
             }
         }
@@ -204,11 +215,6 @@ export component AppRow {
         horizontal-alignment: TextHorizontalAlignment.right;
         vertical-alignment: TextVerticalAlignment.center;
         overflow: elide;
-    }
-
-    hover := TouchArea {
-        mouse-cursor: MouseCursor.pointer;
-        clicked => { root.row-clicked(); }
     }
 }
 

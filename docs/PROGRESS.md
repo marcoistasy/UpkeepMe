@@ -10,6 +10,41 @@ Startup, Activity, Settings) next. Phase 0 done and approved.
 
 ## Last finished step
 
+Bug fix after step 4c: demo selection did not work. Three causes
+in the Apps selection path. (1) `AppRow`'s full-size row
+`TouchArea` was declared last, so per Slint's sibling stacking it
+sat on top of the `CheckBox` and every click on a tick opened
+details instead; it is now declared first, under the tick box.
+(2) The row's `toggled(value)` only fired on `value == 1`, so
+unchecking never reached Rust; it now fires on 1 and 0. (3) The
+Rust handlers for toggle, range, select-all and invert only
+refreshed the row model and never the tray or Review models, so
+the tray stayed hidden after a pick; they now call `refresh_tray`
+and `ReviewController::refresh` after every change, like the clear
+and remove paths already did. No new controls: the existing
+`CheckBox` was the fix. Screenshots in `docs/screens/`: Apps
+selected (six apps ticked) and the plain Apps page at 1180x760
+and 900x600 in light and dark, plus a shell render proving the
+tray binds from the selection. Verified: `slint-viewer --check`
+exits 0 for all eight `.slint` files, `scripts/ci.ps1` passes
+(fmt, clippy `-D warnings`, 13 tests), and the app starts under
+`--demo` and stays up. No real-machine behaviour changed; demo
+data only.
+
+Unfinished or different from the plan, recorded rather than built
+ahead: `slint-viewer --screenshot` captures before the tray's
+initial 180 ms rise completes, so load-data screenshots show the
+tray at height 0 even with `tray-mode` set; the live demo rises it
+from `refresh_tray` as before. Keyboard selection still depends
+on the page `FocusScope` being focused; the `CheckBox`'s own
+`FocusScope` can be reached with Tab but is unreachable by mouse
+clicks on rows (see Step 4a note). The generic `Row` control in
+`controls.slint` has the same overlay order as `AppRow` had, but
+it has no tick inside and its only click is `row-clicked`, so no
+selection is blocked; left untouched.
+
+## Previous step
+
 Phase 1, step 4c: built the Run view and the Finished screen,
 `crates/app/ui/run.slint`, from section 8, "The tray, Review and
 Run", and the reference pictures `docs/reference-screens/3-run-*`
@@ -179,10 +214,11 @@ Setup fixes after Phase 0:
 
 - Step 5 (Clean, Storage, Home, Tune-up, Startup, Activity,
   Settings) is next; do not build it ahead of the user asking.
-- Step 4c differences from the plan are listed under "Last finished
+- Step 4c differences from the plan are listed under "Previous
   step" above (demo script instead of a worker thread, no-op
   leftover decisions, fixed failure wording, Recycle Bin figure
-  from ticked leftovers only).
+  from ticked leftovers only). The demo-selection fix after step
+  4c is listed under "Last finished step" above.
 - Step 4a differences from the plan are listed under "Previous
   step" above (prefix-only search, details-panel buttons that only
   `debug()`, Invert wired but no UI trigger).
