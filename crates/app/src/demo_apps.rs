@@ -13,6 +13,22 @@ use slint::Model;
 use slint::ModelRc;
 use slint::VecModel;
 
+/// The Filter menu switches, read once per `visible` call
+/// instead of once per app.
+struct Filters {
+    store: bool,
+    steam: bool,
+    registry: bool,
+    unregistered: bool,
+    large: bool,
+    small: bool,
+    recent: bool,
+    old: bool,
+    unused_folders: bool,
+    system: bool,
+    quiet: bool,
+}
+
 pub struct AppsController {
     apps: Vec<DemoApp>,
     selected: Vec<bool>,
@@ -34,6 +50,10 @@ pub struct AppsController {
     gone: Vec<bool>,
     // `--demo-state`: which scan state the page opens in.
     state: DemoState,
+    // Base records for every app, built on first use. A record
+    // depends only on the app, so a refresh stamps the current
+    // tick onto a clone instead of reformatting every row.
+    base_records: Option<Vec<AppRecord>>,
 }
 
 impl AppsController {
@@ -48,6 +68,7 @@ impl AppsController {
             cursor_app: None,
             anchor: None,
             range_base: None,
+            base_records: None,
         }
     }
 
@@ -81,6 +102,20 @@ impl AppsController {
 
     pub fn visible(&self, window: &MainWindow) -> Vec<usize> {
         let query = window.get_search_text().to_string().to_lowercase();
+        // Read the filter switches once, not once per app.
+        let filters = Filters {
+            store: window.get_filter_store(),
+            steam: window.get_filter_steam(),
+            registry: window.get_filter_registry(),
+            unregistered: window.get_filter_unregistered(),
+            large: window.get_filter_large(),
+            small: window.get_filter_small(),
+            recent: window.get_filter_recent(),
+            old: window.get_filter_old(),
+            unused_folders: window.get_filter_unused_folders(),
+            system: window.get_filter_system(),
+            quiet: window.get_filter_quiet(),
+        };
         let mut indices: Vec<usize> = self
             .apps
             .iter()
@@ -88,7 +123,7 @@ impl AppsController {
             .take(self.found())
             .filter(|(index, app)| {
                 let unread = self.state == DemoState::Partial && app.source == "Steam";
-                !self.gone[*index] && !unread && self.matches(app, &query, window)
+                !self.gone[*index] && !unread && self.matches(app, &query, &filters)
             })
             .map(|(index, _)| index)
             .collect();
@@ -108,41 +143,41 @@ impl AppsController {
         indices
     }
 
-    fn matches(&self, app: &DemoApp, query: &str, window: &MainWindow) -> bool {
+    fn matches(&self, app: &DemoApp, query: &str, filters: &Filters) -> bool {
         if !matches(query, &[&app.name, &app.publisher]) {
             return false;
         }
-        if window.get_filter_store() && app.source != "Store" {
+        if filters.store && app.source != "Store" {
             return false;
         }
-        if window.get_filter_steam() && app.source != "Steam" {
+        if filters.steam && app.source != "Steam" {
             return false;
         }
-        if window.get_filter_registry() && app.source != "Registry" {
+        if filters.registry && app.source != "Registry" {
             return false;
         }
-        if window.get_filter_unregistered() && app.source != "Folder" {
+        if filters.unregistered && app.source != "Folder" {
             return false;
         }
-        if window.get_filter_large() && app.size_bytes < 1_000_000_000 {
+        if filters.large && app.size_bytes < 1_000_000_000 {
             return false;
         }
-        if window.get_filter_small() && app.size_bytes >= 1_000_000_000 {
+        if filters.small && app.size_bytes >= 1_000_000_000 {
             return false;
         }
-        if window.get_filter_recent() && parse_date(&app.installed) < 20_240_101 {
+        if filters.recent && parse_date(&app.installed) < 20_240_101 {
             return false;
         }
-        if window.get_filter_old() && parse_date(&app.installed) >= 20_240_101 {
+        if filters.old && parse_date(&app.installed) >= 20_240_101 {
             return false;
         }
-        if window.get_filter_unused_folders() && !app.unused_folder {
+        if filters.unused_folders && !app.unused_folder {
             return false;
         }
-        if window.get_filter_system() && !app.system {
+        if filters.system && !app.system {
             return false;
         }
-        if window.get_filter_quiet() && !app.quiet {
+        if filters.quiet && !app.quiet {
             return false;
         }
         true
@@ -193,25 +228,39 @@ impl AppsController {
     // identity; if it is hidden, the focus moves to the first row.
     // Slint 1.19 has no loops, so this Rust resolution is the only
     // place that rule is applied.
-    fn cursor_position(&self, window: &MainWindow) -> (i32, i32) {
-        let visible = self.visible(window);
-        let Some(position) = resolve_cursor_position(self.cursor_app, &visible) else {
+    fn cursor_position(&self, visible: &[usize]) -> (i32, i32) {
+        let Some(position) = resolve_cursor_position(self.cursor_app, visible) else {
             return (-1, -1);
         };
         (position as i32, visible[position] as i32)
     }
 
-    pub fn refresh(&self, window: &MainWindow) {
+    pub fn refresh(&mut self, window: &MainWindow) {
         let indices = self.visible(window);
+        // The base records depend only on the app, not on the
+        // search or the ticks, so build them once and stamp
+        // the current tick on the visible ones. The lock
+        // toggle drops the cache, as it changes an app.
+        let base = self.base_records.get_or_insert_with(|| {
+            self.apps
+                .iter()
+                .enumerate()
+                .map(|(index, app)| {
+                    let mut record = Self::record(app, false);
+                    record.id = index as i32;
+                    record
+                })
+                .collect()
+        });
         let records: Vec<AppRecord> = indices
             .iter()
             .map(|&index| {
-                let mut record = Self::record(&self.apps[index], self.selected[index]);
-                record.id = index as i32;
+                let mut record = base[index].clone();
+                record.selected = self.selected[index];
                 record
             })
             .collect();
-        let (position, id) = self.cursor_position(window);
+        let (position, id) = self.cursor_position(&indices);
         window.set_cursor_index(position);
         window.set_cursor_id(id);
         window.set_total_count(self.installed() as i32);
@@ -220,7 +269,7 @@ impl AppsController {
         // The new list starts at the top; ask it to show the focused
         // row again.
         window.set_scroll_request(window.get_scroll_request().wrapping_add(1));
-        self.refresh_summary(window);
+        self.refresh_summary(window, &indices);
     }
 
     /// Updates only the ticks, in place. The list keeps its rows and
@@ -234,10 +283,10 @@ impl AppsController {
                 rows.set_row_data(position, row);
             }
         }
-        self.refresh_summary(window);
+        self.refresh_summary(window, &self.visible(window));
     }
 
-    fn refresh_summary(&self, window: &MainWindow) {
+    fn refresh_summary(&self, window: &MainWindow, visible: &[usize]) {
         let count = self.selected_count();
         let summary = if count == 0 {
             String::new()
@@ -249,12 +298,12 @@ impl AppsController {
         };
         window.set_selected_summary(summary.into());
         window.set_selected_count(count as i32);
-        window.set_hidden_count(self.hidden_selection(window) as i32);
+        window.set_hidden_count(self.hidden_selection(visible) as i32);
     }
 
-    fn hidden_selection(&self, window: &MainWindow) -> usize {
+    fn hidden_selection(&self, visible: &[usize]) -> usize {
         let mut shown = vec![false; self.apps.len()];
-        for index in self.visible(window) {
+        for &index in visible {
             shown[index] = true;
         }
         self.ticked().filter(|(index, _)| !shown[*index]).count()
@@ -314,6 +363,7 @@ impl AppsController {
             return;
         };
         self.apps[index].locked = !self.apps[index].locked;
+        self.base_records = None;
         if self.apps[index].locked {
             self.deselect(index);
         }
