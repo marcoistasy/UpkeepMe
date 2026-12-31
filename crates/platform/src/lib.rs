@@ -15,7 +15,6 @@ pub mod features;
 pub mod file_identity;
 pub mod final_path;
 pub mod icon;
-mod icon_frames;
 pub mod json;
 pub mod msi_folders;
 pub mod recycle;
@@ -47,9 +46,6 @@ mod file_identity_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod final_path_tests;
-#[cfg(test)]
-#[allow(clippy::disallowed_methods)]
-mod icon_frames_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod icon_tests;

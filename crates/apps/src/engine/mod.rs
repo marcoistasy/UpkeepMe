@@ -23,6 +23,7 @@ mod coordinator;
 pub mod details;
 pub mod icons;
 mod list;
+pub mod ownership;
 pub(crate) mod real;
 pub mod sizes;
 

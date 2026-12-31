@@ -32,9 +32,10 @@ pub const CONTAINER_NAMES: [&str; 8] = [
 
 /// Mole's shared-folder names (8), plus
 /// `ModifiableWindowsApps`, the writable twin of
-/// `WindowsApps`. Reused by the unregistered-app
-/// scan (step 3f) to skip shared folders.
-pub const SHARED_NAMES: [&str; 10] = [
+/// `WindowsApps`, and `Installer2`, where NVIDIA keeps the
+/// uninstallers of all its packages. Reused by the
+/// unregistered-app scan (step 3f) to skip shared folders.
+pub const SHARED_NAMES: [&str; 11] = [
     "Windows",
     "Package Cache",
     "Installer",
@@ -45,12 +46,13 @@ pub const SHARED_NAMES: [&str; 10] = [
     "InstallShield Installation Information",
     "Uninstall Information",
     "Downloaded Installations",
+    "Installer2",
 ];
 
-/// Mole's not-an-app-folder names (17). Reused by
-/// the unregistered-app scan (step 3f) to skip
+/// Mole's not-an-app-folder names (17), plus `Hyper-V`,
+/// which belongs to a Windows feature. Reused by the unregistered-app scan (step 3f) to skip
 /// folders that are not apps.
-pub const NOT_APP_NAMES: [&str; 17] = [
+pub const NOT_APP_NAMES: [&str; 18] = [
     "Microsoft",
     "Microsoft Games",
     "Common",
@@ -68,6 +70,7 @@ pub const NOT_APP_NAMES: [&str; 17] = [
     "winsxs",
     "DirectX",
     "DirectXRedist",
+    "Hyper-V",
 ];
 
 /// Mole's name-list check, stricter than Mole: any segment

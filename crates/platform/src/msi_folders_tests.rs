@@ -83,18 +83,11 @@ fn real_installer_files_are_read_without_error() {
         .filter_map(|code| crate::msi_product_icon(code))
         .map(|path| expand(&path))
         .collect();
-    let by_windows = icons
-        .iter()
-        .filter(|path| crate::icon::extract_with_windows(path, 0, 48).is_some())
-        .count();
-    let in_all = icons
+    let read = icons
         .iter()
         .filter(|path| crate::extract_icon(path, 0, 48).is_some())
         .count();
-    println!(
-        "real installer icons: {} named, {by_windows} read by Windows alone, {in_all} in all",
-        icons.len()
-    );
+    println!("real installer icons: {} named, {read} read", icons.len());
     println!(
         "real installer files took {:?}: {} products asked, {} with files, {} files",
         started.elapsed(),

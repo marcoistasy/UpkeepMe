@@ -360,13 +360,25 @@ Fixed from it:
    `engine/details.rs` had found where MSI icons are, and
    each app was asked for only once. A changed request is now
    asked again, and an answer to an older one is ignored.
-   `platform::icon_frames`, which reads an icon's own frames
-   when `PrivateExtractIconsW` gives nothing, was written on
-   a wrong first guess. `real_installer_files_...` counts
-   whether it is ever needed; remove it if not.
+   `platform::icon_frames`, written on a wrong first guess,
+   is removed: on the second PC it never gave an icon that
+   Windows did not.
 7. **Folders listed twice.** A vendor folder shared by
    several apps is a root of its own and was also searched
    as part of Program Files. Second PC: one repeated ID.
+8. **Parts of installed apps listed as "Not registered".**
+   The second PC's comparison showed 33 such folders, of
+   which about 8 were right. `directory_roots.rs` now
+   decides which shared parents may be searched: never a
+   whole drive (two apps directly on `C:\` were enough),
+   never below a Windows or shared folder, never inside a
+   registered app. `engine/ownership.rs` also asks Windows
+   Installer which folders hold an installed app's files.
+   If that list cannot be read, no folder is listed and the
+   scan reports a problem. `Hyper-V` and `Installer2` joined
+   `safety`'s name lists, so they are also refused for
+   deletion. Phase 5 must keep relying on `safety`, not on
+   this list being right.
 
 After fixes 1 to 4, on the user's PC (debug build): first
 rows 0.11 s, or 0.02 s with a saved list; whole scan 1.6 s;

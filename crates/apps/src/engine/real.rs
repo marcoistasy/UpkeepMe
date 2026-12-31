@@ -1,7 +1,8 @@
 //! The inputs that read this PC. Everything here is read-only
 //! except the saved list, which `safety` writes.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use safety::AppCacheFile;
@@ -9,8 +10,10 @@ use upkeepme_core::app::App;
 
 use super::ScanInputs;
 use super::cache::{CacheStore, Inventory};
-use super::details::{belongs_to_an_installed_app, find_details};
+use super::details::find_details;
 use super::icons::DiskIconLoader;
+use super::lock;
+use super::ownership::{all_product_codes, belongs_to_an_installed_app, folders_of};
 use super::sizes::{DiskMeasurer, MEASURE_LIMIT, SystemFolders};
 use crate::directory::{
     RegisteredAppLocation, directories_to_scan, scan_directories, stock_roots_from_env,
@@ -30,6 +33,10 @@ fn env(name: &str) -> Option<String> {
 
 impl ScanInputs {
     pub fn for_this_pc() -> Self {
+        // Read once a scan, by the step before the folder scan,
+        // which takes it, so that it is never an old one.
+        let kept: Arc<Mutex<Option<InstallerFiles>>> = Arc::default();
+        let taken = Arc::clone(&kept);
         Self {
             registry: Arc::new(|_| scan_registry(&PlatformRegistrySource)),
             steam: Arc::new(|_| scan_steam(&PlatformSteamSource)),
@@ -43,8 +50,23 @@ impl ScanInputs {
                 }
             }),
             features: Arc::new(|_| scan_features(&PlatformFeatureSource)),
-            details: Arc::new(|apps, cancel| find_details(apps, &env, &|| cancel.is_cancelled())),
-            folders: Arc::new(|apps, cancel| scan_folders(apps, &|| cancel.is_cancelled())),
+            details: Arc::new(move |apps, cancel| {
+                let cancelled = || cancel.is_cancelled();
+                let files = installer_files(apps, &cancelled);
+                let none = HashMap::new();
+                let found = find_details(apps, files.as_ref().unwrap_or(&none), &env, &cancelled);
+                if !cancelled() {
+                    *lock(&kept) = Some(files);
+                }
+                found
+            }),
+            folders: Arc::new(move |apps, cancel| {
+                let cancelled = || cancel.is_cancelled();
+                let files = lock(&taken)
+                    .take()
+                    .unwrap_or_else(|| installer_files(apps, &cancelled));
+                scan_folders(apps, files, &cancelled)
+            }),
             inventory: Arc::new(installed_names),
             measurer: Arc::new(DiskMeasurer {
                 limit: MEASURE_LIMIT,
@@ -55,6 +77,13 @@ impl ScanInputs {
             system_folders: SystemFolders::from_env(&env),
         }
     }
+}
+
+/// What Windows Installer put on this PC, by product code.
+type InstallerFiles = Result<HashMap<String, Vec<String>>, platform::PlatformError>;
+
+fn installer_files(apps: &[App], cancelled: &dyn Fn() -> bool) -> InstallerFiles {
+    platform::msi_product_files(&all_product_codes(apps), cancelled)
 }
 
 fn location(app: &App) -> RegisteredAppLocation {
@@ -81,7 +110,19 @@ pub(crate) fn folders_to_scan(
     directories_to_scan(stock, &owners, drives)
 }
 
-fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
+fn scan_folders(apps: &[App], files: InstallerFiles, cancelled: &dyn Fn() -> bool) -> ScanResult {
+    // Without the list, a part of an installed app would look
+    // like an app nobody registered, so nothing is listed.
+    let owned = match files {
+        Ok(files) => folders_of(&files),
+        Err(err) => {
+            let mut result = ScanResult::default();
+            result
+                .problems
+                .push(ScanProblem::new("folder", err.target, err.operation));
+            return result;
+        }
+    };
     // Every app's own folder is skipped, Store packages too.
     let used: Vec<RegisteredAppLocation> = apps.iter().map(location).collect();
     let (drives, problem) = match platform::logical_drives() {
@@ -95,7 +136,7 @@ fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
     let mut result = scan_directories(&roots, &used, cancelled);
     result
         .apps
-        .retain(|folder| !belongs_to_an_installed_app(folder, apps));
+        .retain(|folder| !belongs_to_an_installed_app(folder, apps, &owned));
     result.problems.extend(problem);
     result
 }

@@ -15,8 +15,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::SystemTime;
 
-use upkeepme_core::app::{App, AppSource, UninstallerType};
-use upkeepme_core::merge::strip_string_from_version_number;
+use upkeepme_core::app::{App, UninstallerType};
 
 use super::icons::own_uninstaller;
 use super::sizes::is_on_local_drive;
@@ -100,19 +99,15 @@ pub(crate) fn folder_from_uninstaller(app: &App, lookup: Lookup) -> Option<Strin
         .flatten()
 }
 
-/// Looks up every app's missing folder and date.
+/// Looks up every app's missing folder, date and icon. `files`
+/// is what [`platform::msi_product_files`] found; without it,
+/// folders stay unknown and are not guessed.
 pub(crate) fn find_details(
     apps: &[App],
+    files: &HashMap<String, Vec<String>>,
     lookup: Lookup,
     cancelled: &dyn Fn() -> bool,
 ) -> HashMap<String, FoundDetails> {
-    let codes: Vec<String> = apps
-        .iter()
-        .filter_map(product_code_without_folder)
-        .map(str::to_owned)
-        .collect();
-    // Without the list, folders stay unknown and are not guessed.
-    let files = platform::msi_product_files(&codes, cancelled).unwrap_or_default();
     let mut found = HashMap::new();
     for app in apps {
         if cancelled() {
@@ -162,59 +157,7 @@ fn created(app: &App, folder: Option<&String>, lookup: Lookup) -> Option<SystemT
     })
 }
 
-/// Whether a folder that no entry names still belongs to an
-/// installed app, so that listing it as "Not registered" would
-/// invite deleting a working app:
-///
-/// 1. An installed app's own folder is inside it.
-/// 2. It is `<app>-updater`, where apps built with Electron
-///    keep their next update.
-/// 3. Its parent's and its own name together are an installed
-///    app without a known folder: `Acme\Launcher` for "Acme
-///    Launcher".
-pub(crate) fn belongs_to_an_installed_app(folder: &App, apps: &[App]) -> bool {
-    let Some(path) = folder.install_folder.as_known() else {
-        return false;
-    };
-    let mut parts = path.rsplit('\\');
-    let (own, parent) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-    let updater_of = own
-        .len()
-        .checked_sub("-updater".len())
-        .filter(|cut| {
-            own.get(*cut..)
-                .is_some_and(|end| end.eq_ignore_ascii_case("-updater"))
-        })
-        .and_then(|cut| own.get(..cut))
-        .map(plain);
-    let both = plain(&format!("{parent} {own}"));
-    apps.iter()
-        .filter(|app| app.source != AppSource::Unregistered)
-        .any(|app| {
-            if let Some(inner) = app.install_folder.as_known()
-                && is_at_or_below(inner, path)
-            {
-                return true;
-            }
-            let name = app.name.as_known().map(|name| plain(name));
-            name.is_some_and(|name| {
-                !name.is_empty()
-                    && (updater_of.as_ref() == Some(&name)
-                        || (!app.install_folder.is_known() && name == both))
-            })
-        })
-}
-
-/// A name without its version, case, spaces and punctuation.
-fn plain(name: &str) -> String {
-    strip_string_from_version_number(name)
-        .chars()
-        .filter(|letter| letter.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-fn is_at_or_below(path: &str, root: &str) -> bool {
+pub(crate) fn is_at_or_below(path: &str, root: &str) -> bool {
     let parts = |path: &str| -> Vec<String> {
         path.trim_matches(['"', ' '])
             .split(['\\', '/'])

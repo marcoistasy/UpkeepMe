@@ -20,6 +20,7 @@
 
 pub mod chocolatey_source;
 pub mod directory;
+mod directory_roots;
 pub mod engine;
 pub mod features_source;
 pub mod registry_source;
@@ -47,6 +48,9 @@ pub use types::*;
 
 #[cfg(test)]
 mod chocolatey_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod directory_roots_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod directory_tests;

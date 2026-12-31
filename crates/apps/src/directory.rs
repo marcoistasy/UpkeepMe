@@ -33,9 +33,9 @@
 //! cancellable: a cancelled scan returns what it
 //! found so far, with no problem.
 
+use crate::directory_roots::{can_hold_other_apps, is_system_name, long_spelling};
 use crate::path_is_at_or_below;
 use crate::{ScanProblem, ScanResult};
-use safety::program_folder_rules::{CONTAINER_NAMES, NOT_APP_NAMES, SHARED_NAMES};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use upkeepme_core::app::{App, AppSource, KnownOrUnknown};
@@ -80,7 +80,7 @@ pub struct RegisteredAppLocation {
 
 /// The folders to scan: the stock roots, a parent
 /// folder shared by two or more registered apps
-/// (never one containing `Common Files`), and good
+/// (see [`can_hold_other_apps`]), and good
 /// program-folder names at the root of fixed drives.
 /// Missing roots are dropped, and duplicates are
 /// removed case-insensitively.
@@ -118,14 +118,10 @@ pub fn directories_to_scan(
         let Some(parent) = Path::new(folder).parent() else {
             continue;
         };
-        if parent.components().any(|part| {
-            part.as_os_str()
-                .to_str()
-                .is_some_and(|name| name.eq_ignore_ascii_case("Common Files"))
-        }) {
+        let parent = parent.to_string_lossy().into_owned();
+        if !can_hold_other_apps(&parent, stock_roots, registered) {
             continue;
         }
-        let parent = parent.to_string_lossy().into_owned();
         if let Some(entry) = parents
             .iter_mut()
             .find(|(existing, _)| existing.eq_ignore_ascii_case(&parent))
@@ -334,15 +330,20 @@ pub fn first_level_diagnostics(
 fn skip_folders(registered: &[RegisteredAppLocation], roots: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut push = |candidate: String| {
-        if !candidate.trim().is_empty()
-            && !roots
-                .iter()
-                .any(|root| path_is_at_or_below(root, &candidate))
-            && !out
-                .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(&candidate))
-        {
-            out.push(candidate);
+        // Both spellings: the scan compares with whichever one
+        // its root was given in, and `%TEMP%` can be short too.
+        let long = long_spelling(candidate.clone());
+        for candidate in [candidate, long] {
+            if !candidate.trim().is_empty()
+                && !roots
+                    .iter()
+                    .any(|root| path_is_at_or_below(root, &candidate))
+                && !out
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&candidate))
+            {
+                out.push(candidate);
+            }
         }
     };
     for app in registered {
@@ -480,13 +481,7 @@ fn is_system_folder(dir: &Path) -> bool {
     let Some(name) = dir.file_name().and_then(|name| name.to_str()) else {
         return false;
     };
-    name.get(.."Windows".len())
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Windows"))
-        || CONTAINER_NAMES
-            .iter()
-            .chain(SHARED_NAMES.iter())
-            .chain(NOT_APP_NAMES.iter())
-            .any(|listed| listed.eq_ignore_ascii_case(name))
+    is_system_name(name)
 }
 
 pub(crate) struct DirectoryScan {

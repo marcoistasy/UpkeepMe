@@ -2,14 +2,20 @@
 //! folders that are not listed because an installed app owns
 //! them. Every app here is invented.
 
+use std::collections::BTreeSet;
+
+use crate::engine::ownership;
 use upkeepme_core::app::{
     App, AppSource, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView, UninstallerType,
 };
 
 use crate::engine::details::{
-    belongs_to_an_installed_app, find_details, folder_from_files, folder_from_uninstaller,
-    product_code_without_folder,
+    find_details, folder_from_files, folder_from_uninstaller, product_code_without_folder,
 };
+
+fn belongs_to_an_installed_app(folder: &App, apps: &[App]) -> bool {
+    ownership::belongs_to_an_installed_app(folder, apps, &BTreeSet::new())
+}
 
 const CODE: &str = "{12345678-9ABC-DEF0-1234-56789ABCDEF0}";
 
@@ -199,7 +205,12 @@ fn a_real_folder_and_date_are_found_from_the_uninstaller() {
     app.uninstall_command = KnownOrUnknown::known(format!("\"{}\"", file.display()));
     let mut gone = registered("b", "Gone", None);
     gone.uninstall_command = KnownOrUnknown::known(r#""C:\No Such\unins000.exe""#.to_owned());
-    let found = find_details(&[app.clone(), gone], &lookup, &|| false);
+    let found = find_details(
+        &[app.clone(), gone],
+        &std::collections::HashMap::new(),
+        &lookup,
+        &|| false,
+    );
     let details = &found[&app.id];
     assert_eq!(details.install_folder.as_deref(), root.to_str());
     let now = platform::local_day(std::time::SystemTime::now()).expect("today");
@@ -210,4 +221,61 @@ fn a_real_folder_and_date_are_found_from_the_uninstaller() {
     );
     assert_eq!(found.len(), 1, "nothing is guessed for a missing folder");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A folder one level inside a vendor's.
+fn below_vendor(folder: &str) -> App {
+    let mut app = loose(folder);
+    let vendor = folder.rsplit('\\').nth(1).unwrap_or("").to_owned();
+    app.publisher = KnownOrUnknown::known(vendor);
+    app
+}
+
+#[test]
+fn a_folder_with_an_installed_msi_apps_files_belongs_to_it() {
+    let app = registered(CODE, "Acme Tools", None);
+    let codes = ownership::all_product_codes(&[app.clone(), registered("Acme", "Acme", None)]);
+    assert_eq!(codes, [CODE]);
+    let files = [(
+        CODE.to_owned(),
+        vec![r"C:\Program Files\ACME\Kit\x64\part.dll".to_owned()],
+    )]
+    .into();
+    let owned = ownership::folders_of(&files);
+    let belongs = |folder: &str| {
+        ownership::belongs_to_an_installed_app(&loose(folder), std::slice::from_ref(&app), &owned)
+    };
+    assert!(belongs(r"C:\Program Files\Acme\Kit"));
+    assert!(belongs(r"C:\Program Files\Acme\Kit\x64"));
+    // Beside it, and a name that only begins the same.
+    assert!(!belongs(r"C:\Program Files\Acme\Other"));
+    assert!(!belongs(r"C:\Program Files\Acme\Ki"));
+}
+
+#[test]
+fn a_part_beside_its_app_belongs_to_it_only_inside_the_vendors_folder() {
+    let apps = [registered(
+        "a",
+        "Acme Play",
+        Some(r"C:\Program Files\Acme\Launcher\"),
+    )];
+    let part = |folder: &str| belongs_to_an_installed_app(&below_vendor(folder), &apps);
+    assert!(part(r"C:\Program Files\Acme\Launcher Core"));
+    assert!(part(r"C:\Program Files\Acme\launcher-helper"));
+    assert!(!part(r"C:\Program Files\Acme\Launchers"));
+    assert!(!part(r"C:\Program Files\Acme\Other"));
+    // Directly below Program Files, `Paint Plus` is another app.
+    let paint = [registered("b", "Paint", Some(r"C:\Program Files\Paint"))];
+    let plus = loose(r"C:\Program Files\Paint Plus");
+    assert!(!belongs_to_an_installed_app(&plus, &paint));
+}
+
+#[test]
+fn a_vendors_updater_belongs_to_its_installed_app() {
+    let updater = below_vendor(r"C:\Program Files (x86)\Acme\Update");
+    let browser = registered("a", "Browser", Some(r"C:\Program Files\Acme\Browser\App"));
+    assert!(belongs_to_an_installed_app(&updater, &[browser]));
+    let other = registered("b", "Other", Some(r"C:\Program Files\Other\App"));
+    assert!(!belongs_to_an_installed_app(&updater, &[other]));
+    assert!(!belongs_to_an_installed_app(&updater, &[]));
 }
