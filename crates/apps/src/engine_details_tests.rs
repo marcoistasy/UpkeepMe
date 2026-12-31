@@ -271,6 +271,17 @@ fn a_part_beside_its_app_belongs_to_it_only_inside_the_vendors_folder() {
 }
 
 #[test]
+fn unregistered_apps_do_not_own_folders() {
+    // A folder above an unregistered folder is not thereby
+    // part of an installed app: only registered entries own
+    // folders. Only the installed-folder check could make
+    // this candidate belong, via the unregistered entry.
+    let candidate = loose(r"C:\Program Files\Acme");
+    let unregistered = loose(r"C:\Program Files\Acme\Launcher");
+    assert!(!belongs_to_an_installed_app(&candidate, &[unregistered]));
+}
+
+#[test]
 fn a_vendors_updater_belongs_to_its_installed_app() {
     let updater = below_vendor(r"C:\Program Files (x86)\Acme\Update");
     let browser = registered("a", "Browser", Some(r"C:\Program Files\Acme\Browser\App"));

@@ -615,6 +615,69 @@ fn the_richer_entry_wins_but_only_fills_missing_details() {
 }
 
 #[test]
+fn a_folder_counts_more_than_a_size_for_richness() {
+    // Folder only (4) beats size only (2): the folder entry
+    // is kept, and only fills its missing size.
+    let folder_only = app(
+        RegistryView::View64,
+        "{FOLDER}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    let mut size_only = app(
+        RegistryView::View64,
+        "{SIZE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        None,
+        None,
+    );
+    with_size(&mut size_only, 4096);
+    let merged = merge_registry_entries(vec![size_only, folder_only]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(
+        merged[0].id,
+        r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{FOLDER}"
+    );
+    assert_eq!(merged[0].install_folder, known(r"C:\Apps\Acme".to_owned()));
+    assert_eq!(
+        merged[0].size,
+        known(SizeValue {
+            bytes: 4096,
+            source: SizeSource::Registry
+        })
+    );
+}
+
+#[test]
+fn empty_strings_are_not_equal_folders_or_commands() {
+    let first = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        Some(""),
+        Some(""),
+    );
+    let second = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme"),
+        None,
+        None,
+        Some(""),
+        Some(""),
+    );
+    assert!(!registry_entries_match(&first, &second));
+    assert_eq!(merge_registry_entries(vec![first, second]).len(), 2);
+}
+
+#[test]
 fn a_merged_entry_is_protected_if_either_one_was() {
     let mut first = app(
         RegistryView::View64,
@@ -976,6 +1039,35 @@ fn the_mole_folder_veto_beats_a_shared_command_between_lists() {
     assert_eq!(related_score(&base, &incoming), None);
     assert!(!are_related(&base, &incoming));
     assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 2);
+}
+
+#[test]
+fn a_score_of_exactly_one_is_a_match() {
+    // Rating differs (-5), both 64-bit (+3), dates unknown
+    // (-1), version identical (+5), publisher identical (+5),
+    // names shorter than five characters (-2 and -2), and the
+    // incoming folder's one-letter name (-2): exactly 1.
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        None,
+        None,
+    );
+    let incoming = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\A"),
+        None,
+    );
+    assert_eq!(related_score(&base, &incoming), Some(1));
+    assert!(are_related(&base, &incoming));
+    assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 1);
 }
 
 #[test]

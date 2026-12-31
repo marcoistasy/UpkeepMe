@@ -14,7 +14,9 @@ page to the engine, part 2 covers missing results
 and unknown values, and part 3 (below) added export
 to CSV/JSON and the light/dark screenshots. Only
 the step 3h ending remains: the user running
-`cargo run --release` without `--demo`.
+`cargo run --release` without `--demo`. Step 3i
+items 1 and 2 are done (see below); item 3 was done
+outside this PC; items 4 to 6 are not started.
 Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
@@ -35,6 +37,29 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Step 3i, items 1 and 2 only
+
+`docs/PHASE3-REVIEW.md` now has one row for every line in
+Phase 3 of `PLAN.md` and every rule in `PHASE3-STEPS.md`,
+with the function and the exact test name (each name was
+searched for and confirmed before being written down; rules
+with no test say so). Item 2 broke 64 rules one at a time
+— merging, hiding, protecting, sizes, the cache, "real
+apps cannot be removed", `directory_roots.rs` and
+`engine/ownership.rs` — ran the named test, restored the
+code with `git checkout`, and checked `git diff` was empty
+after each. Every break was caught by a test. Four tests
+were added because the old ones did not pin the rule:
+`a_score_of_exactly_one_is_a_match`,
+`a_folder_counts_more_than_a_size_for_richness`,
+`empty_strings_are_not_equal_folders_or_commands` and
+`unregistered_apps_do_not_own_folders`. No existing test
+expectation was changed and no rule was weakened. Item 3
+(the BCU comparison) was already done and was not repeated.
+Items 4 to 6 were not started. Full `scripts/ci.ps1`
+passes: 129 app, 165 apps, 116 platform, 199 safety and
+84 `upkeepme-core` tests.
 
 ## Fix: the Apps header tick box did not deselect
 
