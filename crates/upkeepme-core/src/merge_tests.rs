@@ -121,6 +121,14 @@ fn strip_string_from_version_number_handles_non_english_names() {
     assert_eq!(strip_string_from_version_number("Notepad™ 5.0"), "Notepad™");
     assert_eq!(strip_string_from_version_number("Zoé 2.0"), "Zoé");
     assert_eq!(strip_string_from_version_number("Zoé v"), "Zoé");
+    assert_eq!(
+        strip_string_from_version_number("Название продукта"),
+        "Название продукта"
+    );
+    assert_eq!(
+        strip_string_from_version_number("Название продукта 1.0"),
+        "Название продукта"
+    );
     // A two-byte suffix check must not split a three-byte
     // character at the end of the name either.
     assert_eq!(strip_string_from_version_number("Zoé日"), "Zoé日");
@@ -153,6 +161,34 @@ fn a_full_merge_with_non_english_names_works() {
     assert_eq!(
         merged[0].publisher.as_known().map(String::as_str),
         Some("Zoé")
+    );
+
+    // A value named in Russian merges the same way.
+    let russian = merge_registry_entries(vec![
+        app(
+            RegistryView::View64,
+            "{RUS}",
+            Some("Продукт"),
+            Some("Название продукта"),
+            Some("1.0"),
+            Some(r"C:\Apps\Продукт"),
+            None,
+        ),
+        app(
+            RegistryView::View32,
+            "{RUS32}",
+            Some("Продукт"),
+            Some("Название продукта"),
+            Some("1.0"),
+            Some(r"C:\Apps\Продукт"),
+            None,
+        ),
+    ]);
+    assert_eq!(russian.len(), 1);
+    assert_eq!(russian[0].registry_keys.len(), 2);
+    assert_eq!(
+        russian[0].publisher.as_known().map(String::as_str),
+        Some("Название продукта")
     );
 
     // And through the BCU scoring path, where trimmed names
