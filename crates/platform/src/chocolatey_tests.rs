@@ -69,6 +69,30 @@ fn packages_are_read_from_nuspec_files_and_deduplicated_by_id() {
 }
 
 #[test]
+fn the_chocolatey_nuspec_merges_into_chocolatey_itself_keeping_its_version() {
+    let tree = TempTree::new();
+    tree.file(r"ProgramData\chocolatey\bin\choco.exe", "");
+    tree.file(
+        r"ProgramData\chocolatey\lib\chocolatey\chocolatey.nuspec",
+        &nuspec("chocolatey", "1.4.0", "Chocolatey"),
+    );
+    let result = enumerate(&tree);
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    let itself: Vec<_> = result
+        .apps
+        .iter()
+        .filter(|app| app.id.eq_ignore_ascii_case("chocolatey"))
+        .collect();
+    assert_eq!(itself.len(), 1, "no second entry for Chocolatey itself");
+    assert!(itself[0].is_itself);
+    assert_eq!(itself[0].version.as_deref(), Some("1.4.0"));
+    assert_eq!(
+        itself[0].install_dir.as_deref(),
+        Some(as_str(&joined(&tree, r"ProgramData\chocolatey")).as_str())
+    );
+}
+
+#[test]
 fn a_damaged_nuspec_is_a_problem_and_the_other_packages_still_list() {
     let tree = TempTree::new();
     tree.file(r"ProgramData\chocolatey\bin\choco.exe", "");

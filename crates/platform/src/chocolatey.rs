@@ -171,9 +171,20 @@ fn install_root_of(executable: &str) -> Option<PathBuf> {
 fn upsert_package(apps: &mut Vec<ChocolateyAppRecord>, record: ChocolateyAppRecord) {
     if let Some(existing) = apps
         .iter_mut()
-        .find(|app| !app.is_itself && app.id.eq_ignore_ascii_case(&record.id))
+        .find(|app| app.id.eq_ignore_ascii_case(&record.id))
     {
-        if version_is_higher(record.version.as_deref(), existing.version.as_deref()) {
+        if existing.is_itself {
+            // `lib\chocolatey\chocolatey.nuspec` is
+            // Chocolatey itself, not a second package:
+            // merge it into the main entry, keeping its
+            // version and install root.
+            if version_is_higher(record.version.as_deref(), existing.version.as_deref()) {
+                let install_dir = record.install_dir.clone().or(existing.install_dir.clone());
+                *existing = record;
+                existing.is_itself = true;
+                existing.install_dir = install_dir;
+            }
+        } else if version_is_higher(record.version.as_deref(), existing.version.as_deref()) {
             *existing = record;
         }
     } else {
