@@ -106,13 +106,55 @@ fn a_folder_with_executables_becomes_a_not_registered_app() {
         app.install_folder,
         upkeepme_core::app::KnownOrUnknown::known(tree.path(r"PF\Acme"))
     );
-    // Publisher is the parent folder's name.
-    assert_eq!(
-        app.publisher,
-        upkeepme_core::app::KnownOrUnknown::known("PF".to_owned())
-    );
+    // The parent is the scan root, so there is no
+    // publisher: the publisher comes from the parent
+    // folder only when that parent is not a scan root.
+    assert!(!app.publisher.is_known());
     // Install date comes from the folder's creation time.
     assert!(app.install_date.is_known());
+}
+
+#[test]
+fn a_level_two_folder_takes_its_publisher_from_its_parent() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Vendor\DeepApp\deep.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(
+        result.apps[0].publisher,
+        upkeepme_core::app::KnownOrUnknown::known("Vendor".to_owned())
+    );
+}
+
+#[test]
+fn a_bin_style_name_with_a_separator_is_named_after_its_parent() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Squirrel\app-1.2.3\x.exe");
+    tree.exe(r"PF\Tool\app2\tool.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert_eq!(names(&result), vec!["Squirrel".to_owned(), "Tool".to_owned()]);
+    let squirrel = result
+        .apps
+        .iter()
+        .find(|app| app.name.as_known() == Some(&"Squirrel".to_owned()))
+        .expect("Squirrel app");
+    assert_eq!(
+        squirrel.install_folder,
+        upkeepme_core::app::KnownOrUnknown::known(tree.path(r"PF\Squirrel"))
+    );
+}
+
+#[test]
+fn names_that_only_start_with_a_bin_word_are_normal_folders() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\WinRAR\winrar.exe");
+    tree.exe(r"PF\AppName\app.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert_eq!(
+        names(&result),
+        vec!["AppName".to_owned(), "WinRAR".to_owned()],
+        "WinRAR and AppName are not bin-style folders"
+    );
 }
 
 #[test]

@@ -533,7 +533,11 @@ fn app_from_folder(dir: &Path, level: usize) -> App {
         (
             Some(dir.to_string_lossy().into_owned()),
             Some(name.to_owned()),
-            if level > 0 {
+            if level > 1 {
+                // Level 1 is a direct child of a scan
+                // root: the parent is the root itself,
+                // not a publisher. Only deeper folders
+                // take their publisher from the parent.
                 dir.parent()
                     .and_then(|parent| parent.file_name())
                     .and_then(|leaf| leaf.to_str())
@@ -606,8 +610,21 @@ fn binary_names() -> &'static [String] {
     })
 }
 
+/// Whether `name` is a bin-style folder: an exact
+/// listed name, or a listed name followed by a
+/// separator (`-`, `_`, space or `.`) or a digit, as
+/// BCU's `StartsWithAny` matches by beginning.
+/// `WinRAR` and `AppName` only start with a bin word
+/// and a letter, so they stay normal folders.
 fn is_binary_name(name: &str) -> bool {
-    binary_names()
-        .iter()
-        .any(|candidate| candidate.eq_ignore_ascii_case(name))
+    let lower = name.to_lowercase();
+    binary_names().iter().any(|candidate| {
+        let candidate = candidate.to_lowercase();
+        lower == candidate
+            || lower.strip_prefix(&candidate).is_some_and(|rest| {
+                rest.chars().next().is_some_and(|next| {
+                    matches!(next, '-' | '_' | ' ' | '.') || next.is_ascii_digit()
+                })
+            })
+    })
 }
