@@ -2043,3 +2043,26 @@ fn merging_a_thousand_entries_stays_fast() {
         "between-lists merge too slow: {between_elapsed:?}"
     );
 }
+
+#[test]
+fn a_name_taken_over_during_a_merge_is_the_one_compared_next() {
+    // The visible entry replaces the hidden one's name. The
+    // next entry matches only that new name, and only once
+    // both are trimmed of their version numbers.
+    let entry = |id: &str, name: &str, folder: Option<&str>| {
+        let mut entry = package(id, name, folder);
+        entry.publisher = KnownOrUnknown::known("Acme Corp".to_owned());
+        entry.version = KnownOrUnknown::known("12.345.6789".to_owned());
+        entry
+    };
+    let folder = Some(r"C:\Apps\Acme");
+    let mut hidden = entry("a.hidden_1_x64__p", "Runtime Support", folder);
+    hidden.system_component = true;
+    let visible = entry("b.visible_1_x64__p", "Acme Studio", folder);
+    let last = entry("c.last_1_x64__p", "Acme Studio 12.345.6789", None);
+    let alone = merge_into_base(vec![hidden.clone()], vec![last.clone()]);
+    let after = merge_into_base(vec![visible.clone()], vec![last.clone()]);
+    let together = merge_into_base(vec![hidden], vec![visible, last]);
+    assert_eq!((alone.len(), after.len()), (2, 1), "the case needs both");
+    assert_eq!(together.len(), 1);
+}

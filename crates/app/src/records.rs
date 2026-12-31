@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use apps::engine::cache::CachedApp;
 use apps::engine::icons::IconImage;
-use slint::{Image, SharedString};
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer, SharedString};
 use upkeepme_core::app::{App, AppSource, UninstallerType};
 use upkeepme_core::demo::format_size;
 
@@ -103,21 +103,21 @@ pub fn record(
     }
 }
 
-/// An icon the engine has just loaded, as a Slint image. The
-/// `Image` carries it as an embedded RGBA buffer, so no icon
-/// ever touches the disk again.
-pub fn image_from(icon: &IconImage) -> Image {
-    let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(icon.width, icon.height);
+/// An icon's pixels, ready for a Slint image. Made once per
+/// icon: two images are equal only when they share these
+/// pixels, and unequal ones would redraw every row each time.
+pub fn pixels_from(icon: &IconImage) -> SharedPixelBuffer<Rgba8Pixel> {
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(icon.width, icon.height);
     let pixels = &mut *buffer.make_mut_slice();
     for (pixel, chunk) in pixels.iter_mut().zip(icon.rgba.as_chunks::<4>().0) {
-        *pixel = slint::Rgba8Pixel {
+        *pixel = Rgba8Pixel {
             r: chunk[0],
             g: chunk[1],
             b: chunk[2],
             a: chunk[3],
         };
     }
-    Image::from_rgba8(buffer)
+    buffer
 }
 
 fn known(value: Option<&str>, fallback: &str) -> String {
@@ -260,8 +260,8 @@ fn first_letter(name: &str) -> String {
     name.chars().next().unwrap_or('?').to_string()
 }
 
-pub fn installed_key(date: Option<SystemTime>) -> i32 {
-    civil(date).map_or(0, |(year, month, day)| year * 10_000 + month * 100 + day)
+pub fn installed_key(date: Option<SystemTime>) -> Option<i32> {
+    civil(date).map(|(year, month, day)| year * 10_000 + month * 100 + day)
 }
 
 pub fn installed_text(date: Option<SystemTime>) -> String {
@@ -341,7 +341,7 @@ mod tests {
         );
         assert_eq!(civil(None), None);
         assert_eq!(installed_text(None), "Unknown");
-        assert_eq!(installed_key(None), 0);
+        assert_eq!(installed_key(None), None);
     }
 
     #[test]

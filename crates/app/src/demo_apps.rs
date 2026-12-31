@@ -236,6 +236,16 @@ impl AppsController {
         self.refresh_ticks(window);
     }
 
+    pub fn on_details_opened(&mut self, visible_index: i32, window: &MainWindow) {
+        let positions = self.positions(window);
+        self.list
+            .open_details(visible_index.max(0) as usize, &positions);
+    }
+
+    pub fn on_details_closed(&mut self) {
+        self.list.close_details();
+    }
+
     pub fn on_cursor_moved(&mut self, visible_index: i32, window: &MainWindow) {
         let positions = self.positions(window);
         let _ = self
@@ -287,11 +297,16 @@ impl AppsController {
                 record
             })
             .collect();
+        let details = self.list.details_position(&visible);
+        if details < 0 {
+            self.list.close_details();
+        }
         window.set_cursor_index(position);
         window.set_cursor_id(id);
         window.set_total_count(self.installed() as i32);
         window.set_scan_state(self.scan_state(records.len()));
         window.set_apps(ModelRc::new(VecModel::from(records)));
+        window.set_details_index(details);
         // The new list starts at the top; ask it to show the focused
         // row again.
         window.set_scroll_request(window.get_scroll_request().wrapping_add(1));

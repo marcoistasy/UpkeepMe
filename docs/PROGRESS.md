@@ -104,25 +104,40 @@ Not done yet (part 2): export to CSV/JSON, the
 "some results missing" state beyond the failed-source
 notice, and the light/dark screenshots.
 
-**Known engine issue, not fixed here.** Merging is
-quadratic: with 1,000 fake apps the registry-to-steam
-merge took 1.8 s and the next three sources 5 s in a
-debug build. The page is correct; the wait budget in
-the 1,000-app tests is generous because of this.
-`crates/apps/src/engine` was not changed, per the brief.
-The user should decide whether the merge needs a
-faster path before Phase 3 review.
-
 The four rules were broken on purpose (demo reaches
 the real inputs, generation drop, ticks by ID, real app
 to a run), each failing test shown, then restored.
-`scripts/ci.ps1`'s three steps pass individually
-(fmt, clippy, all workspace tests), but the script
-itself stops at the clippy step under PowerShell 5.1:
-cargo's stderr warnings (`Compiling...`) trip
-`$ErrorActionPreference = "Stop"`. That happens on a
-clean tree too; it is a script problem, not this
-change.
+
+### Outside review fixes: step 3h, part 1
+
+Each has a test in `crates/app/src/real_steady_tests.rs`
+that failed before the fix:
+
+1. The open details panel was remembered by position, so
+   rows arriving above it switched it to another app. It is
+   now remembered by ID (`List::open_details`). The demo had
+   the same fault when sorting.
+2. Before the first source answered, the page could say "No
+   apps found". It says "Looking for apps".
+3. A search with no match said "No apps found". It says "No
+   apps match" and offers to clear the search.
+4. An unknown date sorted as the oldest and matched the
+   "old" filter; an unknown size matched "small". Unknown
+   dates sort last, and unknown values match neither.
+5. Each refresh made every icon again, so every row with an
+   icon was replaced each time. Pixels are now shared.
+6. The tray kept its old total when a size arrived later.
+7. The app count included hidden system entries.
+8. "Lock" and "Unlock" did nothing. They say they arrive in
+   the next phase.
+9. Settings showed switches that did nothing. It says it is
+   not ready yet, like the other pages.
+
+Merging was slow in debug builds because each name was
+trimmed again for every comparison. It is now trimmed once
+per entry, with the same result on 200,000 random lists.
+`scripts/ci.ps1` now judges by exit codes only, so
+redirected output no longer stops it in PowerShell 5.1.
 
 ## Outside review fixes: steps 3d to 3f
 

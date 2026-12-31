@@ -32,7 +32,7 @@ use crate::real_apps::RealApps;
 // ---- Fake scan inputs ----
 
 pub(crate) struct MemoryCache {
-    text: Mutex<Option<String>>,
+    pub(crate) text: Mutex<Option<String>>,
 }
 
 impl CacheStore for MemoryCache {
@@ -193,18 +193,23 @@ fn window() -> MainWindow {
     window
 }
 
-fn rows(window: &MainWindow) -> Vec<crate::AppRecord> {
+pub(crate) fn rows(window: &MainWindow) -> Vec<crate::AppRecord> {
     window.get_apps().iter().collect()
 }
 
-fn row_names(window: &MainWindow) -> Vec<String> {
+pub(crate) fn row_names(window: &MainWindow) -> Vec<String> {
     rows(window)
         .iter()
         .map(|row| row.name.to_string())
         .collect()
 }
 
-fn wait(window: &MainWindow, apps: &Arc<RealApps>, what: &str, done: impl Fn(&MainWindow) -> bool) {
+pub(crate) fn wait(
+    window: &MainWindow,
+    apps: &Arc<RealApps>,
+    what: &str,
+    done: impl Fn(&MainWindow) -> bool,
+) {
     // The engine's merge is quadratic in the number of rows, so a
     // 1,000-app scan takes seconds in a debug build. Give it room.
     for _ in 0..4000 {
@@ -220,7 +225,7 @@ fn wait(window: &MainWindow, apps: &Arc<RealApps>, what: &str, done: impl Fn(&Ma
     panic!("never happened: {what}");
 }
 
-fn start(inputs: ScanInputs) -> (MainWindow, Arc<RealApps>) {
+pub(crate) fn start(inputs: ScanInputs) -> (MainWindow, Arc<RealApps>) {
     let window = window();
     let engine = ScanEngine::new(inputs, quick_limits());
     let apps = RealApps::with_engine(&window, engine);

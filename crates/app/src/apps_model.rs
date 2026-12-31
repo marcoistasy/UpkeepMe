@@ -22,7 +22,9 @@ pub struct Entry {
     /// `Option` because a failed read is unknown, never a made-up
     /// date or size.
     pub size: Option<u64>,
-    pub installed_key: i32,
+    /// Year, month and day as one number. `None` is unknown, never
+    /// "long ago".
+    pub installed_key: Option<i32>,
     /// The displayed date, already worded ("14 Mar 2025", "Unknown").
     pub installed: String,
     pub source: Source,
@@ -79,6 +81,8 @@ pub struct List {
     sort_direction: i32,
     cursor: Option<String>,
     anchor: Option<String>,
+    /// The app whose details are open.
+    details: Option<String>,
     /// The ticks as they were before the current Shift range began.
     /// Each step of the range starts again from these, so going back
     /// unticks rows and earlier ticks are kept. `None` between ranges.
@@ -95,6 +99,7 @@ impl List {
             sort_direction: -1,
             cursor: None,
             anchor: None,
+            details: None,
             range_base: None,
         }
     }
@@ -152,12 +157,21 @@ impl List {
             .and_then(|&index| self.entries.get(index))
     }
 
+    /// How many entries the page can show: hidden ones count only
+    /// while their filter is on.
+    pub fn countable(&self, system: bool) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| system || !entry.hidden_by_default)
+            .count()
+    }
+
     pub fn entry_at(&self, index: usize) -> Option<&Entry> {
         self.entries.get(index)
     }
 
     /// The visible entries, as indices into `entries`. An unknown size
-    /// sorts last in both directions, and a row hidden by default (an
+    /// or date sorts last in both directions, and a row hidden by default (an
     /// update or a system component) only appears when its filter is on.
     pub fn visible(&self, query: &str, filters: &Filters) -> Vec<usize> {
         let mut indices: Vec<usize> = self
@@ -170,14 +184,11 @@ impl List {
         indices.sort_by(|&a, &b| {
             let (entry_a, entry_b) = (&self.entries[a], &self.entries[b]);
             match self.sort_key {
-                1 => {
-                    let cmp = entry_a.installed_key.cmp(&entry_b.installed_key);
-                    if self.sort_direction >= 0 {
-                        cmp
-                    } else {
-                        cmp.reverse()
-                    }
-                }
+                1 => known_first(
+                    entry_a.installed_key,
+                    entry_b.installed_key,
+                    self.sort_direction,
+                ),
                 2 => {
                     let cmp = entry_a
                         .name
@@ -189,23 +200,7 @@ impl List {
                         cmp.reverse()
                     }
                 }
-                _ => {
-                    // An unknown size sorts last in both directions,
-                    // so only the known-vs-known comparison reverses.
-                    match (entry_a.size, entry_b.size) {
-                        (Some(a), Some(b)) => {
-                            let cmp = a.cmp(&b);
-                            if self.sort_direction >= 0 {
-                                cmp
-                            } else {
-                                cmp.reverse()
-                            }
-                        }
-                        (Some(_), None) => std::cmp::Ordering::Less,
-                        (None, Some(_)) => std::cmp::Ordering::Greater,
-                        (None, None) => std::cmp::Ordering::Equal,
-                    }
-                }
+                _ => known_first(entry_a.size, entry_b.size, self.sort_direction),
             }
         });
         indices
@@ -230,13 +225,13 @@ impl List {
         if filters.large && entry.size.is_none_or(|size| size < LARGE_BYTES) {
             return false;
         }
-        if filters.small && entry.size.is_some_and(|size| size >= LARGE_BYTES) {
+        if filters.small && entry.size.is_none_or(|size| size >= LARGE_BYTES) {
             return false;
         }
-        if filters.recent && entry.installed_key < RECENT_KEY {
+        if filters.recent && entry.installed_key.is_none_or(|key| key < RECENT_KEY) {
             return false;
         }
-        if filters.old && entry.installed_key >= RECENT_KEY {
+        if filters.old && entry.installed_key.is_none_or(|key| key >= RECENT_KEY) {
             return false;
         }
         if filters.unused_folders && !entry.unused_folder {
@@ -356,6 +351,31 @@ impl List {
         (position as i32, visible[position] as i32)
     }
 
+    /// Remembers which app's details are open, by ID, so the panel
+    /// follows the app and not its place in the list.
+    pub fn open_details(&mut self, position: usize, visible: &[usize]) {
+        self.details = visible
+            .get(position)
+            .map(|&index| self.entries[index].id.clone());
+    }
+
+    pub fn close_details(&mut self) {
+        self.details = None;
+    }
+
+    /// Where the app with open details is now, or -1 when it is not
+    /// in the visible list.
+    pub fn details_position(&self, visible: &[usize]) -> i32 {
+        self.details
+            .as_deref()
+            .and_then(|id| {
+                visible
+                    .iter()
+                    .position(|&index| self.entries[index].id == id)
+            })
+            .map_or(-1, |position| position as i32)
+    }
+
     /// Moves the focus to the visible row at `position`, and makes it
     /// the anchor for a Shift range. Returns the entry's ID, or `None`
     /// when the position is out of range.
@@ -387,29 +407,26 @@ impl List {
     }
 }
 
-/// "14 Mar 2025" to a year-month-day key, or 0 for anything else.
-pub fn parse_date(installed: &str) -> i32 {
-    let Some(year) = installed
-        .rsplit_once(' ')
-        .and_then(|(_, y)| y.parse::<i32>().ok())
-    else {
-        return 0;
-    };
-    let Some(month) = installed
-        .split(' ')
-        .nth(1)
-        .and_then(|m| MONTHS.iter().position(|&x| x == m).map(|p| p + 1))
-    else {
-        return 0;
-    };
-    let Some(day) = installed
-        .split(' ')
-        .next()
-        .and_then(|d| d.parse::<i32>().ok())
-    else {
-        return 0;
-    };
-    year * 10_000 + month as i32 * 100 + day
+/// Compares two values that may be unknown. An unknown one comes last
+/// in both directions, so only two known ones are ever reversed.
+fn known_first<T: Ord>(a: Option<T>, b: Option<T>, direction: i32) -> std::cmp::Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) if direction >= 0 => a.cmp(&b),
+        (Some(a), Some(b)) => b.cmp(&a),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => std::cmp::Ordering::Equal,
+    }
+}
+
+/// "14 Mar 2025" to a year-month-day key, or `None` for anything else.
+pub fn parse_date(installed: &str) -> Option<i32> {
+    let mut words = installed.split(' ');
+    let day: i32 = words.next()?.parse().ok()?;
+    let name = words.next()?;
+    let month = MONTHS.iter().position(|&month| month == name)? + 1;
+    let year: i32 = words.next()?.parse().ok()?;
+    Some(year * 10_000 + month as i32 * 100 + day)
 }
 
 const MONTHS: [&str; 12] = [
@@ -426,7 +443,7 @@ mod tests {
             name: name.to_owned(),
             publisher: "Publisher".to_owned(),
             size,
-            installed_key: key,
+            installed_key: (key != 0).then_some(key),
             installed: "1 Jan 2025".to_owned(),
             source: Source::Registry,
             locked: false,
@@ -450,10 +467,10 @@ mod tests {
 
     #[test]
     fn parse_date_uses_year_month_day() {
-        assert_eq!(parse_date("14 Mar 2025"), 2025_0314);
-        assert_eq!(parse_date("2 Sep 2025"), 2025_0902);
-        assert_eq!(parse_date("Unknown"), 0);
-        assert_eq!(parse_date(""), 0);
+        assert_eq!(parse_date("14 Mar 2025"), Some(2025_0314));
+        assert_eq!(parse_date("2 Sep 2025"), Some(2025_0902));
+        assert_eq!(parse_date("Unknown"), None);
+        assert_eq!(parse_date(""), None);
     }
 
     #[test]

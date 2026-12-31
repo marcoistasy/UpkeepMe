@@ -19,6 +19,8 @@ mod keyboard_tests;
 mod page_tests;
 mod real_apps;
 #[cfg(test)]
+mod real_steady_tests;
+#[cfg(test)]
 mod real_tests;
 mod records;
 mod rows;

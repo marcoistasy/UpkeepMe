@@ -30,16 +30,18 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use apps::engine::cache::CachedApp;
-use apps::engine::icons::IconImage;
 use apps::engine::{ScanEngine, ScanOutcome, ScanUpdate, SourceState, UpdateSink};
-use slint::{ComponentHandle, Model, ModelRc, VecModel, invoke_from_event_loop};
+use slint::{
+    ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel,
+    invoke_from_event_loop,
+};
 use upkeepme_core::app::{App, AppSource};
 use upkeepme_core::demo::format_size;
 
 use crate::AppRecord;
 use crate::MainWindow;
 use crate::apps_model::{Filters, List};
-use crate::records::{entry_from_app, entry_from_cached, image_from, record};
+use crate::records::{entry_from_app, entry_from_cached, pixels_from, record};
 
 pub struct RealApps {
     engine: Arc<ScanEngine>,
@@ -60,10 +62,10 @@ struct AppsState {
     live: Vec<App>,
     /// Saved rows, in the engine's order.
     cached: Vec<CachedApp>,
-    /// Icons that have arrived, by app ID. The platform image
-    /// is kept as data; `slint::Image` is not `Send`, so it
-    /// is built on the UI thread.
-    icons: HashMap<String, IconImage>,
+    /// Icons that have arrived, by app ID. `slint::Image` is
+    /// not `Send`, so the pixels are kept and shared with the
+    /// image each row gets.
+    icons: HashMap<String, SharedPixelBuffer<Rgba8Pixel>>,
     sources: Vec<(AppSource, SourceState)>,
     outcome: Option<ScanOutcome>,
     /// Whether any update has been seen yet.
@@ -85,6 +87,8 @@ impl RealApps {
         // is not `Send`, so it lives in the window and `refresh`
         // reaches it on the UI thread, never across threads.
         window.set_apps(ModelRc::new(VecModel::default()));
+        window.set_scan_state(LOOKING);
+        window.set_total_count(0);
         let apps = Arc::new(Self {
             engine: Arc::new(engine),
             window: window.as_weak(),
@@ -150,7 +154,7 @@ impl RealApps {
             state.cached = (**cached).clone();
         }
         for (id, icon) in &update.icons {
-            state.icons.insert(id.clone(), (**icon).clone());
+            state.icons.insert(id.clone(), pixels_from(icon));
         }
         if !update.sources.is_empty() {
             state.sources = update.sources.clone();
@@ -172,6 +176,8 @@ impl RealApps {
         state.list.set_rows(entries);
         drop(state);
         self.refresh(window, false);
+        // A ticked app may have gone, or its size arrived.
+        self.push_tray(window);
     }
 
     /// The visible rows and the page's counters. `touch` asks
@@ -179,18 +185,24 @@ impl RealApps {
     /// refresh does; engine updates pass `false`, so rows
     /// arriving while scrolling never move the view.
     fn refresh(&self, window: &MainWindow, touch: bool) {
-        let state = lock(&self.state);
+        let mut state = lock(&self.state);
         let query = window.get_search_text().to_string();
         let filters = filters(window);
         let visible = state.list.visible(&query, &filters);
         let (position, id) = state.list.cursor_position(&visible);
+        let details = state.list.details_position(&visible);
+        if touch && details < 0 {
+            // The user's own search, filter or sort hid the
+            // app. A scan may only be between two updates.
+            state.list.close_details();
+        }
         let rows: Vec<AppRecord> = visible
             .iter()
             .filter_map(|&index| state.list.entry_at(index).map(|entry| (index, entry)))
             .map(|(index, entry)| {
                 let live = state.live.iter().find(|app| app.id == entry.id);
                 let cached = state.cached.iter().find(|row| row.id == entry.id);
-                let icon = state.icons.get(&entry.id).map(image_from);
+                let icon = state.icons.get(&entry.id).cloned().map(Image::from_rgba8);
                 record(
                     entry,
                     live,
@@ -217,7 +229,7 @@ impl RealApps {
             .filter(|id| !shown.contains(id))
             .count();
         let (scan_state, scan_message) = scan_view(&state, visible.len());
-        let total = state.live.len() + state.cached.len();
+        let total = state.list.countable(filters.system);
         drop(state);
         window.set_cursor_index(position);
         window.set_cursor_id(id);
@@ -229,6 +241,7 @@ impl RealApps {
         window.set_scan_state(scan_state);
         window.set_scan_message(scan_message.into());
         push_rows(window, rows);
+        window.set_details_index(details);
         if touch {
             window.set_scroll_request(window.get_scroll_request().wrapping_add(1));
         }
@@ -336,11 +349,25 @@ impl RealApps {
         self.push_tray(window);
     }
 
-    /// Lock and unlock are not wired for real apps yet: the
-    /// details panel shows the lock, and ticking is blocked
-    /// by `tickable`. The callback is a no-op until unlocking
-    /// is implemented.
-    pub fn on_lock(&self, _visible_index: i32, _window: &MainWindow) {}
+    pub fn on_details_opened(&self, visible_index: i32, window: &MainWindow) {
+        let mut state = lock(&self.state);
+        let visible = state
+            .list
+            .visible(window.get_search_text().as_str(), &filters(window));
+        state
+            .list
+            .open_details(visible_index.max(0) as usize, &visible);
+    }
+
+    pub fn on_details_closed(&self) {
+        lock(&self.state).list.close_details();
+    }
+
+    /// Locks are shown and respected, but cannot be changed
+    /// yet, so the button says so instead of doing nothing.
+    pub fn on_lock(&self, _visible_index: i32, window: &MainWindow) {
+        window.set_details_note("Locking and unlocking arrive in the next phase.".into());
+    }
 
     pub fn on_folder(&self, _visible_index: i32, window: &MainWindow) {
         window.set_details_note("Opening install folders arrives in the next phase.".into());
@@ -390,6 +417,7 @@ impl RealApps {
             reasons: ModelRc::new(VecModel::default()),
             waiting: "".into(),
         });
+        window.set_settings_ready(false);
         window.set_suggestions(ModelRc::new(VecModel::default()));
         window.set_readings(ModelRc::new(VecModel::default()));
         window.set_processes(ModelRc::new(VecModel::default()));
@@ -412,11 +440,6 @@ impl RealApps {
     }
 }
 
-/// Connects the real Apps page to the window, the way
-/// `demo::wire_apps` does for the demo. Ticking pushes the
-/// tray; Review opens with the "uninstalling arrives next
-/// phase" label and its Run button refuses, so no path leads
-/// from a real app to a run.
 /// Connects the real Apps page to the window, the way
 /// `demo::wire_apps` does for the demo. Ticking pushes the
 /// tray; Review opens with the "uninstalling arrives next
@@ -456,6 +479,8 @@ pub fn wire(window: &MainWindow, apps: Arc<RealApps>) {
         w.set_details_note("".into());
         a.on_cursor_moved(at, w);
     });
+    on!(on_details_requested, |a, w, at| a.on_details_opened(at, w));
+    on!(on_details_closed, |a, _w| a.on_details_closed());
     on!(on_admin_required, |a, w| a.on_lock(-1, w));
     on!(on_folder_requested, |a, w, at| a.on_folder(at, w));
     on!(on_toggle_requested, |a, w, at| a.on_toggle(at, w));
@@ -516,12 +541,21 @@ impl Drop for RealApps {
     }
 }
 
+// The page's scan states (`AppsPage` in `ui/apps.slint`).
+const LOOKING: i32 = 0;
+const NOTHING_FOUND: i32 = 2;
+const NO_MATCH: i32 = 3;
+
 /// The state the page shows: `(scan_state, message)`. The
 /// page's built-in wording is replaced by the message when
 /// one is set.
 fn scan_view(state: &AppsState, shown: usize) -> (i32, String) {
-    if !state.seen {
-        return (0, String::new());
+    let any = !state.live.is_empty() || !state.cached.is_empty();
+    if !state.seen || (!any && state.outcome.is_none()) {
+        return (LOOKING, String::new());
+    }
+    if any && shown == 0 {
+        return (NO_MATCH, String::new());
     }
     if state.outcome == Some(ScanOutcome::Cancelled) && shown == 0 {
         return (
@@ -555,7 +589,7 @@ fn scan_view(state: &AppsState, shown: usize) -> (i32, String) {
     }
     if shown == 0 {
         return (
-            2,
+            NOTHING_FOUND,
             "No apps found. Check the scan sources in Settings, then scan again.".to_owned(),
         );
     }

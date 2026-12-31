@@ -316,6 +316,25 @@ fn trimmed_name(app: &App) -> Option<String> {
 /// commands, and the two orphan rules) come first, as in
 /// BCU, after the veto.
 pub fn related_score(base: &App, other: &App) -> Option<i32> {
+    let (base_trimmed, other_trimmed) = (trimmed_name(base), trimmed_name(other));
+    score_with_names(
+        base,
+        base_trimmed.as_deref(),
+        other,
+        other_trimmed.as_deref(),
+    )
+}
+
+/// [`related_score`] with both trimmed names worked out
+/// beforehand. Trimming is the slowest part of a
+/// comparison, so a merge does it once per entry, not once
+/// per pair.
+fn score_with_names(
+    base: &App,
+    base_trimmed: Option<&str>,
+    other: &App,
+    other_trimmed: Option<&str>,
+) -> Option<i32> {
     let base_folder = present(&base.install_folder);
     let other_folder = present(&other.install_folder);
     if let (Some(base_folder), Some(other_folder)) = (base_folder, other_folder)
@@ -400,17 +419,12 @@ pub fn related_score(base: &App, other: &App) -> Option<i32> {
             -5,
             -2,
             8,
-            compare_strings(
-                trimmed_name(base).as_deref(),
-                trimmed_name(other).as_deref(),
-                false,
-            ),
+            compare_strings(base_trimmed, other_trimmed, false),
         );
     }
-    let base_text: Option<String> = match trimmed_name(base) {
-        Some(trimmed) if trimmed.chars().count() >= 5 => Some(trimmed),
-        _ => present(&base.name).map(str::to_owned),
-    };
+    let base_text = base_trimmed
+        .filter(|trimmed| trimmed.chars().count() >= 5)
+        .or_else(|| present(&base.name));
     let folder_name = other_folder.and_then(|folder| {
         let name = folder.rsplit(['\\', '/']).next().unwrap_or("");
         (!name.is_empty()).then(|| name.to_owned())
@@ -420,7 +434,7 @@ pub fn related_score(base: &App, other: &App) -> Option<i32> {
         -2,
         -2,
         5,
-        compare_strings(base_text.as_deref(), folder_name.as_deref(), false),
+        compare_strings(base_text, folder_name.as_deref(), false),
     );
     Some(score)
 }
@@ -728,12 +742,18 @@ pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
     sort_canonical(&mut base);
     let mut incoming = incoming;
     sort_canonical(&mut incoming);
+    let mut trimmed: Vec<Option<String>> = base.iter().map(trimmed_name).collect();
     let mut to_add: Vec<App> = Vec::new();
     for entry in incoming {
+        let entry_trimmed = trimmed_name(&entry);
         let mut best: Option<(usize, i32)> = None;
         for (index, candidate) in base.iter().enumerate() {
-            if let Some(score) = related_score(candidate, &entry)
-                && score >= 1
+            if let Some(score) = score_with_names(
+                candidate,
+                trimmed[index].as_deref(),
+                &entry,
+                entry_trimmed.as_deref(),
+            ) && score >= 1
                 && best.is_none_or(|(_, best_score)| score > best_score)
             {
                 best = Some((index, score));
@@ -760,6 +780,8 @@ pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
             } else {
                 merge_pair(&mut base[index], &entry);
             }
+            // The merge may have changed or filled the name.
+            trimmed[index] = trimmed_name(&base[index]);
         } else {
             to_add.push(entry);
         }

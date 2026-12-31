@@ -124,11 +124,7 @@ differ.
 
 Step 3h part 1 connected the engine to the Apps page
 (`crates/app/src/real_apps.rs`, shared model in
-`apps_model.rs`). Merging is quadratic in the number
-of rows, so a 1,000-app debug scan took about 7
-seconds; that is an engine performance question for
-the user, not a page bug, and the engine was not
-changed. Export and screenshots are part 2.
+`apps_model.rs`). Export and screenshots are part 2.
 
 ## From Mole
 

@@ -225,7 +225,7 @@ impl Demo {
         }
         self.activity.add(record);
         self.clear_ticks(window);
-        window.set_details_index(-1);
+        self.apps.on_details_closed();
         self.apps.refresh(window);
         self.push_page(window);
         self.push_tray(window);
@@ -401,6 +401,12 @@ fn wire_apps(window: &MainWindow, demo: &Shared) {
         w.set_details_note("".into());
         d.apps.on_cursor_moved(at, w);
     });
+    on!(window, demo, on_details_requested, |d, w, at| d
+        .apps
+        .on_details_opened(at, w));
+    on!(window, demo, on_details_closed, |d, _w| d
+        .apps
+        .on_details_closed());
     on!(window, demo, on_admin_required, |d, w| d.apps.on_admin(w));
     on!(window, demo, on_folder_requested, |_d, w, _at| {
         w.set_details_note("The demo does not open folders.".into());
