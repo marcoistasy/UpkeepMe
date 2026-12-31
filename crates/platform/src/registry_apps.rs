@@ -165,23 +165,51 @@ pub(crate) fn hive_root(hive: RegistryHive) -> HKEY {
     }
 }
 
-/// The subkey path of an uninstall root under its hive. Both
-/// views open the plain `Uninstall` path; the view is selected
-/// only by the flag in [`view_flags`]. Pairing
-/// `KEY_WOW64_32KEY` with a `WOW6432Node` path would redirect
-/// twice, so the 32-bit view never names `WOW6432Node` here.
-/// This is the opening Mole's `Get-UninstallInventoryFingerprint`
-/// uses: `OpenBaseKey(hive, Registry32)` on this same path.
-pub(crate) fn uninstall_root_path(_view: RegistryView) -> &'static str {
-    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+/// The subkey path of an uninstall root under its hive.
+/// HKLM: both views open the plain `Uninstall` path; the
+/// view is selected only by the flag in [`view_flags`].
+/// Pairing `KEY_WOW64_32KEY` with a `WOW6432Node` path
+/// would redirect twice, so HKLM's 32-bit view never
+/// names `WOW6432Node`. HKCU is different: `Software`
+/// under `HKEY_CURRENT_USER` is shared between the
+/// views, so both flags return the same keys from the
+/// plain path (proved by
+/// `real_hkcu_views_return_the_same_key_names`). The
+/// 64-bit view reads the plain path once and the
+/// 32-bit view reads the literal `WOW6432Node` path,
+/// which is the opening Mole's fingerprint uses
+/// (`OpenBaseKey(hive, Registry32)` on this path).
+pub(crate) fn uninstall_root_path(hive: RegistryHive, view: RegistryView) -> &'static str {
+    match (hive, view) {
+        (RegistryHive::CurrentUser, RegistryView::View32) => {
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+        }
+        _ => r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+    }
+}
+
+/// The view flag to open a root or entry with: the
+/// 64-bit flag for the literal `WOW6432Node` path
+/// (HKCU 32-bit view), and the view's own flag
+/// everywhere else.
+pub(crate) fn uninstall_view_flags(
+    hive: RegistryHive,
+    view: RegistryView,
+) -> windows::Win32::System::Registry::REG_SAM_FLAGS {
+    match (hive, view) {
+        (RegistryHive::CurrentUser, RegistryView::View32) => {
+            windows::Win32::System::Registry::KEY_WOW64_64KEY
+        }
+        _ => view_flags(view),
+    }
 }
 
 /// The open subpath of one uninstall key: its view's root plus
 /// the leaf subkey. Enumeration and
 /// [`uninstall_entry_state`] both open through this helper, so
 /// a leftover check opens the same key that was read.
-pub(crate) fn uninstall_subpath(view: RegistryView, subkey: &str) -> String {
-    format!(r"{}\{subkey}", uninstall_root_path(view))
+pub(crate) fn uninstall_subpath(hive: RegistryHive, view: RegistryView, subkey: &str) -> String {
+    format!(r"{}\{subkey}", uninstall_root_path(hive, view))
 }
 
 /// Open `subpath` under `hive` with `flags`. Returns `Ok(None)`
@@ -387,9 +415,14 @@ pub fn uninstall_root_counts() -> Result<Vec<UninstallRootCount>, PlatformError>
     let mut out = Vec::new();
     for hive in [RegistryHive::LocalMachine, RegistryHive::CurrentUser] {
         for view in [RegistryView::View64, RegistryView::View32] {
-            let root_path = uninstall_root_path(view);
+            let root_path = uninstall_root_path(hive, view);
             let target = format!("{hive:?}\\{root_path} ({view:?})");
-            let Some(root) = open_key(hive, root_path, KEY_READ | view_flags(view), &target)?
+            let Some(root) = open_key(
+                hive,
+                root_path,
+                KEY_READ | uninstall_view_flags(hive, view),
+                &target,
+            )?
             else {
                 continue;
             };
@@ -411,9 +444,14 @@ pub fn read_uninstall_entries() -> Result<Vec<UninstallEntryRecord>, PlatformErr
     let mut out = Vec::new();
     for hive in [RegistryHive::LocalMachine, RegistryHive::CurrentUser] {
         for view in [RegistryView::View64, RegistryView::View32] {
-            let root_path = uninstall_root_path(view);
+            let root_path = uninstall_root_path(hive, view);
             let target = format!("{hive:?}\\{root_path}");
-            let Some(root) = open_key(hive, root_path, KEY_READ | view_flags(view), &target)?
+            let Some(root) = open_key(
+                hive,
+                root_path,
+                KEY_READ | uninstall_view_flags(hive, view),
+                &target,
+            )?
             else {
                 continue;
             };
@@ -426,8 +464,8 @@ pub fn read_uninstall_entries() -> Result<Vec<UninstallEntryRecord>, PlatformErr
                 let key_full = key.full_path();
                 let Some(entry) = open_key(
                     hive,
-                    &uninstall_subpath(view, &subkey),
-                    KEY_READ | view_flags(view),
+                    &uninstall_subpath(hive, view, &subkey),
+                    KEY_READ | uninstall_view_flags(hive, view),
                     &key.full_path(),
                 )?
                 else {
@@ -512,11 +550,11 @@ pub fn read_store_packages() -> Result<Vec<StorePackageRecord>, PlatformError> {
 /// not exist; any other read error is an error, so the
 /// caller counts an unreadable key as still there.
 pub fn uninstall_entry_state(key: &UninstallKey) -> Result<UninstallEntryState, PlatformError> {
-    let subpath = uninstall_subpath(key.view, &key.subkey);
+    let subpath = uninstall_subpath(key.hive, key.view, &key.subkey);
     let Some(entry) = open_key(
         key.hive,
         &subpath,
-        KEY_READ | view_flags(key.view),
+        KEY_READ | uninstall_view_flags(key.hive, key.view),
         &key.full_path(),
     )?
     else {

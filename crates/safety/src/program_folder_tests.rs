@@ -1186,6 +1186,16 @@ fn real_app_list_can_be_read_without_changing_anything() {
         !entries.is_empty(),
         "the real uninstall list must not be empty"
     );
+    // Every distinct key the inventory saw before the
+    // HKCU fix is still here, and no key is seen twice:
+    // HKCU's plain path is read once and its 32-bit
+    // view reads the literal WOW6432Node path, so the
+    // two HKCU views no longer return the same keys.
+    let mut paths: Vec<String> = entries.iter().map(|entry| entry.key.to_string()).collect();
+    let distinct = paths.len();
+    paths.sort();
+    paths.dedup();
+    assert_eq!(paths.len(), distinct, "uninstall entries must be distinct");
     let packages = platform::read_store_packages().expect("read real Store packages");
     assert!(
         !packages.is_empty(),

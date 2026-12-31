@@ -27,7 +27,7 @@
 use crate::error::PlatformError;
 use crate::registry_apps::{
     OwnedKey, UninstallKey, open_key, subkey_names, uninstall_root_path, uninstall_subpath,
-    view_flags,
+    uninstall_view_flags,
 };
 // Pure derivations live in `registry_raw_parse`; they
 // are re-exported here so the tests and this reader use
@@ -131,9 +131,14 @@ pub fn list_uninstall_keys() -> (Vec<UninstallKey>, Vec<PlatformError>) {
             crate::registry_apps::RegistryView::View64,
             crate::registry_apps::RegistryView::View32,
         ] {
-            let root_path = uninstall_root_path(view);
+            let root_path = uninstall_root_path(hive, view);
             let target = format!("{hive:?}\\{root_path} ({view:?})");
-            let root = match open_key(hive, root_path, KEY_READ | view_flags(view), &target) {
+            let root = match open_key(
+                hive,
+                root_path,
+                KEY_READ | uninstall_view_flags(hive, view),
+                &target,
+            ) {
                 Ok(Some(root)) => root,
                 Ok(None) => continue,
                 Err(err) => {
@@ -161,8 +166,8 @@ pub fn read_raw_uninstall_entry(key: &UninstallKey) -> Result<RawRegistryEntry, 
     let target = key.full_path();
     let Some(entry) = open_key(
         key.hive,
-        &uninstall_subpath(key.view, &key.subkey),
-        KEY_READ | view_flags(key.view),
+        &uninstall_subpath(key.hive, key.view, &key.subkey),
+        KEY_READ | uninstall_view_flags(key.hive, key.view),
         &target,
     )?
     else {
