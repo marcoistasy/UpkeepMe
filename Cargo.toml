@@ -16,3 +16,14 @@ edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
 authors = ["UpkeepMe contributors"]
+
+# Tests and `cargo run` spend most of their time in Slint. The
+# libraries are optimised once and then reused, so this costs one
+# longer build and saves time on every run after it. Line numbers in
+# error messages are kept; the rest of the debug data is not.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

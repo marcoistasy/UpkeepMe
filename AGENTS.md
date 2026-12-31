@@ -42,6 +42,7 @@ The development PC is someone's real computer.
 - "Unknown" is its own value. Never replace a failed read with zero, an empty list or false.
 - Keep files under about 500 lines and functions short. Prefer plain code to clever abstractions.
 - Ask before adding a dependency that the plan does not name. Say what it is for and what its licence is.
+- While working, run `scripts/ci.ps1 -Quick`, with `-Package <crate>` when only one crate changed. Before every commit, run it without switches and report that result. Never call a partial run a pass of the full checks.
 - Do not leave placeholders, "TODO" stubs or fake results outside demo mode. If something is unfinished, record it in `docs/PROGRESS.md`.
 
 ## GUI

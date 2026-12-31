@@ -1,14 +1,65 @@
-param()
+# Everything that must pass before a commit. While working:
+#   .\scripts\ci.ps1 -Quick                  leaves out two slow tests
+#   .\scripts\ci.ps1 -Quick -Package apps    checks one crate only
+# The slow tests delete 10,000 files and time a scan of this PC.
+# Neither switch replaces the full run.
+param(
+    [switch]$Quick,
+    [string[]]$Package
+)
 
-$ErrorActionPreference = "Stop"
-Set-Location (Split-Path $PSScriptRoot -Parent)
 # Cargo writes its progress and warnings to the error stream.
 # When the output is redirected, PowerShell 5.1 would treat that
-# as a failure, so only the exit codes below decide.
+# as a failure, so only the exit codes decide.
 $ErrorActionPreference = "Continue"
-cargo fmt --check
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-cargo clippy --workspace --all-targets -- -D warnings
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-cargo test --workspace
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+$scope = @("--workspace")
+if ($Package) {
+    $scope = @($Package | ForEach-Object { "-p"; $_ })
+}
+$skip = @()
+if ($Quick) {
+    $skip = @(
+        "--",
+        "--skip", "review_large_flat_tree_of_10000_files",
+        "--skip", "real_scan_time_to_the_first_rows"
+    )
+}
+
+$result = 0
+Push-Location (Split-Path $PSScriptRoot -Parent) -ErrorAction Stop
+try {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    cargo fmt --check
+    $result = $LASTEXITCODE
+
+    if ($result -eq 0) {
+        $arguments = @("clippy") + $scope + @("--all-targets", "--", "-D", "warnings")
+        & cargo $arguments
+        $result = $LASTEXITCODE
+        Write-Host ("Checks took {0:n0} s" -f $watch.Elapsed.TotalSeconds)
+    }
+
+    if ($result -eq 0) {
+        $watch.Restart()
+        # --no-fail-fast shows every failure in one run.
+        $arguments = @("test") + $scope + @("--no-fail-fast") + $skip
+        & cargo $arguments
+        $result = $LASTEXITCODE
+        Write-Host ("Tests took {0:n0} s" -f $watch.Elapsed.TotalSeconds)
+    }
+}
+finally {
+    Pop-Location
+}
+
+if ($result -ne 0) {
+    Write-Host "FAILED"
+    exit $result
+}
+if ($Quick -or $Package) {
+    Write-Host "Partial run passed. Run it without switches before a commit."
+}
+else {
+    Write-Host "Full run passed."
+}
