@@ -9,7 +9,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 
 | Feature | Reference file | Phase | Status |
 |---|---|---|---|
-| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | built (step 3b: all four roots through the plain `Uninstall` path plus view flag, hidden values, flags as numbers or text, negative-size wrap, updates, 12 protected names and registry-only type detection; real scan tested; duplicate merging built and tested in step 3c) |
+| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | built (step 3b: all four roots, hidden values, flags as numbers or text, negative-size wrap, updates, 12 protected names and registry-only type detection; real scan tested; duplicate merging built and tested in step 3c. Outside-review fixes: protected means only `NoRemove` or a protected name, one bad value is a problem while the app stays, `REG_EXPAND_SZ` values are expanded, `EstimatedSize` 0 is unknown, HKCU 32-bit reads the literal `WOW6432Node` path with the 64-bit flag, and `App::rating_id` is scored before the registry key name) |
 | Store apps | `StoreAppHelper/AppManager.cs`, `UninstallTools/Factory/StoreAppFactory.cs` | 3 | not started |
 | Steam games | `UninstallTools/Factory/SteamFactory.cs` | 3 | not started |
 | Scoop and Chocolatey | `UninstallTools/Factory/ScoopFactory.cs`, `UninstallTools/Factory/ChocolateyFactory.cs` | 3 | not started |
@@ -48,9 +48,17 @@ test printing counts per location (55/107/14/14 on this
 PC). Step 3c added duplicate merging in
 `upkeepme-core` (`merge_registry_entries` with Mole's
 rules, `merge_into_base` with BCU's scoring, Sift4 and
-version stripping), tested with 1,000 entries. Difference
-from BCU, fixed in the outside-review pass: BCU's
-`ApplicationEntryTools` compares folders with substring
+version stripping), tested with 1,000 entries, plus a
+randomised test over 2,000 generated lists in the
+outside-review pass. Merging now keeps command sets
+together (uninstall, quiet and modify commands and
+the uninstaller type move as one set, only when the
+kept entry has no uninstall command), keeps a visible
+entry over a system component or update, and marks a
+merged entry a system component or update only if
+both entries were. Difference from BCU, fixed in the
+outside-review pass: BCU's `ApplicationEntryTools`
+compares folders with substring
 `Contains`/`StartsWith`, so `C:\Games\Foo` matches
 `C:\Games\Foobar\un.exe`; here every folder
 `contains`/`starts with` check in `related_score`
@@ -130,7 +138,12 @@ full recheck, with only the Program Files refusal lifted.
 Store packages are read from the AppModel Repository
 `Packages` registry key (read-only, synchronous), not
 through the WinRT `PackageManager`, which has no
-synchronous install location in `windows` 0.62. Not
+synchronous install location in `windows` 0.62. The
+program-folder command check now tries every possible
+ending at a space for an unquoted path, so
+`C:\PROGRA~1\Acme Tools Pro\un.exe /S` protects
+`C:\Program Files\Acme Tools Pro`; an extra match
+only refuses more. Not
 built yet: the second exception (unused Windows Installer
 files) and leftover search; an elevated helper would read
 a different user's apps, so the permission must not be

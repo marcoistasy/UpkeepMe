@@ -25,6 +25,119 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Outside review fixes: steps 3b and 3c
+
+Twelve review items fixed, one commit each, every test
+written first and shown failing (compile failure or
+panic/assertion) before its fix. Step 3d was not
+started. Existing tests that encoded a changed rule
+were updated, not weakened: the raw-record fixture in
+`crates/apps/src/registry_source_tests.rs` (now
+`no_remove: Some(true)` and `Option` flags, with an
+empty `problems` list), the real-scan test in
+`registry_raw_tests.rs` (unpacks the new
+`(keys, problems)` list return and counts
+`system_component == Some(true)`), and
+`registry_apps_tests.rs` (the both-views test is now
+`machine_views_open_the_plain_path_but_hkcu_32_bit_opens_the_literal_wow_path`,
+with `uninstall_subpath`/`uninstall_root_path` taking
+the hive, and a new module doc). Mutation checks for
+items 1 to 5 (break, confirm the test fails, restore):
+`fuzzy_name_match` back to byte slicing panics; the
+flag `&=` back to `|=` fails
+`system_and_update_flags_survive_only_when_both_entries_had_them`;
+field-by-field filling fails
+`command_sets_move_together_and_only_when_the_kept_entry_has_no_command`;
+substring `contains` fails
+`orphan_folder_checks_compare_whole_path_parts`;
+dropping `|| no_remove_unreadable` fails
+`an_unreadable_no_remove_counts_as_protected_and_a_problem`.
+
+1. Non-English panics: `strip_string_from_version_number`,
+   `extended_trim_end_any` and `fuzzy_name_match` use
+   `get(..)` / suffix checks. Tests cover Café, Яндекс,
+   日本語アプリ, Notepad™ and Zoé 2.0, a value named
+   Название продукта, and a full merge with such names.
+   Audit of every other positional string
+   cut in apps, platform, safety and upkeepme-core: all
+   remaining slices are at ASCII anchors (drive letter
+   `X:\`, `\`, `%`, quotes), at `char_indices`/`rfind`
+   boundaries, or guarded by a length/ASCII check
+   first (drive-root checks in `paths.rs`/`lexical.rs`,
+   `check.rs::parent_of`, `file_identity.rs::parent_of`,
+   `recycle.rs::drive_root`, `program_folder_inventory`
+   after its `bytes[0..2]` check, `%`-splitting in
+   `expand_environment`/`exclusions_env.rs`, the
+   `len() == 8` digit guard in `date_from_registry`, and
+   `registry_raw_parse::is_update` whose indices are
+   only ever tested with `is_ascii_digit` after a
+   `len() > 6` guard).
+2. Protected means only `NoRemove` or a protected name;
+   `system_component` and `is_update` are separate
+   flags. A visible entry merging with a system
+   component or update is always kept, whatever its
+   richness; the result is a system component or
+   update only if both were, protected if either was,
+   and all registry keys are kept. `docs/PHASE3-STEPS.md`
+   step 3b (and 3c) corrected; the steps file was
+   renamed from the untracked `PHASE3-STEPS.md.md` to
+   its proper name.
+3. Uninstall, quiet and modify commands and the
+   uninstaller type move as one set: taken from the
+   other entry only when the kept entry has no
+   uninstall command at all, never mixed; an incoming
+   type is ignored when the matched entry can already
+   be uninstalled (`MergeResults`).
+4. `related_score` folder checks compare whole path
+   parts (`C:\Games\Foo` does not match
+   `C:\Games\Foobar\un.exe`, matches
+   `C:\Games\Foo\un.exe` quoted or not), and
+   `uninstaller_directory` returns the full directory
+   including unquoted spaced paths. Difference from
+   BCU recorded in `docs/PARITY.md`.
+5. One bad value makes only that field unknown and
+   adds a `ScanProblem`; the app stays. Unreadable
+   `SystemComponent`/`NoRemove`/`WindowsInstaller`
+   are reported and an unreadable `NoRemove` counts
+   as protected. One unreadable registry location is a
+   problem while the others still read.
+   `REG_EXPAND_SZ` values are expanded
+   (`ExpandEnvironmentStringsW`), as .NET does.
+6. `EstimatedSize` of 0 is unknown, not 0 bytes.
+7. `App::rating_id` added (filled in step 3e), used
+   before the registry key name in scoring.
+8. HKCU: proved read-only that both view flags return
+   identical key names (`real_hkcu_views_return_the_same_key_names`);
+   HKCU 64-bit reads the plain path once and HKCU
+   32-bit reads the literal `WOW6432Node` path with
+   the 64-bit flag. HKLM is unchanged and
+   `full_path` names the key really opened. `safety`
+   uses the same `platform` locations; its real test
+   now also asserts no duplicate keys. Real scan:
+   HKLM 64-bit 55, HKLM 32-bit 107, HKCU 64-bit 14,
+   HKCU 32-bit 0 (176 distinct keys, was 190 with 14
+   HKCU duplicates).
+9. `C:\PROGRA~1\Acme Tools Pro\un.exe /S` protects
+   `C:\Program Files\Acme Tools Pro`: every possible
+   ending at a space is tried; an extra match only
+   refuses more.
+10. Randomised merge test: 2,000 lists with mixed
+    scripts, missing fields, hidden entries and shared
+    folders, generated with a built-in xorshift PRNG
+    (no new dependency); checks no panic, shuffle
+    determinism, no lost registry key, never two known
+    folders in one app, and command sets never mixing.
+    Read-only real test
+    `real_registry_counts_before_and_after_merging`
+    prints counts only (no app names): before total
+    149, visible 48, system 101, updates 0, protected
+    18, problems 0; after total 148, visible 48,
+    system 100, updates 0, protected 18.
+Verified: `scripts/ci.ps1` passes completely
+(`cargo fmt --check`, clippy `-D warnings`, and
+62 app, 22 apps, 55 platform, 185 safety and 66
+`upkeepme-core` tests).
+
 ## Step 3c: merging duplicates
 
 Reference behaviour listed before coding. BCU
