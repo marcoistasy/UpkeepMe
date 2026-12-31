@@ -1759,6 +1759,29 @@ fn short_name_command_for_deleted_file_points_inside() {
 }
 
 #[test]
+fn short_name_unquoted_three_word_folder_command_points_inside() {
+    // Every possible ending at a space must be tried: the
+    // folder name has three words, so a spelling that
+    // stops after one or two words never reaches the
+    // real folder.
+    let candidate = r"C:\Program Files\Acme Tools Pro";
+    let resolve = |path: &str| match path {
+        r"C:\PROGRA~1" => Some(r"C:\Program Files".to_owned()),
+        _ => None,
+    };
+    let found = crate::program_folder::command_points_inside_with(
+        r"C:\PROGRA~1\Acme Tools Pro\un.exe /S",
+        std::slice::from_ref(&candidate.to_owned()),
+        &|text: &str| text.to_owned(),
+        &resolve,
+    );
+    assert_eq!(
+        found.as_deref(),
+        Some(r"C:\PROGRA~1\Acme Tools Pro\un.exe")
+    );
+}
+
+#[test]
 fn short_name_unquoted_spaced_folder_command_points_inside() {
     let candidate = r"C:\Program Files\Acme Tools";
     let found = crate::program_folder::command_points_inside_with(

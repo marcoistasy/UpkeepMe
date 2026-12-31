@@ -691,12 +691,12 @@ fn resolve_longest_existing_parent(
 /// with spaces without quotes: a space joins the path when
 /// the next word is followed by a separator, so
 /// `C:\PROGRA~1\Acme Tools\un.exe` is one path, while a
-/// space before a switch (` /S`, ` -quiet`) ends it. A
-/// second spelling is also returned when one plain word
-/// follows the path (for example a folder named as the
-/// last argument): judging an extra spelling can only
-/// refuse more, never allow what the first spelling
-/// refused.
+/// space before a switch (` /S`, ` -quiet`) ends it.
+/// Every possible ending at a space is also returned
+/// (for example a folder named as the last argument
+/// with several words): judging an extra spelling can
+/// only refuse more, never allow what the first
+/// spelling refused.
 fn extract_drive_paths(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut paths = Vec::new();
@@ -710,9 +710,7 @@ fn extract_drive_paths(text: &str) -> Vec<String> {
         if path.len() >= 3 {
             paths.push(path.clone());
         }
-        if let Some(extended) = extension_variant(&chars, &path, next) {
-            paths.push(extended);
-        }
+        paths.extend(extension_variants(&chars, &path, next));
         i = next.max(i + 1);
     }
     paths
@@ -785,40 +783,58 @@ fn consume_drive_path(chars: &[char], i: usize) -> (String, usize) {
     (chars[i..j].iter().collect(), j)
 }
 
-/// The path plus one plain word after whitespace, when that
+/// Every spelling of the path extended by one more word
+/// at a time, at each successive space, when the next
 /// word does not start a switch or a new token: a final
-/// segment with a space in it, judged as well as the
-/// spelling without it.
-fn extension_variant(chars: &[char], path: &str, next: usize) -> Option<String> {
+/// segment with several words in it (`Acme Tools Pro`)
+/// is judged at every ending, not only after the first
+/// word. An extra spelling can only refuse more, never
+/// allow what the first spelling refused.
+fn extension_variants(chars: &[char], path: &str, next: usize) -> Vec<String> {
+    let mut variants = Vec::new();
     if next >= chars.len() || !chars[next].is_whitespace() {
-        return None;
+        return variants;
     }
-    let mut k = next;
-    while k < chars.len() && chars[k].is_whitespace() {
-        k += 1;
+    let mut current = path.to_owned();
+    let mut pos = next;
+    loop {
+        while pos < chars.len() && chars[pos].is_whitespace() {
+            pos += 1;
+        }
+        if pos >= chars.len()
+            || matches!(
+                chars[pos],
+                '/' | '-' | '"' | '=' | ',' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+            )
+        {
+            break;
+        }
+        if pos + 2 < chars.len()
+            && chars[pos].is_ascii_alphabetic()
+            && chars[pos + 1] == ':'
+            && matches!(chars[pos + 2], '\\' | '/')
+        {
+            break; // a new drive path, not a continuation
+        }
+        let mut word_end = pos;
+        while word_end < chars.len()
+            && !chars[word_end].is_whitespace()
+            && !matches!(
+                chars[word_end],
+                '"' | '=' | ',' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+            )
+        {
+            word_end += 1;
+        }
+        if word_end == pos {
+            break;
+        }
+        current.push(' ');
+        current.push_str(&chars[pos..word_end].iter().collect::<String>());
+        variants.push(current.clone());
+        pos = word_end;
     }
-    if k >= chars.len()
-        || matches!(
-            chars[k],
-            '/' | '-' | '"' | '=' | ',' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
-        )
-    {
-        return None;
-    }
-    let mut word_end = k;
-    while word_end < chars.len()
-        && !chars[word_end].is_whitespace()
-        && !matches!(chars[word_end], '"' | '\\' | '/' | ',' | '=')
-    {
-        word_end += 1;
-    }
-    if word_end == k {
-        return None;
-    }
-    Some(format!(
-        "{path} {}",
-        chars[k..word_end].iter().collect::<String>()
-    ))
+    variants
 }
 
 /// Whether already-expanded, backslash-only `text` names
