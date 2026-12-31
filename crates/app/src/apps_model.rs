@@ -292,6 +292,35 @@ impl List {
         }
     }
 
+    /// The header tick box's state for `visible`: 1 when every
+    /// tickable visible row is ticked, -1 when some are, 0 when
+    /// none are. Rows that cannot be ticked (locked or saved)
+    /// never count, and neither do ticks on rows the filter
+    /// hides, so the box reaches 1 exactly when a click should
+    /// deselect instead of select again. With no tickable
+    /// visible row the state is 0, not a vacuous 1.
+    pub fn select_all_state(&self, visible: &[usize]) -> i32 {
+        let mut tickable = 0;
+        let mut ticked = 0;
+        for &index in visible {
+            if let Some(entry) = self.entries.get(index)
+                && entry.tickable
+            {
+                tickable += 1;
+                if self.selected.contains(&entry.id) {
+                    ticked += 1;
+                }
+            }
+        }
+        if tickable > 0 && ticked == tickable {
+            1
+        } else if ticked > 0 {
+            -1
+        } else {
+            0
+        }
+    }
+
     pub fn invert(&mut self, visible: &[usize]) {
         self.range_base = None;
         for &index in visible {
@@ -612,6 +641,55 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(ids(list.visible("", &filters)), ["h"]);
+    }
+
+    #[test]
+    fn select_all_state_is_one_when_every_tickable_visible_row_is_ticked() {
+        let mut locked = entry("l", "Locked", Some(1), 0);
+        locked.locked = true;
+        locked.tickable = false;
+        let mut list = List::new();
+        list.set_rows(vec![
+            entry("a", "Alpha", Some(1), 0),
+            entry("b", "Beta", Some(1), 0),
+            locked,
+        ]);
+        let visible = vec![0, 1, 2];
+        assert_eq!(list.select_all_state(&visible), 0);
+        list.set_selected("a", true);
+        assert_eq!(list.select_all_state(&visible), -1);
+        // The locked row can never be ticked, so it must not keep
+        // the header stuck on partial: all tickable rows ticked
+        // is the fully selected state.
+        list.set_selected("b", true);
+        assert_eq!(list.select_all_state(&visible), 1);
+    }
+
+    #[test]
+    fn select_all_state_ignores_selections_hidden_by_the_filter() {
+        let mut list = list();
+        list.set_selected("a", true);
+        list.set_selected("b", true);
+        // Only "c" is visible: the two hidden ticks must not make
+        // the header look fully selected, as comparing the total
+        // selected count with the visible row count would.
+        assert_eq!(list.select_all_state(&[2]), 0);
+        list.set_selected("c", true);
+        assert_eq!(list.select_all_state(&[2]), 1);
+        assert_eq!(list.select_all_state(&[0, 1, 2]), 1);
+        list.set_selected("c", false);
+        assert_eq!(list.select_all_state(&[0, 1, 2]), -1);
+    }
+
+    #[test]
+    fn select_all_state_is_zero_when_no_visible_row_is_tickable() {
+        let mut locked = entry("l", "Locked", Some(1), 0);
+        locked.locked = true;
+        locked.tickable = false;
+        let mut list = List::new();
+        list.set_rows(vec![locked]);
+        assert_eq!(list.select_all_state(&[0]), 0);
+        assert_eq!(list.select_all_state(&[]), 0);
     }
 
     #[test]

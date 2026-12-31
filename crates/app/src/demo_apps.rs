@@ -347,6 +347,7 @@ impl AppsController {
         };
         window.set_selected_summary(summary.into());
         window.set_selected_count(count as i32);
+        window.set_select_all_state(self.list.select_all_state(visible));
         window.set_hidden_count(self.hidden_selection(visible) as i32);
     }
 

@@ -32,6 +32,7 @@ export component MainWindow inherits Shell {
     in property <int> total-count: 1000;
     in property <string> selected-summary: "";
     in property <int> selected-count: 0;
+    in property <int> select-all-state: 0;
     in property <int> hidden-count: 0;
     in property <int> scan-state: 1;
     in property <string> scan-message: "";
@@ -247,6 +248,7 @@ export component MainWindow inherits Shell {
             scan-message: root.scan-message;
             selected-summary: root.selected-summary;
             selected-count: root.selected-count;
+            select-all-state: root.select-all-state;
             hidden-count: root.hidden-count;
             filter-active: root.filter-active;
             details-note: root.details-note;

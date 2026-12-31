@@ -639,6 +639,35 @@ fn protected_rows_have_a_lock_and_cannot_be_ticked() {
 }
 
 #[test]
+fn select_all_state_reaches_one_with_a_protected_row_visible() {
+    // The header box must read as fully selected once every
+    // tickable row is ticked, even though the protected row
+    // can never be ticked: comparing the total ticked count
+    // with the visible row count left it on partial, so a
+    // second click selected again instead of deselecting.
+    let mut inputs = inputs();
+    inputs.registry = found(vec![
+        registry_app("a", "Alpha", Some(1)),
+        registry_app("b", "Beta", None),
+        {
+            let mut app = registry_app("p", "Protected App", Some(1));
+            app.protected = true;
+            app
+        },
+    ]);
+    let (window, apps) = start(inputs);
+    wait(&window, &apps, "the rows", |window| rows(window).len() == 6);
+    assert_eq!(window.get_select_all_state(), 0);
+    window.invoke_select_all_requested();
+    assert_eq!(window.get_selected_count(), 5, "every tickable row");
+    assert_eq!(window.get_select_all_state(), 1);
+    // The header box's second click sends clear-requested.
+    window.invoke_clear_requested();
+    assert_eq!(window.get_selected_count(), 0);
+    assert_eq!(window.get_select_all_state(), 0);
+}
+
+#[test]
 fn updates_and_system_items_are_hidden_until_the_system_filter_is_on() {
     let mut inputs = inputs();
     inputs.registry = found(vec![

@@ -370,12 +370,14 @@ impl RealApps {
         let (scan_state, scan_message) = scan_view(&state, visible.len());
         let total = state.list.countable(filters.system);
         let scan_finished = state.outcome.is_some();
+        let select_all_state = state.list.select_all_state(&visible);
         drop(state);
         window.set_cursor_index(position);
         window.set_cursor_id(id);
         window.set_total_count(total as i32);
         window.set_selected_summary(summary.into());
         window.set_selected_count(count as i32);
+        window.set_select_all_state(select_all_state);
         window.set_hidden_count(hidden as i32);
         window.set_filter_active(filters != Filters::default());
         // Export stays disabled until the scan finishes.

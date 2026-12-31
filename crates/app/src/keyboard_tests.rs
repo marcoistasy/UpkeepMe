@@ -251,6 +251,32 @@ fn control_a_ticks_the_filtered_list() {
     assert_eq!(app.ticked().len(), unlocked);
 }
 
+/// The header tick box selects every tickable app, and clicking
+/// it again deselects them. Locked rows can never be ticked,
+/// so the box must still read as fully selected (state 1) once
+/// every tickable row is ticked; comparing the total ticked
+/// count with the visible row count left it on partial, so a
+/// second click selected again.
+#[test]
+fn the_header_tick_box_selects_then_deselects_every_app() {
+    let app = App::start();
+    assert_eq!(app.window.get_select_all_state(), 0);
+    let header = || {
+        ElementHandle::find_by_accessible_label(&app.window, "Select every app in this list")
+            .next()
+            .expect("the header tick box")
+    };
+    app.click(&header());
+    let unlocked = app.window.get_apps().iter().filter(|a| !a.locked).count();
+    assert_eq!(app.ticked().len(), unlocked, "the first click selects");
+    assert_eq!(app.window.get_select_all_state(), 1);
+    app.click(&header());
+    assert!(app.ticked().is_empty(), "the second click deselects all");
+    assert_eq!(app.window.get_selected_count(), 0);
+    assert_eq!(app.window.get_select_all_state(), 0);
+    assert!(!app.window.get_tray_mode(), "the tray hides again");
+}
+
 #[test]
 fn control_enter_opens_review_from_the_list() {
     let app = App::start();

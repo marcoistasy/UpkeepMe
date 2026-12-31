@@ -413,6 +413,13 @@ export component AppsPage {
     in-out property <bool> list-active: false;
 
     in property <int> selected-count: 0;
+    // The header tick box's state, computed by Rust from the
+    // visible tickable rows only: 1 all ticked, -1 some, 0 none.
+    // Slint cannot count over `apps`, and comparing
+    // `selected-count` with `apps.length` never reaches 1 when a
+    // visible row cannot be ticked, so a second click would
+    // select again instead of deselecting.
+    in property <int> select-all-state: 0;
     // Counters, because a `changed` handler only sees that a value is
     // different: adding one always asks again. The list below answers
     // by scrolling the focused row into view, or by taking the focus.
@@ -696,7 +703,7 @@ export component AppsPage {
                         height: Theme.control-height;
 
                         CheckBox {
-                            checked: root.apps.length == 0 ? 0 : root.selected-count == root.apps.length ? 1 : root.selected-count > 0 ? -1 : 0;
+                            checked: root.select-all-state;
                             controlled: true;
                             label: "Select every app in this list";
                             x: Theme.content-padding - Theme.space-8;

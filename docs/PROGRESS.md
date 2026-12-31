@@ -36,6 +36,32 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Fix: the Apps header tick box did not deselect
+
+The header tick box bound its state to `selected-count ==
+apps.length`. `selected-count` is every ticked app, and
+`apps.length` is every visible row, so a visible locked or
+saved row (or a tick hidden by the filter) kept the box on
+partial forever; `CheckBox.flip` then went back to 1 and
+selected again. The state is now computed in
+`apps_model::List::select_all_state` from the visible
+tickable rows only (1 all ticked, -1 some, 0 none) and
+pushed as `select-all-state` by both the demo and the real
+controllers; the Slint binding is just that property. A
+second click from state 1 still sends `clear-requested`.
+Tests: three model tests, a real mouse-click test in
+`keyboard_tests` (select, then deselect, with locked rows
+present), and a real-scan test with a protected row. The
+first two full-suite runs each failed one unrelated,
+timing-sensitive scan test under parallel load; both
+passed alone, and `cargo test --workspace -- --test-threads=4`
+passes completely (129 app, 153 apps, 116 platform, 199
+safety, 81 upkeepme-core). `slint-viewer --check` passes
+for `apps.slint` and `main.slint`; light and dark
+screenshots at 1180x760 were taken and checked (sample
+data has no selection, so they match the committed ones
+and were not re-committed).
+
 ## Step 3g: running the scan
 
 Written outside this PC and delivered as a patch. The code
