@@ -232,6 +232,13 @@ pub struct App {
     pub architecture: AppArchitecture,
     /// The web link (`AboutUrl`).
     pub web_link: KnownOrUnknown<String>,
+    /// BCU's factory-set `RatingId` for entries whose
+    /// factory assigns one (Steam `Steam App <id>`,
+    /// Scoop, Chocolatey and Windows Features), or
+    /// `None` when the entry has none. Step 3e fills
+    /// it in; scoring uses it before falling back to
+    /// the registry key name.
+    pub rating_id: Option<String>,
     pub is_update: bool,
     pub system_component: bool,
     pub protected: bool,
@@ -275,6 +282,7 @@ impl App {
             uninstaller_type: UninstallerType::Unknown,
             architecture,
             web_link: KnownOrUnknown::unknown("not read yet"),
+            rating_id: None,
             is_update: false,
             system_component: false,
             protected: false,
@@ -307,6 +315,7 @@ impl App {
                 reason: "not detected yet".to_owned(),
             },
             web_link: KnownOrUnknown::unknown("not read yet"),
+            rating_id: None,
             is_update: false,
             system_component: false,
             protected: false,

@@ -29,13 +29,13 @@
 //! folders are merged last by the caller, through
 //! [`merge_into_base`], as BCU merges drive results last.
 //!
-//! Two BCU inputs are not carried by [`App`], so their
-//! rows can never fire here and are kept as no-ops with
-//! the same fail/unsure/success values: `InstallSource`
-//! (the row is guarded on it, so BCU skips it too), and a
-//! factory-set `RatingId` distinct from the registry key
-//! name or package prefix, which [`rating_id`] derives
-//! from those two. The uninstaller directory used by the
+//! One BCU input is not carried by [`App`], so its row
+//! can never fire here and is kept as a no-op with the
+//! same fail/unsure/success values: `InstallSource` (the
+//! row is guarded on it, so BCU skips it too). A
+//! factory-set `RatingId` is carried on [`App`] and
+//! [`rating_id`] uses it before the registry key name.
+//! The uninstaller directory used by the
 //! orphan rules is derived from the uninstall command.
 
 use crate::app::{App, AppArchitecture, KnownOrUnknown};
@@ -74,11 +74,18 @@ fn present(value: &KnownOrUnknown<String>) -> Option<&str> {
         .map(|text| text.as_str())
 }
 
-/// BCU's `RatingId` as far as [`App`] carries it: the
-/// registry key name when the entry has a key (BCU's
-/// fallback), otherwise the package name up to its first
-/// `_` (BCU's `StoreAppFactory`).
+/// BCU's `RatingId`: the factory-set value when the
+/// entry carries one (Steam, Scoop, Chocolatey,
+/// Windows Features), else the registry key name
+/// when the entry has a key (BCU's fallback),
+/// otherwise the package name up to its first `_`
+/// (BCU's `StoreAppFactory`).
 fn rating_id(app: &App) -> Option<&str> {
+    if let Some(rating_id) = app.rating_id.as_deref()
+        && !rating_id.is_empty()
+    {
+        return Some(rating_id);
+    }
     if let Some(key) = app.registry_keys.first() {
         return (!key.subkey.is_empty()).then_some(key.subkey.as_str());
     }
@@ -561,6 +568,9 @@ fn merge_pair(base: &mut App, donor: &App) {
     }
     fill(&mut base.icon_source, &donor.icon_source);
     fill(&mut base.web_link, &donor.web_link);
+    if base.rating_id.is_none() {
+        base.rating_id = donor.rating_id.clone();
+    }
     if matches!(base.architecture, AppArchitecture::Unknown { .. })
         && !matches!(donor.architecture, AppArchitecture::Unknown { .. })
     {

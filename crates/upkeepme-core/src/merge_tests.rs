@@ -799,6 +799,72 @@ fn a_shared_rating_id_can_merge_otherwise_unrelated_entries() {
 }
 
 #[test]
+fn an_explicit_rating_id_is_used_before_the_registry_key_name() {
+    // Both entries carry BCU's factory-set RatingId
+    // ("Steam App 730") while their registry keys
+    // differ, so the rating row must score +10, not
+    // the -5 a key-name mismatch would give.
+    let mut base = app(RegistryView::View64, "{ONE}", None, None, None, None, None);
+    base.rating_id = Some("Steam App 730".to_owned());
+    let mut incoming = app(RegistryView::View64, "{TWO}", None, None, None, None, None);
+    incoming.rating_id = Some("Steam App 730".to_owned());
+    assert_eq!(related_score(&base, &incoming), Some(6));
+    assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 1);
+
+    // A different RatingId scores the mismatch, as a
+    // different key name would.
+    let mut base = app(RegistryView::View64, "{ONE}", None, None, None, None, None);
+    base.rating_id = Some("Scoop acme".to_owned());
+    let mut incoming = app(RegistryView::View64, "{TWO}", None, None, None, None, None);
+    incoming.rating_id = Some("Choco acme".to_owned());
+    assert_eq!(related_score(&base, &incoming), Some(-9));
+
+    // And a missing RatingId still falls back to the
+    // registry key name, as before.
+    let base = app(
+        RegistryView::View64,
+        "Steam App 730",
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    let incoming = app(
+        RegistryView::View64,
+        "Steam App 730",
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(related_score(&base, &incoming), Some(6));
+}
+
+#[test]
+fn merging_fills_a_missing_rating_id() {
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    let mut incoming = package(
+        "Contoso.Acme_1.0.0.0_x64__abc",
+        "Acme",
+        Some(r"C:\Apps\Acme"),
+    );
+    incoming.rating_id = Some("WindowsFeature_Acme".to_owned());
+    let merged = merge_into_base(vec![base], vec![incoming]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].rating_id, Some("WindowsFeature_Acme".to_owned()));
+}
+
+#[test]
 fn a_trimmed_name_can_merge_entries_with_a_version_in_the_name() {
     let base = app(
         RegistryView::View64,
