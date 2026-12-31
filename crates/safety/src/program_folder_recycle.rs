@@ -131,7 +131,7 @@ fn recycle_program_folder_inner(
     // registered apps and uninstall entry. A new owner, a
     // still-present entry, or a folder that has become
     // contentful keeps the folder.
-    let rechecked = recheck_program_folder(ctx, &path, claim, inventory.clone())?;
+    let rechecked = recheck_program_folder(ctx, &path, claim.clone(), inventory.clone())?;
     if rechecked.fingerprint() != permission.fingerprint() {
         return Err(ProgramFolderError::Refused(
             ProgramFolderRefusal::InventoryChanged { path },
@@ -144,6 +144,21 @@ fn recycle_program_folder_inner(
         .map_err(|reason| ProgramFolderError::Removal(RemovalError::Refused(reason)))?;
     let validated = validate_program_folder_tree(ctx, &path, cancel, &skip)?;
     if !platform::snapshot_still_matches(&snapshot) {
+        return Err(RemovalError::Changed { path }.into());
+    }
+    // Repeat the whole proof immediately before recycling:
+    // the walk took time, and an app may have registered, or
+    // the folder may have been replaced, while it ran. The
+    // ownership check, the inventory fingerprint and the
+    // folder identity are all re-proved here, against the
+    // permission the caller was given.
+    let final_recheck = recheck_program_folder(ctx, &path, claim.clone(), inventory)?;
+    if final_recheck.fingerprint() != permission.fingerprint() {
+        return Err(ProgramFolderError::Refused(
+            ProgramFolderRefusal::InventoryChanged { path },
+        ));
+    }
+    if final_recheck.snapshot() != &snapshot || !platform::snapshot_still_matches(&snapshot) {
         return Err(RemovalError::Changed { path }.into());
     }
     let root_snapshot = validated.root_snapshot().clone();

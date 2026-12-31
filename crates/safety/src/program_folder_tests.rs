@@ -117,6 +117,8 @@ struct FakeInventory {
     apps: Mutex<Vec<RegisteredApp>>,
     apps_error: Mutex<Option<PlatformError>>,
     states: Mutex<HashMap<String, FakeState>>,
+    reads: Mutex<usize>,
+    pending_on_read: Mutex<Option<(usize, RegisteredApp)>>,
 }
 
 impl FakeInventory {
@@ -125,7 +127,17 @@ impl FakeInventory {
             apps: Mutex::new(Vec::new()),
             apps_error: Mutex::new(None),
             states: Mutex::new(HashMap::new()),
+            reads: Mutex::new(0),
+            pending_on_read: Mutex::new(None),
         })
+    }
+
+    /// Register `app` on the `nth` inventory read from now,
+    /// so a test can register an app *during* a recycle: the
+    /// initial check is read 1, the pre-walk recheck is read
+    /// 2, and the after-walk recheck is read 3.
+    fn register_on_inventory_read(&self, nth: usize, app: RegisteredApp) {
+        *self.pending_on_read.lock().expect("lock pending_on_read") = Some((nth, app));
     }
 
     fn with_apps(apps: Vec<RegisteredApp>) -> Arc<Self> {
@@ -158,6 +170,21 @@ impl InventorySource for FakeInventory {
     fn read_inventory(&self) -> Result<Vec<RegisteredApp>, PlatformError> {
         if let Some(err) = self.apps_error.lock().expect("lock apps_error").clone() {
             return Err(err);
+        }
+        let mut reads = self.reads.lock().expect("lock reads");
+        *reads += 1;
+        let nth = *reads;
+        drop(reads);
+        let pending = {
+            let mut guard = self.pending_on_read.lock().expect("lock pending_on_read");
+            if guard.as_ref().is_some_and(|(target, _)| *target == nth) {
+                guard.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, app)) = pending {
+            self.apps.lock().expect("lock apps").push(app);
         }
         Ok(self.apps.lock().expect("lock apps").clone())
     }
@@ -1038,6 +1065,28 @@ fn recycle_keeps_a_folder_when_an_app_is_registered_after_the_check() {
     assert!(matches!(
         err,
         ProgramFolderError::Refused(ProgramFolderRefusal::OwnedByAnother { .. })
+    ));
+    assert!(fx.exists(r"Vendor\App"), "folder must be kept");
+}
+
+#[test]
+fn recycle_keeps_a_folder_when_an_app_is_registered_during_the_walk() {
+    // The app appears only on the after-walk recheck (read 3:
+    // initial check, pre-walk recheck, after-walk recheck).
+    // A recycle that rechecked only before the walk would
+    // recycle the folder under a newly registered owner.
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    fx.file(r"Vendor\App\app.exe", "app");
+    let inv = FakeInventory::new();
+    let permission =
+        check(&fx, &folder, ProgramFolderClaim::Orphan, &inv).expect("check must pass");
+    inv.register_on_inventory_read(3, app("LateDuringWalk", Some(&folder)));
+    let err = recycle(&fx, permission).expect_err("app registered during the walk must block it");
+    assert!(matches!(
+        err,
+        ProgramFolderError::Refused(ProgramFolderRefusal::OwnedByAnother { .. })
+            | ProgramFolderError::Refused(ProgramFolderRefusal::InventoryChanged { .. })
     ));
     assert!(fx.exists(r"Vendor\App"), "folder must be kept");
 }
