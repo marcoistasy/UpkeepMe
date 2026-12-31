@@ -219,15 +219,24 @@ fn real_store_counts_and_merge_with_registry() {
                 .count()
         );
     }
-    // A listed app never shows an ms-resource: name.
-    assert!(
-        store
-            .apps
-            .iter()
-            .all(|app| !app.name.as_known().is_some_and(|name| name
+    // A listed app never shows an ms-resource: name or
+    // publisher, and no name or publisher contains a
+    // control character or is over 256 characters.
+    let clean_text = |text: &String| {
+        !text.chars().any(char::is_control)
+            && text.chars().count() <= 256
+            && !text
                 .get(.."ms-resource:".len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ms-resource:")))),
-        "no listed Store app shows an ms-resource: name"
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ms-resource:"))
+    };
+    assert!(
+        store.apps.iter().all(|app| {
+            app.name
+                .as_known()
+                .is_none_or(clean_text)
+                && app.publisher.as_known().is_none_or(clean_text)
+        }),
+        "no listed Store name or publisher has a control character, is over 256 characters or shows ms-resource: text"
     );
     assert!(
         store

@@ -752,7 +752,11 @@ fn app_from_store_package(package: StorePackage) -> App {
         .iter()
         .any(|name| name.eq_ignore_ascii_case(&package.short_name));
     let mut app = App::from_package(&package.package_name, store_display_name(&package));
-    app.publisher = text(package.publisher);
+    // A publisher that is still `ms-resource:` text is
+    // unknown, never shown.
+    app.publisher = usable_name(package.publisher.as_deref())
+        .map(|publisher| KnownOrUnknown::known(publisher.to_owned()))
+        .unwrap_or_else(|| KnownOrUnknown::unknown("publisher could not be resolved"));
     app.version = text(package.display_version);
     app.install_folder = text(package.install_location);
     app.uninstall_command = text(package.uninstall_command);

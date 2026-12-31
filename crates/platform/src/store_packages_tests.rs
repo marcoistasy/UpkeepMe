@@ -4,7 +4,8 @@
 //! itself is covered by the read-only `real_` test.
 
 use crate::store_packages::{
-    ManifestEvidence, display_icon_path, ms_resource_candidates, parse_manifest, read_manifest,
+    ManifestEvidence, choose_display_name, choose_publisher, display_icon_path, ms_resource_candidates,
+    parse_manifest, pri_text_from_buffer, read_manifest,
 };
 use crate::test_support::TempTree;
 use std::path::{Path, PathBuf};
@@ -91,6 +92,60 @@ fn ms_resource_candidates_try_resources_then_the_rest_then_the_raw_key() {
     assert!(plain.contains(&"ms-resource://Acme.App/resources/DisplayName".to_owned()));
     assert!(ms_resource_candidates("Plain Name", "Acme.App").is_empty());
     assert!(ms_resource_candidates("ms-resource:", "Acme.App").is_empty());
+}
+
+#[test]
+fn pri_text_stops_at_the_first_nul() {
+    let mut buffer: Vec<u16> = "Acme App".encode_utf16().collect();
+    buffer.push(0);
+    buffer.extend("leftover".encode_utf16());
+    assert_eq!(pri_text_from_buffer(&buffer), Some("Acme App".to_owned()));
+    assert_eq!(pri_text_from_buffer(&[0, 0]), None);
+    assert_eq!(
+        pri_text_from_buffer(&"  Beta  ".encode_utf16().collect::<Vec<_>>()),
+        Some("Beta".to_owned())
+    );
+}
+
+#[test]
+fn an_unresolved_ms_resource_name_falls_back_to_the_package_display_name() {
+    let ms = Some("ms-resource://Acme.App/resources/DisplayName");
+    assert_eq!(
+        choose_display_name(ms, Some("Acme from Package"), None),
+        Some("Acme from Package".to_owned())
+    );
+    assert_eq!(
+        choose_display_name(ms, None, Some("Acme from pri")),
+        Some("Acme from pri".to_owned()),
+        "a resolved name wins"
+    );
+    assert_eq!(
+        choose_display_name(Some("Acme Plain"), Some("Acme from Package"), None),
+        Some("Acme Plain".to_owned()),
+        "a plain manifest name wins"
+    );
+    assert_eq!(
+        choose_display_name(ms, Some("ms-resource://Acme.App/other"), None),
+        ms.map(str::to_owned),
+        "two ms-resource values leave the first for the package-name fallback"
+    );
+}
+
+#[test]
+fn a_publisher_is_never_ms_resource_text() {
+    let ms = Some("ms-resource://Acme.App/resources/Publisher");
+    assert_eq!(
+        choose_publisher(ms, Some("Acme Corp"), None),
+        Some("Acme Corp".to_owned())
+    );
+    assert_eq!(
+        choose_publisher(ms, Some("ms-resource://Acme.App/other"), None),
+        None
+    );
+    assert_eq!(
+        choose_publisher(Some("Acme Plain"), Some("Acme Corp"), None),
+        Some("Acme Plain".to_owned())
+    );
 }
 
 #[test]

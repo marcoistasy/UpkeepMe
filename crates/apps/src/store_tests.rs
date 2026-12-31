@@ -286,6 +286,23 @@ fn an_ms_resource_name_that_cannot_be_resolved_uses_the_package_name() {
 }
 
 #[test]
+fn an_ms_resource_publisher_is_never_shown() {
+    let mut pkg = package(
+        "Acme.App",
+        Some("Acme"),
+        None,
+        Some(r"C:\Apps\Acme"),
+    );
+    pkg.publisher = Some("ms-resource://Acme.App/resources/Publisher".to_owned());
+    let result = scan(vec![pkg]);
+    assert_eq!(result.apps.len(), 1);
+    assert!(
+        !result.apps[0].publisher.is_known(),
+        "a publisher that is still ms-resource: text becomes unknown, never shown"
+    );
+}
+
+#[test]
 fn resolved_ms_resource_names_in_other_languages_are_used() {
     let result = scan(vec![
         package(

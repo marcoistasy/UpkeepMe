@@ -333,28 +333,42 @@ fn raw_from_package(package: &Package, target: &str) -> Result<RawStorePackage, 
         .map_or(ManifestEvidence::CannotTell, |properties| {
             properties.evidence
         });
-    let raw_display = properties
+    let manifest_display = properties
         .as_ref()
-        .and_then(|properties| properties.display_name.clone())
-        .or_else(|| package.DisplayName().ok().map(|name| name.to_string()));
-    let raw_publisher = properties
+        .and_then(|properties| properties.display_name.clone());
+    let manifest_publisher = properties
         .as_ref()
-        .and_then(|properties| properties.publisher_display_name.clone())
-        .or_else(|| {
-            package
-                .PublisherDisplayName()
-                .ok()
-                .map(|name| name.to_string())
-        });
+        .and_then(|properties| properties.publisher_display_name.clone());
+    let package_display = package.DisplayName().ok().map(|name| name.to_string());
+    let package_publisher = package
+        .PublisherDisplayName()
+        .ok()
+        .map(|name| name.to_string());
     let install_dir = install_location.as_deref().map(Path::new);
     let pri_path = install_dir.map(|dir| dir.join("resources.pri"));
-    let resolved_display_name = raw_display
+    let resolved_display_name = manifest_display
         .as_deref()
         .and_then(|raw| resolve_ms_resource_name(raw, &short_name, pri_path.as_deref()));
-    let publisher = raw_publisher
+    // If the manifest name cannot be resolved, the
+    // package's own DisplayName comes before the
+    // package name (the `apps` fallback).
+    let raw_display = choose_display_name(
+        manifest_display.as_deref(),
+        package_display.as_deref(),
+        resolved_display_name.as_deref(),
+    );
+    let resolved_publisher = manifest_publisher
         .as_deref()
-        .and_then(|raw| resolve_ms_resource_name(raw, &short_name, pri_path.as_deref()))
-        .or(raw_publisher);
+        .and_then(|raw| resolve_ms_resource_name(raw, &short_name, pri_path.as_deref()));
+    // A publisher is never `ms-resource:` text: when
+    // the manifest publisher cannot be resolved, fall
+    // back to the package's PublisherDisplayName, and
+    // drop it entirely if that is also unresolved.
+    let publisher = choose_publisher(
+        manifest_publisher.as_deref(),
+        package_publisher.as_deref(),
+        resolved_publisher.as_deref(),
+    );
     let icon_source = match (
         install_dir,
         properties.as_ref().and_then(|p| p.logo.as_deref()),
@@ -420,6 +434,62 @@ fn extract_from_pri(pri_path: &Path, resource_key: &str) -> Option<String> {
     if status.is_err() {
         return None;
     }
-    let text = String::from_utf16_lossy(&buffer).trim().to_owned();
+    pri_text_from_buffer(&buffer)
+}
+
+/// The resolved text of a `SHLoadIndirectString`
+/// buffer: everything before the first NUL, trimmed.
+/// `trim` alone does not remove a NUL, so the empty
+/// part after it would otherwise be kept in the name.
+pub(crate) fn pri_text_from_buffer(buffer: &[u16]) -> Option<String> {
+    let end = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+    let text = String::from_utf16_lossy(&buffer[..end]).trim().to_owned();
     (!text.is_empty()).then_some(text)
+}
+
+fn is_ms_resource(value: &str) -> bool {
+    value
+        .get(.."ms-resource:".len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ms-resource:"))
+}
+
+/// A plain, non-empty, non-`ms-resource:` name,
+/// trimmed.
+fn plain_name(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && !is_ms_resource(text))
+        .map(str::to_owned)
+}
+
+/// The display name to carry: a `resources.pri`
+/// resolution, then a plain manifest name, then the
+/// package's own `DisplayName`. When every candidate
+/// is still `ms-resource:` text, the manifest value is
+/// returned as written so the `apps` scan can fall
+/// back to the package name.
+pub(crate) fn choose_display_name(
+    manifest: Option<&str>,
+    package: Option<&str>,
+    resolved: Option<&str>,
+) -> Option<String> {
+    plain_name(resolved)
+        .or_else(|| plain_name(manifest))
+        .or_else(|| plain_name(package))
+        .or_else(|| manifest.map(str::to_owned).or_else(|| package.map(str::to_owned)))
+}
+
+/// The publisher to carry: a `resources.pri`
+/// resolution, then a plain manifest publisher, then
+/// the package's `PublisherDisplayName`. `None` when
+/// every candidate is still `ms-resource:` text: a
+/// publisher must never show that text.
+pub(crate) fn choose_publisher(
+    manifest: Option<&str>,
+    package: Option<&str>,
+    resolved: Option<&str>,
+) -> Option<String> {
+    plain_name(resolved)
+        .or_else(|| plain_name(manifest))
+        .or_else(|| plain_name(package))
 }
