@@ -74,10 +74,10 @@ by a test. Not checked before delivery, because Wine cannot:
 the junction tests, the Store and Windows Features sources,
 and all real times. Add them here from this PC:
 
-- First rows without a saved list: not measured yet.
-- First rows with a saved list: not measured yet (target
-  one second).
-- Whole scan with sizes and icons: not measured yet.
+- First rows without a saved list: 0.108 s (debug build).
+- First rows with a saved list: 0.014 s (debug build,
+  target one second).
+- Whole scan with sizes and icons: 1.3 s (debug build).
 
 ## Outside review fixes: steps 3d to 3f
 
