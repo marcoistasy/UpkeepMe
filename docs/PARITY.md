@@ -28,6 +28,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Export of the app list to CSV and JSON | `BulkCrapUninstaller/Forms/Wizards/` | 9 | not started |
 | Optional restore point before a run | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1, 9 | screen built in demo, real work not started |
 | Context menu: install folder, registry key, copy name or command, modify, search the web | `BulkCrapUninstaller/Forms/Windows/` | 9 | not started |
+| Scan order, sizes, icons and saved list | `UninstallTools/Factory/ApplicationUninstallerFactory.cs`, `Factory/InfoAdders/` | 3 | built (step 3g, tested with fakes; real times to be recorded in `docs/PROGRESS.md`) |
 
 The app record (`ApplicationUninstallerEntry.cs`,
 `UninstallerType.cs`) is built and tested in step 3a,
@@ -107,6 +108,19 @@ UpkeepMe reads the file BCU reads; and sizes stay
 unknown until step 3g measures them. A name that
 cannot be resolved falls back to the package name,
 never to `ms-resource:` text.
+
+Step 3g added the scan engine in `apps::engine`.
+Differences from BCU, by design: sources run at the
+same time, each with a time limit; Windows Features
+are listed but never merged with an app; the folder
+scan is skipped when the registry list is incomplete;
+a folder shared by several apps, a Steam library and
+system folders are never measured; a registry size
+above 10 GB gives way only to a measurement at least
+ten times smaller; network paths are never opened;
+and the saved list holds display details only and is
+dropped after 24 hours or when the installed apps
+differ.
 
 ## From Mole
 

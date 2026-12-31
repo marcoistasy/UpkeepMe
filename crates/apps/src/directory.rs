@@ -385,7 +385,7 @@ fn strip_icon_index(path: &str) -> String {
 
 /// Expand `%NAME%` references with `lookup`; an
 /// unknown name is left as written.
-fn expand_icon_variables(path: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
+pub(crate) fn expand_icon_variables(path: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = path;
     while let Some(start) = rest.find('%') {
@@ -463,8 +463,8 @@ fn is_system_folder(dir: &Path) -> bool {
             .any(|listed| listed.eq_ignore_ascii_case(name))
 }
 
-struct DirectoryScan {
-    executables: Vec<PathBuf>,
+pub(crate) struct DirectoryScan {
+    pub(crate) executables: Vec<PathBuf>,
     bin_subdirs: Vec<PathBuf>,
     other_subdirs: Vec<PathBuf>,
 }
@@ -475,7 +475,10 @@ struct DirectoryScan {
 /// subfolders; language folders (`xx-XX`) skipped;
 /// short names held back until the folder proves to
 /// have no programs; `7z.exe` removed.
-fn scan_directory(dir: &Path, result: &mut ScanResult) -> Result<DirectoryScan, ScanProblem> {
+pub(crate) fn scan_directory(
+    dir: &Path,
+    result: &mut ScanResult,
+) -> Result<DirectoryScan, ScanProblem> {
     let mut scan = DirectoryScan {
         executables: Vec::new(),
         bin_subdirs: Vec::new(),

@@ -14,6 +14,7 @@ pub mod error;
 pub mod features;
 pub mod file_identity;
 pub mod final_path;
+pub mod icon;
 pub mod json;
 pub mod recycle;
 pub mod registry_apps;
@@ -43,6 +44,9 @@ mod file_identity_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod final_path_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod icon_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod json_tests;
@@ -76,11 +80,12 @@ pub use file_identity::{
     FileIdentity, IdentityEntry, PathSnapshot, snapshot, snapshot_still_matches,
 };
 pub use final_path::{ResolvedPath, final_path, is_link, resolve_safe};
+pub use icon::{IconImage, extract_icon, load_image};
 pub use recycle::recycle;
 pub use registry_apps::{
     RegistryHive, RegistryView, StorePackageRecord, UninstallEntryRecord, UninstallEntryState,
     UninstallKey, UninstallRootCount, read_store_packages, read_uninstall_entries,
-    uninstall_entry_state, uninstall_root_counts,
+    store_package_key_names, uninstall_entry_state, uninstall_root_counts,
 };
 pub use registry_raw::{
     RawFieldProblem, RawRegistryEntry, list_uninstall_keys, read_raw_uninstall_entry,

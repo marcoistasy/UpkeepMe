@@ -6,7 +6,9 @@
 # production shim that passes `platform::recycle`, with the
 # allow), and
 # `crates/safety/src/op_log_write.rs` (the one rename allowed,
-# the log rotation in `rotate_if_needed`).
+# the log rotation in `rotate_if_needed`), and
+# `crates/safety/src/app_cache_file.rs` (step 3g: swapping in
+# UpkeepMe's own app-list cache, at one fixed path).
 # Tests build and clean up fixtures in folders they created, so
 # every `#[cfg(test)]` module carries
 # `#[allow(clippy::disallowed_methods)]` (20 in total: 15 test
@@ -17,9 +19,10 @@
 # Every other crate, and every other file in `safety`, is
 # linted by this list. The write-side entries (`std::fs::write`,
 # `copy`, `hard_link`, `File::create`, `set_permissions`) have no
-# production caller at all: the only production overwrite is the
-# operation log's append-only `OpenOptions` in op_log_write.rs,
-# which is not one of these methods.
+# production caller at all. The production writes are the
+# operation log's append-only `OpenOptions` in op_log_write.rs and
+# the app-list cache's in app_cache_file.rs, which are not among
+# these methods; `one_door_tests.rs` confines them by file.
 disallowed-methods = [
     { path = "platform::delete_entry", reason = "only safety::removal may call the platform delete primitive" },
     { path = "platform::recycle", reason = "only safety::removal may call the platform recycle primitive" },

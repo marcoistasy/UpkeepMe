@@ -49,7 +49,7 @@
 //!
 //! | Field | Treatment |
 //! |---|---|
-//! | `id` | The kept entry's; never changed by `merge_pair`. |
+//! | `id` | The kept entry's; never changed by `merge_pair`. Between lists, a visible entry that takes over a hidden one keeps the hidden one's ID, so a row never changes its ID. |
 //! | `name`, `publisher`, `version`, `size`, `install_date`, `install_folder`, `icon_source`, `web_link` | Filled only when the kept entry is `Unknown` and the donor is known. |
 //! | `uninstall_command`, `quiet_command`, `modify_command`, `uninstaller_type` | Move as one set, only when the kept entry has no uninstall command at all. |
 //! | `source` | The kept entry's; never changed. |
@@ -747,7 +747,11 @@ pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
                 let old = std::mem::replace(&mut base[index], entry);
                 merge_pair(&mut base[index], &old);
             } else if is_hidden(&base[index]) && !is_hidden(&entry) {
-                let old = std::mem::replace(&mut base[index], entry);
+                // The details change hands, but the ID does
+                // not: the row may already be on screen, and
+                // ticks and details hang on its ID.
+                let mut old = std::mem::replace(&mut base[index], entry);
+                base[index].id = std::mem::take(&mut old.id);
                 merge_pair(&mut base[index], &old);
             } else {
                 merge_pair(&mut base[index], &entry);

@@ -11,8 +11,8 @@
 //! returned. Store packages are read through
 //! [`PlatformStoreSource`], Steam games through
 //! [`PlatformSteamSource`] and Scoop through
-//! [`PlatformScoopSource`]; Windows Features and
-//! files still have only fakes.
+//! [`PlatformScoopSource`]. Step 3g runs them all together:
+//! see [`engine`].
 //!
 //! The types and traits live in [`types`], the scanners
 //! in `scan_registry`, `scan_store` and `scan_other`, and
@@ -20,6 +20,7 @@
 
 pub mod chocolatey_source;
 pub mod directory;
+pub mod engine;
 pub mod features_source;
 pub mod registry_source;
 pub mod scoop_source;
@@ -49,6 +50,20 @@ mod chocolatey_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod directory_tests;
+#[cfg(test)]
+mod engine_cache_tests;
+#[cfg(test)]
+mod engine_fakes_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod engine_icons_tests;
+#[cfg(test)]
+mod engine_run_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod engine_sizes_tests;
+#[cfg(test)]
+mod engine_tests;
 #[cfg(test)]
 pub(crate) mod fakes;
 #[cfg(test)]

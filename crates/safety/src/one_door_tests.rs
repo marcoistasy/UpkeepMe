@@ -64,16 +64,23 @@ const FORBIDDEN: &[&str] = &[
     "SHDeleteKey",
 ];
 
-/// The one safety production file allowed to move, create or
-/// overwrite a file, and only for the operation log: it appends
-/// records with `OpenOptions` (append, never truncate),
-/// creates the log's parent directory after the safety check,
-/// and renames the log to `.old` on rotation. Every other
-/// safety production file must contain none of these.
-const LOG_WRITER_FILE: &str = "op_log_write.rs";
+/// The safety production files allowed to create, overwrite
+/// or swap a file, and the write-side tokens each may use.
+/// Every other safety production file must contain none.
+///
+/// - `op_log_write.rs` appends operation-log records with
+///   `OpenOptions` (append, never truncate), creates the log's
+///   parent directory after the safety check, and renames the
+///   log to `.old` on rotation.
+/// - `app_cache_file.rs` (step 3g) writes UpkeepMe's own
+///   app-list cache. Both of its file names are fixed, and it
+///   takes text, never a path.
+const FILE_WRITERS: &[(&str, &[&str])] = &[
+    ("op_log_write.rs", WRITER_TOKENS),
+    ("app_cache_file.rs", WRITER_TOKENS),
+];
 
-/// The write-side tokens allowed in [`LOG_WRITER_FILE`].
-const LOG_WRITER_TOKENS: &[&str] = &[
+const WRITER_TOKENS: &[&str] = &[
     "::rename",
     "rename(",
     "OpenOptions",
@@ -176,9 +183,11 @@ fn scan(crate_dir: &Path, mode: Mode) -> (Vec<PathBuf>, Vec<String>) {
         });
         for (index, raw_line) in text.lines().enumerate() {
             if let Some(token) = violation_token(raw_line, mode) {
+                let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 if mode == Mode::Safety
-                    && file.file_name().and_then(|n| n.to_str()) == Some(LOG_WRITER_FILE)
-                    && LOG_WRITER_TOKENS.contains(&token)
+                    && FILE_WRITERS
+                        .iter()
+                        .any(|(writer, tokens)| *writer == name && tokens.contains(&token))
                 {
                     continue;
                 }
@@ -312,5 +321,29 @@ fn platform_deletion_code_stays_inside_its_primitives() {
         violations.is_empty(),
         "deletion calls in platform outside the primitives:\n{}",
         violations.join("\n")
+    );
+}
+
+#[test]
+fn only_two_safety_files_swap_a_file_and_the_cache_takes_no_path() {
+    let mut files = Vec::new();
+    collect_rs(&workspace_root().join("crates/safety/src"), &mut files);
+    let mut swapping: Vec<String> = files
+        .iter()
+        .filter(|file| {
+            std::fs::read_to_string(file).is_ok_and(|text| text.contains("std::fs::rename("))
+        })
+        .filter_map(|file| Some(file.file_name()?.to_str()?.to_owned()))
+        .collect();
+    swapping.sort();
+    assert_eq!(swapping, ["app_cache_file.rs", "op_log_write.rs"]);
+    let cache =
+        std::fs::read_to_string(workspace_root().join("crates/safety/src/app_cache_file.rs"))
+            .expect("read the cache writer");
+    assert_eq!(cache.matches("std::fs::rename(").count(), 1);
+    assert_eq!(cache.matches("OpenOptions::new()").count(), 1);
+    assert!(
+        cache.contains("pub fn write(&self, text: &str)"),
+        "the cache writer must take text only, never a path"
     );
 }

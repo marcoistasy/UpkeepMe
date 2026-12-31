@@ -7,6 +7,7 @@
 //! 8, 9, 11 and 12), and step 2e adds the operation log of
 //! rule 13 in [`op_log`], written by the door itself.
 
+pub mod app_cache_file;
 pub mod check;
 pub mod exclusions;
 pub mod exclusions_env;
@@ -26,6 +27,9 @@ pub mod removal_error;
 mod removal_impl;
 mod removal_walk;
 
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod app_cache_file_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod check_tests;
@@ -60,6 +64,7 @@ mod review_tests;
 #[allow(clippy::disallowed_methods)]
 mod test_support;
 
+pub use app_cache_file::{AppCacheError, AppCacheFile, MAX_APP_CACHE_BYTES};
 pub use check::check_path;
 pub use check::check_path_with_exclusions;
 pub use check::check_path_with_locations;

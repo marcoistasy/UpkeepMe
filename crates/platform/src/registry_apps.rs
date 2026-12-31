@@ -526,6 +526,26 @@ pub(crate) fn store_package_record(
     }
 }
 
+/// The full names of the Store packages recorded in the
+/// AppModel Repository `Packages` key, and nothing about
+/// them. Used only to notice that the list changed, as
+/// Mole's `Get-UninstallInventoryFingerprint` uses it. A
+/// missing key means no recorded packages; a failed or
+/// partial listing is an error.
+pub fn store_package_key_names() -> Result<Vec<String>, PlatformError> {
+    let target = format!(r"HKEY_CURRENT_USER\{STORE_PACKAGES_PATH}");
+    let Some(root) = open_key(
+        RegistryHive::CurrentUser,
+        STORE_PACKAGES_PATH,
+        KEY_READ,
+        &target,
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    subkey_names(&root, &target)
+}
+
 /// Read the Store packages from the AppModel Repository
 /// `Packages` key. A missing key means no recorded Store
 /// packages; any other read error, including a package with no

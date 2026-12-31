@@ -2,14 +2,15 @@
 
 ## Current phase
 
-Phase 3: Finding apps, steps 3e and 3f done, plus
+Phase 3: Finding apps, steps 3e, 3f and 3g done, plus
 the outside-review fixes for steps 3d to 3f (one
 commit per fix, see below). Step 3e added Steam,
 Scoop, Chocolatey and Windows Features (one commit
 per source); step 3f added the unregistered-app
-directory scan. Step 3g (running the scan, sizes,
-icons and cache) is next; do not start it until
-asked. Phase 2 is approved by the user
+directory scan. Step 3g added the scan engine
+(running the scan, sizes, icons and cache, see
+below); it is not connected to the Apps page yet.
+Step 3h is next; do not start it until asked. Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
 approved. Steps 2a (file wrappers
@@ -29,6 +30,54 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Step 3g: running the scan
+
+Written outside this PC and delivered as a patch. The code
+is in `crates/apps/src/engine`:
+
+- `mod.rs`: `ScanEngine` (`start`, `cancel`, `generation`),
+  `ScanInputs` (everything read from the PC, so tests can
+  replace it), `ScanLimits` (every time limit) and
+  `ScanUpdate` (what the page receives).
+- `coordinator.rs` and `coordinator/start.rs`: one thread
+  owns the list, workers only send it messages.
+- `list.rs`: rows keep their ID and place.
+- `sizes.rs`, `icons.rs`, `cache.rs`: the rules for each.
+- `real.rs`: the real sources.
+
+Decisions a later step must keep:
+
+1. Sources finish in any order but are merged in a fixed
+   one, so the same PC always gives the same list.
+2. The folder scan is skipped, with a problem, when the
+   registry list is incomplete. Otherwise installed apps
+   would be shown as "Not registered".
+3. When a visible entry takes over a hidden one between
+   lists, the row keeps the ID it was shown with
+   (`merge_into_base`). Never use a row's `id` as a package
+   name or registry key; use `package_names` and
+   `registry_keys`.
+4. A saved row (`CachedApp`) has no command, key or package
+   name, so it cannot remove anything. Show it, but keep its
+   tick box disabled until the live row replaces it.
+5. The page must compare an update's `generation` with
+   `ScanEngine::generation` on the UI thread, because an
+   update may already be queued when a new scan starts.
+6. The list is saved only when every source worked and no
+   app came or went during the scan.
+7. Sizes and icons are never read from a network path.
+
+Checked before delivery: compiled for Windows and tested
+under Wine, and thirteen rules broken on purpose, each caught
+by a test. Not checked before delivery, because Wine cannot:
+the junction tests, the Store and Windows Features sources,
+and all real times. Add them here from this PC:
+
+- First rows without a saved list: not measured yet.
+- First rows with a saved list: not measured yet (target
+  one second).
+- Whole scan with sizes and icons: not measured yet.
 
 ## Outside review fixes: steps 3d to 3f
 

@@ -866,76 +866,40 @@ fn both_hidden_entries_keep_both_flags_even_when_they_differ() {
 
 #[test]
 fn a_visible_registered_or_store_entry_makes_a_hidden_merge_visible() {
-    let make_hidden = || {
-        let mut entry = app(
+    let registered = |subkey: &str| {
+        app(
             RegistryView::View64,
-            "{HIDDEN}",
+            subkey,
             Some("Acme"),
             Some("Acme Corp"),
             Some("1.0.0"),
             Some(r"C:\Apps\Acme"),
             None,
-        );
+        )
+    };
+    let make_hidden = || {
+        let mut entry = registered("{HIDDEN}");
         entry.system_component = true;
         entry
     };
-    let visible_id = app(
-        RegistryView::View64,
-        "{VISIBLE}",
-        Some("Acme"),
-        Some("Acme Corp"),
-        Some("1.0.0"),
-        Some(r"C:\Apps\Acme"),
-        None,
-    )
-    .id;
-    for merged in [
-        merge_into_base(
-            vec![make_hidden()],
-            vec![app(
-                RegistryView::View64,
-                "{VISIBLE}",
-                Some("Acme"),
-                Some("Acme Corp"),
-                Some("1.0.0"),
-                Some(r"C:\Apps\Acme"),
-                None,
-            )],
-        ),
-        merge_into_base(
-            vec![app(
-                RegistryView::View64,
-                "{VISIBLE}",
-                Some("Acme"),
-                Some("Acme Corp"),
-                Some("1.0.0"),
-                Some(r"C:\Apps\Acme"),
-                None,
-            )],
-            vec![make_hidden()],
-        ),
+    let store_id = "Contoso.Acme_1.0.0.0_x64__abc";
+    for visible in [
+        registered("{VISIBLE}"),
+        package(store_id, "Acme", Some(r"C:\Apps\Acme")),
     ] {
-        assert_eq!(merged.len(), 1);
-        assert!(!merged[0].system_component && !merged[0].is_update);
-        assert_eq!(merged[0].id, visible_id);
-    }
-    // A visible Store app against a hidden registry entry,
-    // in both orders.
-    let store_id = "Contoso.Acme_1.0.0.0_x64__abc".to_owned();
-    for merged in [
-        merge_into_base(
-            vec![make_hidden()],
-            vec![package(&store_id, "Acme", Some(r"C:\Apps\Acme"))],
-        ),
-        merge_into_base(
-            vec![package(&store_id, "Acme", Some(r"C:\Apps\Acme"))],
-            vec![make_hidden()],
-        ),
-    ] {
-        assert_eq!(merged.len(), 1);
-        assert!(!merged[0].system_component && !merged[0].is_update);
-        assert_eq!(merged[0].id, store_id);
-        assert_eq!(merged[0].source, AppSource::Store);
+        for (first, second) in [
+            (make_hidden(), visible.clone()),
+            (visible.clone(), make_hidden()),
+        ] {
+            // The first list may already be on screen, so its
+            // row keeps its ID, whichever entry's details win.
+            let first_id = first.id.clone();
+            let merged = merge_into_base(vec![first], vec![second]);
+            assert_eq!(merged.len(), 1);
+            assert!(!merged[0].system_component && !merged[0].is_update);
+            assert_eq!(merged[0].id, first_id);
+            assert_eq!(merged[0].source, visible.source);
+        }
     }
 }
 
