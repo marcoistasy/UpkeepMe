@@ -10,9 +10,11 @@ per source); step 3f added the unregistered-app
 directory scan. Step 3g added the scan engine
 (running the scan, sizes, icons and cache, see
 below). Step 3h part 1 (below) connected the Apps
-page to the engine. Step 3h part 2 (below) covers
-missing results and unknown values only; export
-and the light/dark screenshots are still not done.
+page to the engine, part 2 covers missing results
+and unknown values, and part 3 (below) added export
+to CSV/JSON and the light/dark screenshots. Only
+the step 3h ending remains: the user running
+`cargo run --release` without `--demo`.
 Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
@@ -209,6 +211,79 @@ answered emptied the list and dropped its ticks, because
 only the unfinished scan's rows were held. Every row on the
 page is now held
 (`a_second_rescan_before_the_first_answers_keeps_ticks_and_rows`).
+
+## Step 3h, part 3: export and screenshots
+
+Three commits, tests first each time (compile failures,
+then assertion failures, then green). No
+`crates/apps/src/engine` change, no new dependency
+(the `Win32_UI_Shell_Common` feature of the existing
+`windows` crate was added for `COMDLG_FILTERSPEC`).
+
+**Commit 1: writing the file.** Pure `upkeepme_core::export`
+(`to_csv`, `to_json`): name, publisher, version, size in
+bytes, size source, install date, source, install folder,
+uninstall command, registry keys (full paths) and package
+names, in that order. Unknown is empty in CSV and `null`
+in JSON, never `0`. CSV prefixes a value starting with `=`,
+`+`, `-`, `@`, a tab or a carriage return with `'`, quotes
+commas/quotes/line breaks, and starts with a UTF-8 BOM.
+One writer, `safety::write_export_file`: temporary file
+beside the target, synced, swapped in by rename, so a
+failed write leaves the old file whole; refuses links,
+folders, relative and network paths. Registered in
+`FILE_WRITERS` in `one_door_tests.rs`; the swap test now
+expects exactly `app_cache_file.rs`, `export_file.rs` and
+`op_log_write.rs`, one rename each, and the export
+writer's network refusal. 9 export tests and 6 writer
+tests. One pre-existing clippy fix rode along:
+`bytes.len() % 2 != 0` in `exclusions_text.rs` (the
+1.99 clippy `manual_is_multiple_of` lint).
+
+**Commit 2: the page.** `platform::show_save_dialog`
+(`IFileSaveDialog`, CSV first then JSON, `FOS_OVERWRITEPROMPT`
+so Windows asks before replacing). `app::export` holds
+the `SaveDialog` trait (fake in tests, `WindowsSaveDialog`
+in production); the demo says "Export is not available in
+demo mode" and never builds a dialog. `RealApps::on_export`
+exports only the visible live rows, in the order shown
+(saved rows are dropped by `live_in_order`), stays
+disabled until the scan finishes, and says the export is
+incomplete, naming the failed source or the stop, when
+a source failed or the scan was cancelled. Cancelling
+does nothing; success says how many apps were saved;
+failures say why in plain words. 11 export tests with a
+fake dialog (including Tab-then-Return on the button)
+and a demo mouse-and-keyboard test in `keyboard_tests.rs`.
+
+**Commit 3: screenshots.** Sixteen pictures in
+`docs/screens/apps-export-*`, light and dark at 1180x760
+and 900x600, from `slint-viewer --load-data` on invented
+data only (`apps-data.json` and variants): normal list,
+open details, "Some apps may be missing", and an
+incomplete total. All sixteen were opened and checked:
+no overlap or clipped text from the new Export list
+button. Row names elide beside the 340 px details panel
+at 900x600 (pre-existing narrow behaviour), and the
+details shots show the tray mid-rise (the pre-existing
+`slint-viewer` capture limitation). No screenshot or
+export of real apps was committed.
+
+`scripts/ci.ps1` does not pass completely for one
+pre-existing, environment-dependent reason: `apps`
+`real_steam_counts` fails identically on the clean
+pre-work tree (`6eb3b00`, verified in a worktree).
+Independent read-only PowerShell shows a stale Steam
+registry entry on this PC: `HKLM\SOFTWARE\Valve\Steam`
+`InstallPath` is `C:\Program Files (x86)\Steam`, but the
+folder does not exist. Per the step 3e rule recorded
+above, a missing install folder is a problem, not
+"not installed", so the scan correctly reports one
+problem and the test's "no client means no problems"
+premise no longer holds on this PC. The test and the
+scan were left untouched in this part; everything else
+in CI passes (fmt, clippy `-D warnings`, 121 app, 140
+apps, 111 platform, 198 safety, 81 upkeepme-core tests).
 
 ## Outside review fixes: steps 3d to 3f
 
