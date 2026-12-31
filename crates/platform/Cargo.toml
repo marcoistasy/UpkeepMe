@@ -9,6 +9,10 @@ authors.workspace = true
 [dependencies]
 upkeepme-core = { path = "../upkeepme-core" }
 windows = { version = "0.62", features = [
+    "ApplicationModel",
+    "Management_Deployment",
+    "Storage",
+    "Storage_Search",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Storage_FileSystem",
@@ -16,7 +20,9 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Environment",
     "Win32_System_Registry",
+    "Win32_System_Threading",
     "Win32_System_WindowsProgramming",
+    "Win32_Security_Authorization",
     "Win32_Security",
     "Win32_UI_Shell",
 ] }

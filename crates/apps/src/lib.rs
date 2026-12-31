@@ -8,8 +8,9 @@
 //! numbers or text, updates and protected names. Each
 //! trait is per-entry, so one bad entry becomes a
 //! [`ScanProblem`] and the other entries are still
-//! returned. Store packages, Windows Features and files
-//! still have only fakes.
+//! returned. Store packages are read through
+//! [`PlatformStoreSource`]; Windows Features and
+//! files still have only fakes.
 
 use std::time::{Duration, SystemTime};
 use upkeepme_core::app::{
@@ -18,7 +19,9 @@ use upkeepme_core::app::{
 };
 
 pub mod registry_source;
+pub mod store_source;
 pub use registry_source::PlatformRegistrySource;
+pub use store_source::PlatformStoreSource;
 
 #[cfg(test)]
 pub(crate) mod fakes;
@@ -28,6 +31,8 @@ mod real_tests;
 mod registry_source_tests;
 #[cfg(test)]
 mod scanner_tests;
+#[cfg(test)]
+mod store_tests;
 
 /// One problem found while scanning: which source, which
 /// entry, and why. A failed read is reported here and as
@@ -103,16 +108,104 @@ pub trait RegistrySource: Send + Sync {
     fn read_entry(&self, key: &RegistryKeyRef) -> Result<RegistryEntry, ScanProblem>;
 }
 
+/// What a Store package's manifest says about external
+/// content, ported from `Test-RemovableAppxManifest` in
+/// Mole's `bin/uninstall.ps1` (GPL-3.0): no
+/// `AllowExternalContent` node, or `false`/`0`, is
+/// removable; any other value hides the package; a
+/// manifest that cannot be read is "cannot tell".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreManifest {
+    /// Removable: no `AllowExternalContent`, or `false`/`0`.
+    Removable,
+    /// `AllowExternalContent` is set to anything else.
+    ExternalContent,
+    /// The manifest could not be read, or has no
+    /// `Properties` section: the evidence is unknown.
+    CannotTell,
+}
+
 /// One Store package, as read. The full package name is
-/// its stable identity.
+/// its stable identity; `short_name` is `Package.Id.Name`,
+/// the part before the first `_`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorePackage {
     pub package_name: String,
+    pub short_name: String,
+    /// The display name as read, which may be an
+    /// `ms-resource:` reference.
     pub display_name: Option<String>,
+    /// The `ms-resource:` name turned into a real name
+    /// through `resources.pri`, when one was read and it
+    /// resolved. `None` when the name was not an
+    /// `ms-resource:` reference or it could not be turned
+    /// into a real name.
+    pub resolved_display_name: Option<String>,
     pub publisher: Option<String>,
     pub display_version: Option<String>,
     pub install_location: Option<String>,
     pub uninstall_command: Option<String>,
+    pub is_framework: bool,
+    pub is_resource_package: bool,
+    pub is_bundle: bool,
+    pub signature_system: bool,
+    /// The package status is disabled or not available.
+    pub status_unavailable: bool,
+    pub manifest: StoreManifest,
+}
+
+/// Mole's `$script:ProtectedPackageNames` in
+/// `ref/mole/bin/uninstall.ps1` (GPL-3.0), in order.
+/// These are listed and marked protected with no
+/// unlock, unlike Mole, which hides them.
+pub const PROTECTED_PACKAGE_NAMES: &[&str] = &[
+    "Microsoft.WindowsStore",
+    "Microsoft.StorePurchaseApp",
+    "Microsoft.DesktopAppInstaller",
+    "Microsoft.SecHealthUI",
+    "Microsoft.GetHelp",
+    "Microsoft.XboxGamingOverlay",
+];
+
+/// Why a Store package is hidden instead of listed,
+/// following `Test-ListableAppxPackage` and
+/// `Test-RemovableAppxManifest` in Mole's `bin/uninstall.ps1`
+/// (GPL-3.0), except that protected package names are
+/// listed and locked instead of hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiddenStoreReason {
+    /// The package status is disabled or not available.
+    Unavailable,
+    Framework,
+    ResourcePackage,
+    Bundle,
+    /// Signed as System.
+    SystemSignature,
+    /// The package name starts with `Microsoft.Windows.`.
+    MicrosoftWindowsName,
+    /// The install folder is the Windows folder or below it.
+    InWindowsFolder,
+    /// The manifest allows external content.
+    ExternalContent,
+}
+
+/// A Store package that was hidden, with its reason.
+/// Counts by reason are what a real scan reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HiddenStorePackage {
+    pub package_name: String,
+    pub reason: HiddenStoreReason,
+}
+
+/// What a Store scan found: the listed apps, one problem
+/// per package that failed to load, and every hidden
+/// package with its reason. A failed package list is one
+/// problem, not an empty success.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoreScanResult {
+    pub apps: Vec<App>,
+    pub problems: Vec<ScanProblem>,
+    pub hidden: Vec<HiddenStorePackage>,
 }
 
 /// Store packages, read one at a time.
@@ -176,6 +269,159 @@ pub fn scan_registry(source: &dyn RegistrySource) -> ScanResult {
         }
     }
     result
+}
+
+/// Scan Store packages through `source`: every package
+/// that reads and is listable becomes an app, every
+/// package that fails to load becomes a problem while
+/// the rest are still listed, and every hidden package
+/// is recorded with its reason. `windows_root` is the
+/// Windows folder (`SystemRoot`); when it is unknown the
+/// in-Windows-folder check cannot fire.
+///
+/// Hiding follows `Test-ListableAppxPackage` and
+/// `Test-RemovableAppxManifest` in Mole's `bin/uninstall.ps1`
+/// (GPL-3.0), with two differences recorded in
+/// `docs/PARITY.md`: a package whose manifest cannot be
+/// read is kept and marked `external_content_unknown`
+/// instead of hidden, and the six protected package
+/// names are listed with `protected` and
+/// `protected_never_unlock` instead of hidden. The
+/// precedence is status, framework, resource, bundle,
+/// protected names (kept), System signature,
+/// `Microsoft.Windows.`, Windows folder, then external
+/// content.
+pub fn scan_store(source: &dyn StorePackageSource, windows_root: Option<&str>) -> StoreScanResult {
+    let mut result = StoreScanResult::default();
+    let names = match source.package_names() {
+        Ok(names) => names,
+        Err(problem) => {
+            result.problems.push(problem);
+            return result;
+        }
+    };
+    for name in names {
+        match source.read_package(&name) {
+            Ok(package) => {
+                if let Some(reason) = hidden_store_reason(&package, windows_root) {
+                    result.hidden.push(HiddenStorePackage {
+                        package_name: package.package_name.clone(),
+                        reason,
+                    });
+                } else {
+                    result.apps.push(app_from_store_package(package));
+                }
+            }
+            Err(problem) => result.problems.push(problem),
+        }
+    }
+    result
+}
+
+fn hidden_store_reason(
+    package: &StorePackage,
+    windows_root: Option<&str>,
+) -> Option<HiddenStoreReason> {
+    if package.status_unavailable {
+        return Some(HiddenStoreReason::Unavailable);
+    }
+    if package.is_framework {
+        return Some(HiddenStoreReason::Framework);
+    }
+    if package.is_resource_package {
+        return Some(HiddenStoreReason::ResourcePackage);
+    }
+    if package.is_bundle {
+        return Some(HiddenStoreReason::Bundle);
+    }
+    if PROTECTED_PACKAGE_NAMES
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(&package.short_name))
+    {
+        // Listed and locked, never hidden: see `scan_store`.
+        return None;
+    }
+    if package.signature_system {
+        return Some(HiddenStoreReason::SystemSignature);
+    }
+    if package
+        .short_name
+        .get(.."Microsoft.Windows.".len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Microsoft.Windows."))
+    {
+        return Some(HiddenStoreReason::MicrosoftWindowsName);
+    }
+    if let (Some(root), Some(location)) = (windows_root, package.install_location.as_deref())
+        && path_is_at_or_below(location, root)
+    {
+        return Some(HiddenStoreReason::InWindowsFolder);
+    }
+    if package.manifest == StoreManifest::ExternalContent {
+        return Some(HiddenStoreReason::ExternalContent);
+    }
+    None
+}
+
+/// Whether `path` is `prefix` itself or below it,
+/// comparing whole segments case-insensitively, so
+/// `C:\Windows2` is not below `C:\Windows`.
+fn path_is_at_or_below(path: &str, prefix: &str) -> bool {
+    fn segments(value: &str) -> Vec<&str> {
+        value
+            .trim_matches(['\\', '/', '"', ' '])
+            .split(['\\', '/'])
+            .filter(|segment| !segment.is_empty())
+            .collect()
+    }
+    let path = segments(path);
+    let prefix = segments(prefix);
+    !prefix.is_empty()
+        && prefix.len() <= path.len()
+        && prefix
+            .iter()
+            .zip(&path)
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+}
+
+fn app_from_store_package(package: StorePackage) -> App {
+    let protected = PROTECTED_PACKAGE_NAMES
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(&package.short_name));
+    let mut app = App::from_package(&package.package_name, store_display_name(&package));
+    app.publisher = text(package.publisher);
+    app.version = text(package.display_version);
+    app.install_folder = text(package.install_location);
+    app.uninstall_command = text(package.uninstall_command);
+    app.protected = protected;
+    app.protected_never_unlock = protected;
+    app.external_content_unknown = package.manifest == StoreManifest::CannotTell;
+    app
+}
+
+/// The first usable name: the `resources.pri` resolution
+/// of an `ms-resource:` name, then the name as read when
+/// it is not an `ms-resource:` reference, then the
+/// package name. Never returns `ms-resource:` text.
+fn store_display_name(package: &StorePackage) -> KnownOrUnknown<String> {
+    for candidate in [&package.resolved_display_name, &package.display_name] {
+        if let Some(name) = usable_name(candidate.as_deref()) {
+            return KnownOrUnknown::known(name.to_owned());
+        }
+    }
+    if let Some(name) = usable_name(Some(&package.short_name)) {
+        return KnownOrUnknown::known(name.to_owned());
+    }
+    KnownOrUnknown::unknown("display name could not be resolved")
+}
+
+/// A non-empty, non-`ms-resource:` name, trimmed.
+fn usable_name(value: Option<&str>) -> Option<&str> {
+    let value = value?.trim();
+    (!value.is_empty()
+        && !value
+            .get(.."ms-resource:".len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ms-resource:")))
+    .then_some(value)
 }
 
 /// A bare key: no name, no publisher and no command. BCU

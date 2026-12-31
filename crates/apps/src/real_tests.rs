@@ -1,9 +1,13 @@
-//! Read-only counts of the real uninstall registry,
-//! before and after merging duplicates. Only counts are
-//! printed: no app name is written anywhere.
+//! Read-only counts of the real uninstall registry
+//! and the real Store list, before and after merging
+//! duplicates. Only counts are printed: no app name is
+//! written anywhere.
 
-use crate::{PlatformRegistrySource, scan_registry};
-use upkeepme_core::merge::merge_registry_entries;
+use crate::{
+    HiddenStoreReason, PlatformRegistrySource, PlatformStoreSource, scan_registry, scan_store,
+};
+use std::time::Instant;
+use upkeepme_core::merge::{merge_into_base, merge_registry_entries};
 
 fn counts(apps: &[upkeepme_core::app::App]) -> (usize, usize, usize, usize, usize) {
     (
@@ -41,5 +45,91 @@ fn real_registry_counts_before_and_after_merging() {
     assert_eq!(
         kept_keys, before.0,
         "every scanned registry key is kept after merging"
+    );
+}
+
+fn windows_root() -> Option<String> {
+    std::env::var("SystemRoot")
+        .or_else(|_| std::env::var("SYSTEMROOT"))
+        .ok()
+}
+
+#[test]
+fn real_store_counts_and_merge_with_registry() {
+    // Read-only. Counts only, never app names.
+    let start = Instant::now();
+    let store = scan_store(&PlatformStoreSource::new(), windows_root().as_deref());
+    let elapsed = start.elapsed();
+    println!(
+        "real Store scan took {elapsed:?}: listed {}, hidden {}, protected {}, never unlock {}, cannot tell {}, problems {}",
+        store.apps.len(),
+        store.hidden.len(),
+        store.apps.iter().filter(|app| app.protected).count(),
+        store
+            .apps
+            .iter()
+            .filter(|app| app.protected_never_unlock)
+            .count(),
+        store
+            .apps
+            .iter()
+            .filter(|app| app.external_content_unknown)
+            .count(),
+        store.problems.len(),
+    );
+    for reason in [
+        HiddenStoreReason::Unavailable,
+        HiddenStoreReason::Framework,
+        HiddenStoreReason::ResourcePackage,
+        HiddenStoreReason::Bundle,
+        HiddenStoreReason::SystemSignature,
+        HiddenStoreReason::MicrosoftWindowsName,
+        HiddenStoreReason::InWindowsFolder,
+        HiddenStoreReason::ExternalContent,
+    ] {
+        println!(
+            "real Store hidden by {reason:?}: {}",
+            store
+                .hidden
+                .iter()
+                .filter(|hidden| hidden.reason == reason)
+                .count()
+        );
+    }
+    // A listed app never shows an ms-resource: name.
+    assert!(
+        store
+            .apps
+            .iter()
+            .all(|app| !app.name.as_known().is_some_and(|name| name
+                .get(.."ms-resource:".len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ms-resource:")))),
+        "no listed Store app shows an ms-resource: name"
+    );
+    assert!(
+        store
+            .apps
+            .iter()
+            .filter(|app| app.protected_never_unlock)
+            .all(|app| app.protected),
+        "never-unlock apps are protected"
+    );
+
+    let registry = scan_registry(&PlatformRegistrySource);
+    let registry_count = registry.apps.len();
+    let store_count = store.apps.len();
+    let merged = merge_into_base(merge_registry_entries(registry.apps), store.apps);
+    let merged_with_registry = merged
+        .iter()
+        .filter(|app| !app.registry_keys.is_empty() && !app.package_names.is_empty())
+        .count();
+    println!(
+        "real merge with registry: total {}, merged with a registry app {}",
+        merged.len(),
+        merged_with_registry
+    );
+    assert!(
+        merged.len() <= registry_count + store_count,
+        "merging must not add apps"
     );
 }

@@ -103,35 +103,46 @@ impl RegistrySource for FakeRegistrySource {
     }
 }
 
-/// Store packages supplied by the test.
+/// Store packages supplied by the test, in the order
+/// they were supplied, so a scan returns them in that
+/// order like a real enumeration would.
 pub(crate) struct FakeStoreSource {
-    packages: HashMap<String, StorePackage>,
+    packages: Vec<StorePackage>,
     failing: HashSet<String>,
+    names_error: Option<String>,
 }
 
 impl FakeStoreSource {
     pub(crate) fn with_packages(packages: Vec<StorePackage>) -> Self {
-        let mut source = Self {
-            packages: HashMap::new(),
+        Self {
+            packages,
             failing: HashSet::new(),
-        };
-        for package in packages {
-            source
-                .packages
-                .insert(package.package_name.clone(), package);
+            names_error: None,
         }
-        source
     }
 
     pub(crate) fn failing_package(mut self, package_name: &str) -> Self {
         self.failing.insert(package_name.to_owned());
         self
     }
+
+    /// Make the package name list itself fail.
+    pub(crate) fn names_error(mut self, reason: &str) -> Self {
+        self.names_error = Some(reason.to_owned());
+        self
+    }
 }
 
 impl StorePackageSource for FakeStoreSource {
     fn package_names(&self) -> Result<Vec<String>, ScanProblem> {
-        Ok(self.packages.keys().cloned().collect())
+        if let Some(reason) = &self.names_error {
+            return Err(ScanProblem::new("store", "package names", reason.clone()));
+        }
+        Ok(self
+            .packages
+            .iter()
+            .map(|package| package.package_name.clone())
+            .collect())
     }
 
     fn read_package(&self, package_name: &str) -> Result<StorePackage, ScanProblem> {
@@ -143,7 +154,8 @@ impl StorePackageSource for FakeStoreSource {
             ));
         }
         self.packages
-            .get(package_name)
+            .iter()
+            .find(|package| package.package_name == package_name)
             .cloned()
             .ok_or_else(|| ScanProblem::new("store", package_name, "package not present in fake"))
     }

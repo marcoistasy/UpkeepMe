@@ -2,9 +2,10 @@
 
 ## Current phase
 
-Phase 3: Finding apps, step 3c done (merging duplicates);
-step 3d (Store, Steam, Scoop, Chocolatey and Windows
-Features) is next and not started. Phase 2 is approved by the user
+Phase 3: Finding apps, step 3d done (Store apps only).
+Step 3e (Steam, Scoop, Chocolatey and Windows Features)
+is next and not started; those four sources are not
+part of step 3d. Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
 approved. Steps 2a (file wrappers
@@ -24,6 +25,103 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Step 3d: Store apps
+
+Reference special cases listed before coding. BCU
+`StoreAppHelper/AppManager.cs` (Apache-2.0):
+`FindPackagesForUserWithPackageTypes` for the current
+user with `PackageTypes.Main`, skipping packages whose
+status is disabled or not available (framework and
+resource checks commented out); `AppxManifest.xml`
+in the install folder, `Properties` display name,
+publisher and logo; `ms-resource:` names resolved
+through `resources.pri` with
+`SHLoadIndirectString`; first valid name skipping
+empty and `ms-resource:` values; protected when
+`SignatureKind` is System. `StoreAppFactory.cs`
+(Apache-2.0): rating id is the prefix before the
+first `_`, `SystemComponent` when protected or under
+the Windows folder, and the helper process runs
+`/query`. Mole `Test-ListableAppxPackage`,
+`Test-RemovableAppxManifest` and
+`$script:ProtectedPackageNames` in `bin/uninstall.ps1`
+(GPL-3.0): hide framework, resource, bundle, System
+signature, `Microsoft.Windows.*`, the six protected
+names, `Test-ProtectedApp` names and packages inside
+the Windows folder; `AllowExternalContent` absent,
+`false` or `0` is removable, anything else hides, and
+a missing `Properties` section or manifest hides.
+
+What landed. `platform::store_packages` (plus the
+pure `store_manifest`) lists the current user's main
+packages through `PackageManager` on an STA thread:
+`FindPackagesByUserSecurityIdWithPackageTypes` is
+synchronous in the `windows` 0.62 bindings, so no
+asynchronous wait is needed. The current user's SID
+comes from the process token. `AppxManifest.xml` is
+parsed by local name (namespaces do not matter),
+`ms-resource:` names are resolved through
+`resources.pri` in BCU's candidate order, and
+`read_store_packages` (the `safety` inventory) is
+unchanged. `apps::scan_store` hides by reason in
+precedence order (status, framework, resource,
+bundle, protected names kept, System signature,
+`Microsoft.Windows.`, Windows folder, external
+content); a manifest that cannot be read keeps the
+package with `external_content_unknown` set, the
+six protected names are kept with `protected` and
+the new `protected_never_unlock` mark, and a name
+that is still `ms-resource:` falls back to the
+package name. `PlatformStoreSource` caches one
+enumeration; a package that fails to load is a
+problem and the rest still list. Sizes stay unknown
+until step 3g.
+
+Tests first: 10 `apps` fake tests and 8 `platform`
+tests (compile failure before the code, then green).
+Read-only real tests print counts only: `platform`
+listed 91 packages in about 200 ms, all with an
+install location, 87 removable, 4 external content,
+0 cannot tell; `apps` listed 45, hidden 46 (41 System
+signature, 1 `Microsoft.Windows.`, 4 external content),
+protected 3, never unlock 3, cannot tell 0, problems
+0, in about 200 ms, and merging with the registry
+list gave 193 apps with 0 merged with a registry app
+on this PC. `scripts/ci.ps1` passes completely
+(62 app, 33 apps, 63 platform, 185 safety and 70
+`upkeepme-core` tests). Not built here: Steam,
+Scoop, Chocolatey and Windows Features (step 3e),
+size measurement (3g) and wiring the scan into the
+Apps page (3h).
+
+## Step 3c merging fixes (first commit)
+
+Two rules, each test written first and shown
+failing (5 merge tests failed before the fix,
+including the randomised test). An unregistered
+folder never replaces the entry it merges into and
+never makes a hidden entry visible: the registered
+entry keeps its ID, source and system and update
+flags, and the folder only fills missing details,
+tested with a hidden system component merging with
+its own folder in both orders. When both entries are
+hidden, the result stays hidden and keeps both
+flags, even when one is a system component and the
+other an update; when either is a visible
+registered entry or Store app, the result is
+visible. `docs/PHASE3-STEPS.md` step 3c corrected
+to match. The randomised test now puts
+unregistered folders in the second list only and
+checks both rules, including the OR of both flags
+when every contributor is hidden. Mutation checks:
+removing the folder guard in `merge_into_base`
+failed `unregistered_folder_never_replaces_a_hidden_system_component`;
+restoring the AND flag rule failed
+`both_hidden_entries_keep_both_flags_even_when_they_differ`;
+removing the folder branches in `merge_pair` failed
+the hidden-system-component test at the flag check.
+All restored, then green.
 
 ## Outside review fixes: steps 3b and 3c
 

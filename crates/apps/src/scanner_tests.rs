@@ -287,11 +287,19 @@ fn text_fields_keep_their_values_and_blanks_become_unknown() {
 fn the_store_fake_returns_a_package_and_reports_a_failing_one() {
     let source = FakeStoreSource::with_packages(vec![crate::StorePackage {
         package_name: "Acme.App_1.0.0.0_x64__publisher".to_owned(),
+        short_name: "Acme.App".to_owned(),
         display_name: Some("Acme".to_owned()),
+        resolved_display_name: None,
         publisher: Some("Acme".to_owned()),
         display_version: Some("1.0.0.0".to_owned()),
         install_location: Some(r"C:\Program Files\WindowsApps\Acme.App".to_owned()),
         uninstall_command: None,
+        is_framework: false,
+        is_resource_package: false,
+        is_bundle: false,
+        signature_system: false,
+        status_unavailable: false,
+        manifest: crate::StoreManifest::Removable,
     }])
     .failing_package("Broken.App_1.0.0.0_x64__publisher");
     let package = source

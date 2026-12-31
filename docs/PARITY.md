@@ -10,7 +10,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Feature | Reference file | Phase | Status |
 |---|---|---|---|
 | Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | built (step 3b: all four roots, hidden values, flags as numbers or text, negative-size wrap, updates, 12 protected names and registry-only type detection; real scan tested; duplicate merging built and tested in step 3c. Outside-review fixes: protected means only `NoRemove` or a protected name, one bad value is a problem while the app stays, `REG_EXPAND_SZ` values are expanded, `EstimatedSize` 0 is unknown, HKCU 32-bit reads the literal `WOW6432Node` path with the 64-bit flag, and `App::rating_id` is scored before the registry key name) |
-| Store apps | `StoreAppHelper/AppManager.cs`, `UninstallTools/Factory/StoreAppFactory.cs` | 3 | not started |
+| Store apps | `StoreAppHelper/AppManager.cs`, `UninstallTools/Factory/StoreAppFactory.cs` | 3 | tested (step 3d: `PackageManager` for the current user, `AppxManifest.xml` and `resources.pri` names, hiding by reason, `AllowExternalContent` with cannot-tell kept, six protected names with a never-unlock mark; real scan 45 listed, 46 hidden, 3 protected) |
 | Steam games | `UninstallTools/Factory/SteamFactory.cs` | 3 | not started |
 | Scoop and Chocolatey | `UninstallTools/Factory/ScoopFactory.cs`, `UninstallTools/Factory/ChocolateyFactory.cs` | 3 | not started |
 | Windows Features | `UninstallTools/Factory/WindowsFeatureFactory.cs` | 3 | not started |
@@ -67,7 +67,42 @@ returns the full directory (including unquoted paths
 with spaces) instead of only the last folder's name.
 Demo
 data is still unchanged, and the merge is not wired
-into a scan until the other scanners land.
+into a scan until the other scanners land. The
+3c merging fixes then made an unregistered folder
+never replace the registered entry it merges into
+(keeping its ID, source and system/update flags)
+and made both-hidden merges keep both flags; the
+randomised test checks both rules with unregistered
+folders in the second list.
+
+Step 3d built Store apps only (Steam, Scoop,
+Chocolatey and Windows Features are step 3e).
+`platform::store_packages` enumerates the current
+user's main packages through `PackageManager` on an
+STA thread (`FindPackagesByUserSecurityIdWithPackageTypes`
+is synchronous in windows 0.62, so no async wait),
+reads `AppxManifest.xml` by local name, resolves
+`ms-resource:` names through `resources.pri` in
+BCU's candidate order, and leaves
+`read_store_packages` (the `safety` inventory)
+unchanged. `apps::scan_store` hides framework,
+resource, bundle, System-signature,
+`Microsoft.Windows.`, Windows-folder and
+external-content packages by reason. Differences
+from the references, by design: Mole hides a package
+whose manifest cannot be read and hides its six
+protected package names, while UpkeepMe keeps the
+first marked `external_content_unknown` and lists
+the six as protected with `protected_never_unlock`
+(like registry protected apps, which are kept and
+locked); BCU marks System-signature packages as
+system components, while step 3d hides them;
+BCU runs a helper process and Mole reads the
+manifest through `Get-AppxPackageManifest`, while
+UpkeepMe reads the file BCU reads; and sizes stay
+unknown until step 3g measures them. A name that
+cannot be resolved falls back to the package name,
+never to `ms-resource:` text.
 
 ## From Mole
 

@@ -242,6 +242,15 @@ pub struct App {
     pub is_update: bool,
     pub system_component: bool,
     pub protected: bool,
+    /// True when this app must never be unlocked, unlike
+    /// ordinary protected apps which can be unlocked one
+    /// at a time: Mole's protected Store package names
+    /// (step 3d). Only Store apps set this.
+    pub protected_never_unlock: bool,
+    /// True when a Store package's manifest could not be
+    /// read, so whether it allows external content is
+    /// unknown ("cannot tell"). Only Store apps set this.
+    pub external_content_unknown: bool,
     /// True when the app has no uninstall registry entry.
     pub not_registered: bool,
     /// True when the app is registered only for the
@@ -286,6 +295,8 @@ impl App {
             is_update: false,
             system_component: false,
             protected: false,
+            protected_never_unlock: false,
+            external_content_unknown: false,
             not_registered: false,
             current_user_only: key.hive == RegistryHive::CurrentUser,
             registry_keys: vec![key],
@@ -319,6 +330,8 @@ impl App {
             is_update: false,
             system_component: false,
             protected: false,
+            protected_never_unlock: false,
+            external_content_unknown: false,
             not_registered: false,
             current_user_only: true,
             registry_keys: Vec::new(),
