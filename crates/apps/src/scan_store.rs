@@ -84,6 +84,9 @@ fn hidden_store_reason(
         .short_name
         .get(.."Microsoft.Windows.".len())
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Microsoft.Windows."))
+        && !REMOVABLE_WINDOWS_NAMES
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&package.short_name))
     {
         return Some(HiddenStoreReason::MicrosoftWindowsName);
     }
@@ -97,6 +100,12 @@ fn hidden_store_reason(
     }
     None
 }
+
+/// Ordinary Store apps with a name that Mole's
+/// `Microsoft.Windows.` rule would hide. Settings can remove
+/// them, and BCU lists them. A system-signed package is hidden
+/// before its name is looked at.
+const REMOVABLE_WINDOWS_NAMES: &[&str] = &["Microsoft.Windows.Photos", "Microsoft.Windows.DevHome"];
 
 fn app_from_store_package(package: StorePackage) -> App {
     let protected = PROTECTED_PACKAGE_NAMES

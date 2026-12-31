@@ -360,7 +360,11 @@ fn only_three_safety_files_swap_a_file_and_the_cache_takes_no_path() {
     let export = std::fs::read_to_string(workspace_root().join("crates/safety/src/export_file.rs"))
         .expect("read the export writer");
     assert_eq!(export.matches("std::fs::rename(").count(), 1);
-    assert_eq!(export.matches("OpenOptions::new()").count(), 1);
+    // One opens the temporary file. The other only asks whether
+    // the target can be replaced, and never creates or empties it.
+    assert_eq!(export.matches("OpenOptions::new()").count(), 2);
+    assert_eq!(export.matches(".truncate(true)").count(), 1);
+    assert!(export.contains("OpenOptions::new().write(true).open(&target)"));
     assert!(
         export.contains("pub fn write_export_file(path: &Path, bytes: &[u8])"),
         "the export writer takes the picked path and the bytes"

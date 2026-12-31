@@ -201,7 +201,7 @@ fn winrt_err(operation: &'static str, target: &str, err: windows::core::Error) -
 
 /// The current user's security identifier, as a string
 /// such as `S-1-5-21-...`, from the process token.
-fn current_user_sid() -> Result<String, PlatformError> {
+pub(crate) fn current_user_sid() -> Result<String, PlatformError> {
     let mut token: HANDLE = HANDLE::default();
     // unsafe: OpenProcessToken writes the token handle;
     // it is closed below on every return path.

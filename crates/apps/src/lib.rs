@@ -53,6 +53,9 @@ mod directory_tests;
 #[cfg(test)]
 mod engine_cache_tests;
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod engine_details_tests;
+#[cfg(test)]
 mod engine_fakes_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]

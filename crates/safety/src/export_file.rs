@@ -25,6 +25,8 @@ pub struct ExportError {
     pub operation: &'static str,
     pub target: String,
     pub detail: String,
+    /// The Windows error code, when Windows gave one.
+    pub code: Option<i32>,
 }
 
 impl std::fmt::Display for ExportError {
@@ -43,6 +45,14 @@ pub fn write_export_file(path: &Path, bytes: &[u8]) -> Result<(), ExportError> {
     let temporary = temporary_for(&target);
     refuse_unsafe("write export", &target)?;
     refuse_unsafe("write export", &temporary)?;
+    // A file that is open in Excel cannot be replaced. Found out
+    // here, before a temporary file exists that would be left
+    // behind. Opening it like this changes nothing in it.
+    match OpenOptions::new().write(true).open(&target) {
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(failed("replace export", &target, &err)),
+    }
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
@@ -69,6 +79,7 @@ fn checked_target(path: &Path) -> Result<PathBuf, ExportError> {
             operation: "write export",
             target: String::new(),
             detail: "empty export path".to_owned(),
+            code: None,
         });
     }
     if target.components().next().is_some_and(|component| {
@@ -85,6 +96,7 @@ fn checked_target(path: &Path) -> Result<PathBuf, ExportError> {
             operation: "write export",
             target: target.display().to_string(),
             detail: "network export path".to_owned(),
+            code: None,
         });
     }
     if !target.is_absolute() {
@@ -92,6 +104,7 @@ fn checked_target(path: &Path) -> Result<PathBuf, ExportError> {
             operation: "write export",
             target: target.display().to_string(),
             detail: "export path is not absolute".to_owned(),
+            code: None,
         });
     }
     match (target.parent(), target.file_name()) {
@@ -102,6 +115,7 @@ fn checked_target(path: &Path) -> Result<PathBuf, ExportError> {
             operation: "write export",
             target: target.display().to_string(),
             detail: "export path has no file name".to_owned(),
+            code: None,
         }),
     }
 }
@@ -131,6 +145,7 @@ fn refuse_unsafe(operation: &'static str, path: &Path) -> Result<(), ExportError
             .detail
             .replace("log path", "export path")
             .replace("log file", "export file"),
+        code: None,
     })
 }
 
@@ -145,6 +160,7 @@ fn temporary_failed(path: &Path, err: &std::io::Error) -> ExportError {
                 None => err.kind().to_string(),
             }
         ),
+        code: err.raw_os_error(),
     }
 }
 
@@ -156,5 +172,6 @@ fn failed(operation: &'static str, path: &Path, err: &std::io::Error) -> ExportE
             Some(code) => format!("Windows error {code}"),
             None => err.kind().to_string(),
         },
+        code: err.raw_os_error(),
     }
 }

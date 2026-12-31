@@ -20,6 +20,7 @@
 
 pub mod cache;
 mod coordinator;
+pub mod details;
 pub mod icons;
 mod list;
 pub(crate) mod real;
@@ -33,6 +34,7 @@ use upkeepme_core::app::{App, AppSource};
 
 use crate::types::{Clock, ScanProblem, ScanResult};
 use cache::{CacheStore, CachedApp, Inventory};
+use details::FoundDetails;
 use icons::{IconImage, IconLoader};
 use sizes::{FolderMeasurer, SystemFolders};
 
@@ -81,6 +83,8 @@ pub struct ScanInputs {
     pub chocolatey: SourceFn,
     pub store: SourceFn,
     pub features: SourceFn,
+    /// Missing folders and dates, by app ID. Runs before `folders`.
+    pub details: DetailsFn,
     pub folders: FolderFn,
     pub inventory: Arc<dyn Fn() -> Inventory + Send + Sync>,
     pub measurer: Arc<dyn FolderMeasurer>,
@@ -89,6 +93,9 @@ pub struct ScanInputs {
     pub clock: Arc<dyn Clock>,
     pub system_folders: SystemFolders,
 }
+
+pub type DetailsFn =
+    Arc<dyn Fn(&[App], &Cancel) -> std::collections::HashMap<String, FoundDetails> + Send + Sync>;
 
 /// Time and memory limits. Tests shorten the times.
 #[derive(Debug, Clone)]

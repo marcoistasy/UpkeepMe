@@ -352,3 +352,58 @@ fn a_known_and_unknown_size_export_as_number_and_null() {
     assert!(json.contains(r#""size_bytes": 42"#));
     assert!(json.contains(r#""size_bytes": null"#));
 }
+
+#[test]
+fn each_common_failure_says_what_to_do_about_it() {
+    let note = |code| {
+        crate::export::write_failure_note(&safety::ExportError {
+            operation: "write export",
+            target: "apps.csv".to_owned(),
+            detail: format!("Windows error {code}"),
+            code: Some(code),
+        })
+    };
+    assert!(note(32).contains("open in another program"), "{}", note(32));
+    assert!(note(5).contains("read-only"), "{}", note(5));
+    assert!(note(112).contains("full"), "{}", note(112));
+    for code in [3, 5, 32, 112, 1234] {
+        assert!(!note(code).contains("Windows error"));
+    }
+}
+
+#[test]
+fn a_new_scan_clears_the_last_export_note() {
+    let dir = temp_dir("note");
+    let dialog = std::sync::Arc::new(FakeDialog::new(DialogOutcome::Chosen {
+        path: dir.join("apps.csv"),
+        format: ExportFormat::Csv,
+    }));
+    let (window, apps) = start_with_dialog(inputs(), dialog);
+    assert!(!window.get_export_enabled(), "not before the first update");
+    wait(&window, &apps, "the whole scan", |w| w.get_export_enabled());
+    window.invoke_export_requested();
+    assert!(window.get_export_note().contains("Saved"));
+    window.invoke_rescan_requested();
+    assert_eq!(window.get_export_note(), "");
+}
+
+#[test]
+fn a_long_note_wraps_instead_of_widening_the_page() {
+    let dialog = std::sync::Arc::new(FakeDialog::new(DialogOutcome::Cancelled));
+    let (window, apps) = start_with_dialog(inputs(), dialog);
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 600.0));
+    wait(&window, &apps, "the whole scan", |w| rows(w).len() == 5);
+    window.set_export_note(
+        "Saved 5 apps. Some sources did not answer (the registry, Steam, Scoop, Chocolatey, \
+         the Store, Windows Features), so the export is incomplete."
+            .into(),
+    );
+    let button =
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Export list")
+            .next()
+            .expect("the button");
+    let right = button.absolute_position().x + button.size().width;
+    assert!(right <= 900.0, "the button ends at {right}");
+}

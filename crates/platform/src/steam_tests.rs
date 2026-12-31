@@ -43,11 +43,29 @@ fn the_shell_open_fallback_opens_a_subpath_not_a_hive_name() {
 }
 
 #[test]
-fn an_install_path_whose_folder_is_missing_is_a_problem_not_not_installed() {
-    let exists = |path: &str| path == r"C:\Steam";
+fn a_missing_install_folder_is_a_problem_only_when_its_drive_is_missing_too() {
+    // Uninstalling Steam can leave `InstallPath` behind. With
+    // the drive there and the folder gone, Steam is not
+    // installed. With the drive gone, nobody can tell.
+    let exists = |path: &str| path == r"C:\Steam" || path == r"C:\";
+    let choose = |path: &str| crate::steam::choose_install_path(&[Some(path.to_owned())], &exists);
+    assert_eq!(choose(r"C:\Missing\Steam"), InstallPathChoice::NotFound);
+    for unreachable in [r"E:\Games\Steam", "Steam", r"\\nas\share\Steam"] {
+        assert_eq!(
+            choose(unreachable),
+            InstallPathChoice::MissingFolder(unreachable.to_owned())
+        );
+    }
     assert_eq!(
-        crate::steam::choose_install_path(&[Some(r"C:\Missing\Steam".to_owned())], &exists),
-        InstallPathChoice::MissingFolder(r"C:\Missing\Steam".to_owned())
+        crate::steam::choose_install_path(
+            &[
+                Some(r"C:\Missing\Steam".to_owned()),
+                Some(r"E:\Games\Steam".to_owned())
+            ],
+            &exists
+        ),
+        InstallPathChoice::MissingFolder(r"E:\Games\Steam".to_owned()),
+        "one value nobody can check is enough to say so"
     );
     assert_eq!(
         crate::steam::choose_install_path(

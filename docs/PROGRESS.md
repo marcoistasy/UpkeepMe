@@ -269,21 +269,65 @@ details shots show the tray mid-rise (the pre-existing
 `slint-viewer` capture limitation). No screenshot or
 export of real apps was committed.
 
-`scripts/ci.ps1` does not pass completely for one
-pre-existing, environment-dependent reason: `apps`
-`real_steam_counts` fails identically on the clean
-pre-work tree (`6eb3b00`, verified in a worktree).
-Independent read-only PowerShell shows a stale Steam
-registry entry on this PC: `HKLM\SOFTWARE\Valve\Steam`
-`InstallPath` is `C:\Program Files (x86)\Steam`, but the
-folder does not exist. Per the step 3e rule recorded
-above, a missing install folder is a problem, not
-"not installed", so the scan correctly reports one
-problem and the test's "no client means no problems"
-premise no longer holds on this PC. The test and the
-scan were left untouched in this part; everything else
-in CI passes (fmt, clippy `-D warnings`, 121 app, 140
-apps, 111 platform, 198 safety, 81 upkeepme-core tests).
+### Outside review fixes: step 3h, part 3
+
+1. **Steam.** An `InstallPath` whose folder is gone was
+   reported as a problem, so a PC where Steam had been
+   uninstalled said "Some apps may be missing" on every scan
+   and failed `real_steam_counts`. The step 3e rule was
+   wrong. It is now a problem only when the drive is missing
+   too; otherwise Steam is not installed.
+2. **File type.** Choosing "JSON file" could save JSON as
+   `apps.csv`. The dialog now has a default extension, which
+   Windows changes with the type, and the name decides the
+   format.
+3. **Dialog options** are added to Windows' own instead of
+   replacing them, and COM is balanced after `S_FALSE`.
+4. **A file open in Excel** failed only after the temporary
+   file was written, left it behind, and advised another
+   folder. It is now found out first, and says the file is
+   open in another program. Read-only and disk full have
+   their own words too.
+5. **The note** wraps on its own line. A long one pushed the
+   page past the edge of a 900-wide window. A new scan clears
+   it.
+
+## Comparison with BCU (step 3i, item 3)
+
+Done outside this PC from the user's own exports, which are
+not in the repo. BCU 6.3.0.0 listed 271 entries and UpkeepMe
+219. Matched by registry key, package name or folder:
+
+- **Registry: identical.** Every key in one list is in the
+  other. No visible entry was hidden or the reverse, except
+  that UpkeepMe merges an MSI with the installer that holds
+  it into one row.
+- **Windows Features: identical**, 12 of 12.
+- **Only in BCU, 57:** 42 packages in the Windows folder
+  (hidden by design), 10 Windows tweaks (not apps), 3 loose
+  folders inside other apps, one Explorer-menu package
+  that belongs to a listed app, and Photos.
+- **Only in UpkeepMe, 6:** folders of installed apps shown a
+  second time as "Not registered".
+
+Fixed from it:
+
+1. **Folders of installed apps** (`engine/details.rs`,
+   `platform::msi_folders`). An MSI often has no
+   `InstallLocation`. Its folder now comes from Windows
+   Installer's component list, and an NSIS or Inno Setup
+   app's from its uninstaller. A folder that holds an
+   installed app, an `<app>-updater` folder and a
+   vendor-and-product folder of an installed app are not
+   listed.
+2. **Install dates** that the entry leaves out come from the
+   uninstaller's or folder's creation date, as in BCU.
+3. **Photos** is listed.
+4. **Quotes** around an install folder are removed.
+
+For Phase 4: a folder from `engine/details.rs` is inferred.
+It may stop a folder from being called unregistered, but must
+never be the only reason to delete one.
 
 ## Outside review fixes: steps 3d to 3f
 

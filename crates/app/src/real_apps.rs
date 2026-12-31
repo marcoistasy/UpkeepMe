@@ -118,6 +118,7 @@ impl RealApps {
         window.set_apps(ModelRc::new(VecModel::default()));
         window.set_scan_state(LOOKING);
         window.set_total_count(0);
+        window.set_export_enabled(false);
         let apps = Arc::new(Self {
             engine: Arc::new(engine),
             window: window.as_weak(),
@@ -220,6 +221,8 @@ impl RealApps {
     /// updates from the old scan are dropped by the delivery
     /// check. The sink is the same one `start_scan` installs.
     pub fn rescan(self: &Arc<Self>, window: &MainWindow) {
+        // It was about the last scan's list.
+        window.set_export_note("".into());
         {
             let mut state = lock(&self.state);
             // Hold on to every row on the page, by ID, until its

@@ -9,7 +9,7 @@
 //! asks where and in which format. Cancelling returns
 //! `SaveDialogResult::Cancelled`, never an error.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::PlatformError;
 use crate::win32::wide;
@@ -18,7 +18,8 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
 use windows::Win32::UI::Shell::{
-    Common, FOS_OVERWRITEPROMPT, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
+    Common, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FileSaveDialog, IFileSaveDialog,
+    SIGDN_FILESYSPATH,
 };
 use windows::core::{HRESULT, PCWSTR, PWSTR};
 
@@ -78,6 +79,19 @@ pub fn format_from_type_index(index: u32) -> Option<ExportFormat> {
     }
 }
 
+/// The format to write: the one the file name says, so a
+/// `.json` file never holds CSV, or the chosen file type for
+/// any other name.
+pub fn format_for(path: &Path, type_index: u32) -> Option<ExportFormat> {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    [ExportFormat::Csv, ExportFormat::Json]
+        .into_iter()
+        .find(|format| {
+            extension.is_some_and(|extension| extension.eq_ignore_ascii_case(format.extension()))
+        })
+        .or_else(|| format_from_type_index(type_index))
+}
+
 /// Whether an `HRESULT` from `Show` means the user
 /// cancelled: `HRESULT_FROM_WIN32(ERROR_CANCELLED)`.
 pub fn is_cancel(code: u32) -> bool {
@@ -108,12 +122,10 @@ pub fn show_save_dialog(
             init.0 as u32,
         ));
     }
-    let initialized = init == HRESULT(0);
     let result = show_save_dialog_inner(hwnd, default_file_name);
-    if initialized {
-        // unsafe: balances the successful CoInitializeEx above.
-        unsafe { CoUninitialize() };
-    }
+    // unsafe: balances the CoInitializeEx above. `S_FALSE` also
+    // counts as a successful call and must be balanced.
+    unsafe { CoUninitialize() };
     result
 }
 
@@ -150,8 +162,21 @@ fn show_save_dialog_inner(
         dialog
             .SetFileTypeIndex(ExportFormat::Csv.type_index())
             .map_err(|err| failed("set save dialog file type", default_file_name, err))?;
+        // With a default extension set, Windows adds it to a name
+        // typed without one, and changes it when the user picks
+        // the other file type. It does so before it asks about
+        // replacing a file, so it asks about the right one.
+        let extension = wide(ExportFormat::Csv.extension());
         dialog
-            .SetOptions(FOS_OVERWRITEPROMPT)
+            .SetDefaultExtension(PCWSTR::from_raw(extension.as_ptr()))
+            .map_err(|err| failed("set save dialog extension", default_file_name, err))?;
+        // Added to the options Windows starts with, which include
+        // refusing folders that do not exist and read-only files.
+        let options = dialog
+            .GetOptions()
+            .map_err(|err| failed("read save dialog options", default_file_name, err))?;
+        dialog
+            .SetOptions(options | FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM)
             .map_err(|err| failed("set save dialog options", default_file_name, err))?;
         let title = wide("Save app list");
         dialog
@@ -170,12 +195,6 @@ fn show_save_dialog_inner(
         let index = dialog
             .GetFileTypeIndex()
             .map_err(|err| failed("read save dialog file type", default_file_name, err))?;
-        let Some(format) = format_from_type_index(index) else {
-            return Err(PlatformError::new(
-                "read save dialog file type",
-                default_file_name,
-            ));
-        };
         let item = dialog
             .GetResult()
             .map_err(|err| failed("read save dialog result", default_file_name, err))?;
@@ -185,6 +204,8 @@ fn show_save_dialog_inner(
         let path = read_and_free(name).map_err(|err| {
             PlatformError::with_code("read save dialog path", default_file_name, err)
         })?;
+        let format = format_for(&path, index)
+            .ok_or_else(|| PlatformError::new("read save dialog file type", default_file_name))?;
         Ok(SaveDialogResult::Chosen { path, format })
     }
 }

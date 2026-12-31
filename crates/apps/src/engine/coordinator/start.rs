@@ -10,7 +10,7 @@ use upkeepme_core::app::{AppSource, KnownOrUnknown};
 
 use super::{Coordinator, Message};
 use crate::engine::icons::IconJob;
-use crate::engine::list::measured_before;
+use crate::engine::list::{fill_details, measured_before};
 use crate::engine::sizes::plan_sizes;
 use crate::engine::{Cancel, SourceState, lock};
 use crate::types::ScanResult;
@@ -65,9 +65,20 @@ impl Coordinator {
             );
             return;
         }
-        let apps = self.list.merged().to_vec();
+        let mut apps = self.list.merged().to_vec();
+        let details = Arc::clone(&self.inputs.details);
         let work = Arc::clone(&self.inputs.folders);
-        self.start_source(AppSource::Unregistered, move |cancel| work(&apps, cancel));
+        let sender = self.sender.clone();
+        self.start_source(AppSource::Unregistered, move |cancel| {
+            // A bug here must not cost the folder scan.
+            let found =
+                catch_unwind(AssertUnwindSafe(|| details(&apps, cancel))).unwrap_or_default();
+            fill_details(&mut apps, &found);
+            // Sent before this source's own answer, so the rows
+            // are complete when folders merge into them.
+            let _ = sender.send(Message::Details(found));
+            work(&apps, cancel)
+        });
     }
 
     pub(super) fn start_background(&mut self) {

@@ -119,7 +119,19 @@ pub fn write_failure_note(err: &safety::ExportError) -> String {
     } else if err.detail.contains("not absolute") || err.detail.contains("no file name") {
         "The export was not saved: choose a file name in a folder on this PC.".to_owned()
     } else {
-        "The export could not be saved. Try a different folder.".to_owned()
+        // Windows error codes: 5 access denied, 32 and 33 in use,
+        // 112 disk full (`winerror.h`).
+        match err.code {
+            Some(32 | 33) => {
+                "The export was not saved: that file is open in another program. Close it there, or choose another name."
+            }
+            Some(5) => {
+                "The export was not saved: Windows refused. The file may be read-only, or you may not be allowed to save in that folder."
+            }
+            Some(112) => "The export was not saved: the disk is full.",
+            _ => "The export could not be saved. Try a different folder.",
+        }
+        .to_owned()
     }
 }
 

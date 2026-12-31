@@ -125,6 +125,7 @@ pub(crate) fn inputs() -> ScanInputs {
             "feature.x",
             "Feature X",
         )]),
+        details: Arc::new(|_, _| Default::default()),
         folders: Arc::new(|_, _| ScanResult {
             apps: vec![other_app(
                 AppSource::Unregistered,

@@ -644,12 +644,6 @@ export component AppsPage {
                     horizontal-stretch: 1;
                 }
 
-                if root.export-note != "" : Label {
-                    text: root.export-note;
-                    role: 1;
-                    label-color: Theme.muted;
-                }
-
                 Label {
                     text: root.hidden-count == 1 ? "1 selected app is hidden by this filter"
                         : root.hidden-count > 1 ? root.hidden-count + " selected apps are hidden by this filter"
@@ -657,6 +651,21 @@ export component AppsPage {
                     role: 1;
                     label-color: Theme.muted;
                     right-aligned: true;
+                }
+            }
+
+            // On its own line, because it can be long.
+            if root.export-note != "" : HorizontalLayout {
+                vertical-stretch: 0;
+                padding-left: Theme.content-padding;
+                padding-right: Theme.content-padding;
+
+                Text {
+                    text: root.export-note;
+                    font-family: Theme.font-family;
+                    font-size: Theme.size-secondary;
+                    color: Theme.muted;
+                    wrap: TextWrap.word-wrap;
                 }
             }
 

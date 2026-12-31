@@ -4,7 +4,7 @@
 //! to it, so nothing here needs a lock and nothing can wait
 //! forever: every stage has a time limit.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use upkeepme_core::app::AppSource;
 
 use super::cache::{CachedApp, decode, encode, source_name};
+use super::details::FoundDetails;
 use super::icons::{IconImage, IconJob};
 use super::list::{AppList, cached_rows_left};
 use super::sizes::{SizeJob, settle_size};
@@ -37,6 +38,7 @@ const MERGE_ORDER: [AppSource; 5] = [
 const HEARTBEAT: Duration = Duration::from_millis(25);
 
 enum Message {
+    Details(HashMap<String, FoundDetails>),
     Source(AppSource, Result<ScanResult, String>),
     Size(String, Result<u64, String>),
     Icon(Option<(String, IconImage)>),
@@ -180,6 +182,13 @@ impl Coordinator {
 
     fn handle(&mut self, message: Message) {
         match message {
+            Message::Details(found) => {
+                // Too late once the folder scan has been given up.
+                if matches!(self.state(AppSource::Unregistered), SourceState::Waiting) {
+                    self.list.fill_details(&found);
+                    self.changed = true;
+                }
+            }
             Message::Source(name, result) => {
                 let Some(source) = self.sources.iter_mut().find(|entry| entry.source == name)
                 else {

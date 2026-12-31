@@ -214,6 +214,27 @@ fn packages_inside_the_windows_folder_are_hidden_but_siblings_are_not() {
 }
 
 #[test]
+fn photos_is_listed_although_its_name_looks_like_a_part_of_windows() {
+    let folder = Some(r"C:\Program Files\WindowsApps\P");
+    let photos = package("Microsoft.Windows.Photos", Some("Photos"), None, folder);
+    let other = package("Microsoft.Windows.Other", Some("Other"), None, folder);
+    let mut signed = photos.clone();
+    signed.package_name = "Microsoft.Windows.Photos_2.0.0.0_x64__publisher".to_owned();
+    signed.signature_system = true;
+    let result = scan(vec![photos, other, signed]);
+    assert_eq!(result.apps.len(), 1);
+    assert!(!result.apps[0].protected);
+    let reasons: Vec<_> = result.hidden.iter().map(|hidden| hidden.reason).collect();
+    assert_eq!(
+        reasons,
+        [
+            HiddenStoreReason::MicrosoftWindowsName,
+            HiddenStoreReason::SystemSignature
+        ]
+    );
+}
+
+#[test]
 fn external_content_manifest_hides_and_cannot_tell_keeps_with_a_mark() {
     let mut external = package("Acme.External", Some("External"), None, Some(r"C:\Apps\E"));
     external.manifest = StoreManifest::ExternalContent;

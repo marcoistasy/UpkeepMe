@@ -9,6 +9,7 @@ use upkeepme_core::app::App;
 
 use super::ScanInputs;
 use super::cache::{CacheStore, Inventory};
+use super::details::{belongs_to_an_installed_app, find_details};
 use super::icons::DiskIconLoader;
 use super::sizes::{DiskMeasurer, MEASURE_LIMIT, SystemFolders};
 use crate::directory::{
@@ -42,6 +43,7 @@ impl ScanInputs {
                 }
             }),
             features: Arc::new(|_| scan_features(&PlatformFeatureSource)),
+            details: Arc::new(|apps, cancel| find_details(apps, &env, &|| cancel.is_cancelled())),
             folders: Arc::new(|apps, cancel| scan_folders(apps, &|| cancel.is_cancelled())),
             inventory: Arc::new(installed_names),
             measurer: Arc::new(DiskMeasurer {
@@ -91,6 +93,9 @@ fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
     };
     let roots = folders_to_scan(&stock_roots_from_env(&env), apps, &drives);
     let mut result = scan_directories(&roots, &used, cancelled);
+    result
+        .apps
+        .retain(|folder| !belongs_to_an_installed_app(folder, apps));
     result.problems.extend(problem);
     result
 }

@@ -3,7 +3,7 @@
 //! is a real Windows prompt and is driven through a fake in
 //! the app crate's tests, never here.
 
-use crate::save_dialog::{ExportFormat, filters, format_from_type_index, is_cancel};
+use crate::save_dialog::{ExportFormat, filters, format_for, format_from_type_index, is_cancel};
 
 #[test]
 fn the_filters_offer_csv_first_then_json() {
@@ -37,4 +37,15 @@ fn cancelling_is_the_win32_cancel_code() {
     assert!(is_cancel(0x8007_04C7));
     assert!(!is_cancel(0));
     assert!(!is_cancel(0x8000_0005));
+}
+
+#[test]
+fn the_file_name_decides_the_format_and_the_type_list_decides_the_rest() {
+    let format = |path: &str, index| format_for(std::path::Path::new(path), index);
+    // What is in a file must match what its name says.
+    assert_eq!(format(r"C:\a\apps.json", 1), Some(ExportFormat::Json));
+    assert_eq!(format(r"C:\a\apps.CSV", 2), Some(ExportFormat::Csv));
+    assert_eq!(format(r"C:\a\apps.txt", 2), Some(ExportFormat::Json));
+    assert_eq!(format(r"C:\a\apps", 1), Some(ExportFormat::Csv));
+    assert_eq!(format(r"C:\a\apps", 9), None);
 }

@@ -101,3 +101,28 @@ fn a_drive_root_or_a_missing_parent_refuses() {
     assert!(write_export_file(Path::new(r"C:\"), b"x").is_err());
     assert!(write_export_file(&tree.root.join("no-such-folder").join("apps.csv"), b"x").is_err());
 }
+
+#[test]
+fn a_file_open_in_another_program_is_refused_before_anything_is_written() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tree = TempTree::new();
+    let path = tree.root.join("apps.csv");
+    std::fs::write(&path, b"old whole file").expect("seed");
+    // Excel lets others read an open file, but not write it.
+    const FILE_SHARE_READ: u32 = 1;
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&path)
+        .expect("hold the file open");
+    let err = write_export_file(&path, b"new").expect_err("the file is in use");
+    assert_eq!(err.code, Some(32), "sharing violation: {err:?}");
+    drop(held);
+    assert_eq!(std::fs::read(&path).expect("read"), b"old whole file");
+    assert_eq!(
+        std::fs::read_dir(&tree.root).expect("list").count(),
+        1,
+        "no temporary file may be left behind"
+    );
+}

@@ -76,17 +76,19 @@ pub(crate) const fn shell_open_subpath() -> &'static str {
 pub(crate) enum InstallPathChoice {
     /// A value whose folder exists.
     Found(String),
-    /// A value was present but its folder does not
-    /// exist: installed but broken, not "not installed".
+    /// A value whose folder cannot be checked, because its
+    /// drive is not there: Steam may be on it.
     MissingFolder(String),
-    /// No value at all.
+    /// No value, or only values left behind: their drive is
+    /// there and their folder is not.
     NotFound,
 }
 
 /// Choose among the `InstallPath` values in read
 /// order: the first whose folder exists wins, and a
-/// present value with a missing folder is reported
-/// when none of them exists.
+/// value on a missing drive is reported when none of
+/// them exists. A value whose drive is there but whose
+/// folder is not is what uninstalling Steam can leave.
 pub(crate) fn choose_install_path(
     values: &[Option<String>],
     exists: &dyn Fn(&str) -> bool,
@@ -103,7 +105,9 @@ pub(crate) fn choose_install_path(
         if exists(&value) {
             return InstallPathChoice::Found(value);
         }
-        missing.get_or_insert(value);
+        if !drive_root(&value).is_some_and(|root| exists(&root)) {
+            missing.get_or_insert(value);
+        }
     }
     missing.map_or(
         InstallPathChoice::NotFound,
@@ -111,16 +115,26 @@ pub(crate) fn choose_install_path(
     )
 }
 
+/// `C:\` for `C:\Steam`; `None` for any other kind of path.
+fn drive_root(path: &str) -> Option<String> {
+    let bytes = path.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+    .then(|| format!("{}:\\", char::from(bytes[0])))
+}
+
 /// Find the Steam install folder through the registry:
 /// `InstallPath` under `SOFTWARE\Valve\Steam`, then the
 /// `WOW6432Node` spelling, then the directory of the
 /// `steam` shell-open command. `Ok(None)` when no key
-/// gives a folder that exists and no `InstallPath`
-/// value was present at all; a key that exists but whose
+/// gives a folder that exists and every `InstallPath`
+/// is absent or left behind by an uninstall; a key that exists but whose
 /// value cannot be read is an error, so "installed
 /// but unreadable" is not mistaken for "not installed",
-/// and an `InstallPath` whose folder is missing is a
-/// problem, not an empty result.
+/// and an `InstallPath` on a missing drive is a problem,
+/// not an empty result.
 pub fn steam_install_path() -> Result<Option<String>, PlatformError> {
     let mut values: Vec<Option<String>> = Vec::new();
     for key_path in [r"SOFTWARE\Valve\Steam", r"SOFTWARE\WOW6432Node\Valve\Steam"] {

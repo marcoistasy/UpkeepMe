@@ -284,6 +284,22 @@ fn text_fields_keep_their_values_and_blanks_become_unknown() {
 }
 
 #[test]
+fn quotes_around_an_install_folder_are_removed() {
+    let mut raw = entry(
+        key(RegistryHive::CurrentUser, RegistryView::View64, "Touchy"),
+        Some("Touchy"),
+        None,
+        None,
+    );
+    raw.install_location = Some(r#""C:\Apps\Touchy""#.to_owned());
+    let result = scan(vec![raw]);
+    assert_eq!(
+        result.apps[0].install_folder,
+        KnownOrUnknown::known(r"C:\Apps\Touchy".to_owned())
+    );
+}
+
+#[test]
 fn the_store_fake_returns_a_package_and_reports_a_failing_one() {
     let source = FakeStoreSource::with_packages(vec![crate::StorePackage {
         package_name: "Acme.App_1.0.0.0_x64__publisher".to_owned(),

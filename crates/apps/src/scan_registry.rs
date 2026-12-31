@@ -59,7 +59,12 @@ fn app_from_registry_entry(entry: RegistryEntry) -> Option<App> {
     app.version = text(entry.display_version);
     app.size = size_from_registry(entry.estimated_size);
     app.install_date = date_from_registry(entry.install_date);
-    app.install_folder = text(entry.install_location);
+    // Some installers write the folder in quotes.
+    app.install_folder = text(
+        entry
+            .install_location
+            .map(|folder| folder.trim_matches(['"', ' ']).to_owned()),
+    );
     app.uninstall_command = text(entry.uninstall_string);
     app.quiet_command = text(entry.quiet_uninstall_string);
     app.modify_command = text(entry.modify_path);

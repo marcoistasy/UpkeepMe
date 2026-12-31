@@ -134,6 +134,21 @@ unknown, "(total incomplete)" when some are), and holds
 the previous scan's rows by ID until a rescan finishes.
 Export and screenshots are still not done.
 
+Compared with BCU on a real PC (counts in
+`docs/PROGRESS.md`). Different by design: packages in the
+Windows folder are hidden; BCU's Windows tweaks are not
+apps and are not listed; a Store app's version is the
+package's, not its program's; a folder's name is shown
+instead of a program's description; a folder that holds
+an installed app is not "Not registered"; an app whose
+folder is shared has no measured size, where BCU gives a
+web app its browser's whole size; BCU's guess of an MSI
+folder from the most files is left out.
+
+Mole hides every `Microsoft.Windows.*` package. Photos
+and Dev Home are exceptions here, because Settings can
+remove them.
+
 ## From Mole
 
 | Feature | Reference file | Phase | Status |

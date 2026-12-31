@@ -619,8 +619,10 @@ fn app_from_folder(dir: &Path, level: usize) -> App {
     };
     app.install_date = std::fs::metadata(dir)
         .and_then(|metadata| metadata.created())
+        .ok()
+        .and_then(platform::local_day)
         .map_or_else(
-            |_| KnownOrUnknown::unknown("folder creation time could not be read"),
+            || KnownOrUnknown::unknown("folder creation time could not be read"),
             KnownOrUnknown::known,
         );
     app.not_registered = true;

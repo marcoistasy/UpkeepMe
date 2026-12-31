@@ -9,6 +9,7 @@ use upkeepme_core::merge::{merge_into_base, merge_registry_entries};
 
 use super::SourceState;
 use super::cache::CachedApp;
+use super::details::FoundDetails;
 use crate::types::ScanProblem;
 
 #[derive(Default)]
@@ -73,6 +74,10 @@ impl AppList {
         &self.merged
     }
 
+    pub fn fill_details(&mut self, found: &HashMap<String, FoundDetails>) {
+        fill_details(&mut self.merged, found);
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &App> {
         self.merged.iter().chain(&self.features)
     }
@@ -92,6 +97,25 @@ impl AppList {
     pub fn set_size(&mut self, id: &str, size: KnownOrUnknown<SizeValue>) {
         if let Some(app) = self.merged.iter_mut().find(|app| app.id == id) {
             app.size = size;
+        }
+    }
+}
+
+/// Fills details that are missing. A known one is never changed.
+pub(super) fn fill_details(apps: &mut [App], found: &HashMap<String, FoundDetails>) {
+    for app in apps {
+        let Some(details) = found.get(&app.id) else {
+            continue;
+        };
+        if let Some(folder) = &details.install_folder
+            && !app.install_folder.is_known()
+        {
+            app.install_folder = KnownOrUnknown::known(folder.clone());
+        }
+        if let Some(date) = details.install_date
+            && !app.install_date.is_known()
+        {
+            app.install_date = KnownOrUnknown::known(date);
         }
     }
 }

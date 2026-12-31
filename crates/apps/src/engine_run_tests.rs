@@ -523,3 +523,55 @@ fn real_scan_time_to_the_first_rows_with_and_without_a_saved_list() {
         println!("saved list: {} bytes", text.len());
     }
 }
+
+#[test]
+fn details_are_filled_before_the_folder_scan_and_never_overwrite() {
+    let mut inputs = inputs();
+    inputs.registry = found(vec![
+        registry_app("a", "Alpha", None),
+        registry_app("b", "Beta", Some(r"C:\Apps\Beta")),
+    ]);
+    let day = std::time::UNIX_EPOCH + Duration::from_secs(86_400 * 20_000);
+    inputs.details = Arc::new(move |apps, _| {
+        apps.iter()
+            .map(|app| {
+                let details = crate::engine::details::FoundDetails {
+                    install_folder: Some(r"C:\Found".to_owned()),
+                    install_date: Some(day),
+                };
+                (app.id.clone(), details)
+            })
+            .collect()
+    });
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    inputs.folders = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |apps, _| {
+            *seen.lock().expect("list") = apps
+                .iter()
+                .map(|app| app.install_folder.as_known().cloned())
+                .collect();
+            ScanResult::default()
+        })
+    };
+    let updates = scan(inputs, quick_limits());
+    let apps = last_apps(&updates);
+    let folder = |index: usize| apps[index].install_folder.as_known().map(String::as_str);
+    assert_eq!(folder(0), Some(r"C:\Found"));
+    assert_eq!(folder(1), Some(r"C:\Apps\Beta"), "a known folder is kept");
+    assert_eq!(apps[0].install_date.as_known(), Some(&day));
+    let seen = seen.lock().expect("list");
+    assert_eq!(seen[0].as_deref(), Some(r"C:\Found"), "the scan saw it too");
+}
+
+#[test]
+fn a_bug_in_the_details_costs_only_the_details() {
+    let mut inputs = inputs();
+    inputs.details = Arc::new(|_, _| panic!("a bug"));
+    let updates = scan(inputs, quick_limits());
+    assert_eq!(app_names(&updates).len(), 5);
+    assert_eq!(
+        updates.last().and_then(|update| update.outcome),
+        Some(ScanOutcome::Complete)
+    );
+}
