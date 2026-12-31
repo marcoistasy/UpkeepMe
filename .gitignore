@@ -20,3 +20,6 @@ rustc-ice-*.txt
 /ref
 /docs/reference-screens
 /docs/screens
+
+# patches
+*.patch
