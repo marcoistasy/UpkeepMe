@@ -5,9 +5,9 @@
 
 use crate::registry_apps::{RegistryHive, RegistryView};
 use crate::registry_raw::{
-    PROTECTED_APPS, RawValue, detect_uninstaller_type, first_nonempty_text, fuzzy_name_match,
-    is_protected, is_protected_app_name, is_update, list_uninstall_keys, parse_flag,
-    read_raw_uninstall_entry, wildcard_match,
+    PROTECTED_APPS, RawValue, build_entry_from_reader, decode_value, detect_uninstaller_type,
+    expand_expand_sz, first_nonempty_text, fuzzy_name_match, is_protected, is_protected_app_name,
+    is_update, list_uninstall_keys, parse_flag, read_raw_uninstall_entry, wildcard_match,
 };
 use upkeepme_core::app::UninstallerType;
 
@@ -119,22 +119,19 @@ fn an_update_is_parent_release_type_or_a_kb_default() {
 fn fuzzy_name_match_never_panics_inside_a_multi_byte_character() {
     // Regression: `value_name[..wanted.len()]` panicked when
     // `wanted.len()` split a multi-byte character.
-    assert!(!fuzzy_name_match(
-        "ABCDEFGHIJKLé日xyz",
-        "UninstallString"
-    ));
+    assert!(!fuzzy_name_match("ABCDEFGHIJKLé日xyz", "UninstallString"));
     assert!(!fuzzy_name_match("Café", "UninstallString"));
     assert!(!fuzzy_name_match("日本語アプリ", "UninstallString"));
     assert!(!fuzzy_name_match("Zoé", "QuietUninstallString"));
-    assert!(fuzzy_name_match(
-        "UninstallString_Café",
-        "UninstallString"
-    ));
+    assert!(fuzzy_name_match("UninstallString_Café", "UninstallString"));
     assert!(fuzzy_name_match(
         "UninstallString_日本語",
         "UninstallString"
     ));
-    assert!(fuzzy_name_match("UninstallString_Яндекс", "UninstallString"));
+    assert!(fuzzy_name_match(
+        "UninstallString_Яндекс",
+        "UninstallString"
+    ));
 }
 
 #[test]
@@ -255,6 +252,140 @@ fn hidden_values_match_by_prefix_and_the_first_nonempty_one_wins() {
     );
 }
 
+fn utf16_bytes(text: &str) -> Vec<u8> {
+    text.encode_utf16()
+        .chain(std::iter::once(0))
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect()
+}
+
+fn fake_key() -> crate::registry_apps::UninstallKey {
+    crate::registry_apps::UninstallKey {
+        hive: RegistryHive::LocalMachine,
+        view: RegistryView::View64,
+        subkey: "Acme".to_owned(),
+    }
+}
+
+#[test]
+fn expand_sz_values_are_expanded_but_plain_strings_are_not() {
+    let expanded = decode_value(
+        windows::Win32::System::Registry::REG_EXPAND_SZ,
+        &utf16_bytes(r"%ProgramFiles%\Acme"),
+        "test",
+        Some("InstallLocation"),
+    )
+    .expect("expand_sz value decodes");
+    assert_eq!(
+        expanded,
+        RawValue::Text(format!(
+            "{}\\Acme",
+            std::env::var("ProgramFiles").expect("ProgramFiles is set")
+        ))
+    );
+    let plain = decode_value(
+        windows::Win32::System::Registry::REG_SZ,
+        &utf16_bytes(r"%ProgramFiles%\Acme"),
+        "test",
+        Some("InstallLocation"),
+    )
+    .expect("plain string decodes");
+    assert_eq!(plain, RawValue::Text(r"%ProgramFiles%\Acme".to_owned()));
+    // An unknown variable is left as written, as .NET does.
+    assert_eq!(
+        expand_expand_sz(r"%DefinitelyNotARealVariable123%\x"),
+        r"%DefinitelyNotARealVariable123%\x"
+    );
+}
+
+#[test]
+fn one_bad_value_makes_only_that_field_unknown_and_the_entry_stays() {
+    // DisplayName is an unsupported type; everything else
+    // reads fine. The entry must still be built, with a
+    // problem naming DisplayName.
+    let reader = |name: Option<&str>| -> Result<Option<RawValue>, crate::PlatformError> {
+        Ok(match name {
+            Some("DisplayName") => Some(RawValue::Text("Acme".to_owned())),
+            Some("Publisher") => Some(RawValue::Text("Acme Corp".to_owned())),
+            Some("UninstallString") => Some(RawValue::Text(r"C:\Apps\Acme\un.exe".to_owned())),
+            _ => None,
+        })
+    };
+    // Simulate the unsupported value at the reader level:
+    // the read itself fails for DisplayName.
+    let bad_reader = |name: Option<&str>| -> Result<Option<RawValue>, crate::PlatformError> {
+        if name == Some("DisplayName") {
+            return Err(crate::PlatformError::new(
+                "read registry value",
+                r"test\DisplayName (unsupported value type)",
+            ));
+        }
+        reader(name)
+    };
+    let entry = build_entry_from_reader(fake_key(), Vec::new(), &bad_reader);
+    assert_eq!(entry.display_name, None);
+    assert_eq!(entry.publisher.as_deref(), Some("Acme Corp"));
+    assert_eq!(
+        entry.uninstall_string.as_deref(),
+        Some(r"C:\Apps\Acme\un.exe")
+    );
+    assert_eq!(entry.problems.len(), 1);
+    assert_eq!(entry.problems[0].field, "DisplayName");
+}
+
+#[test]
+fn an_unreadable_no_remove_counts_as_protected_and_a_problem() {
+    let reader = |name: Option<&str>| -> Result<Option<RawValue>, crate::PlatformError> {
+        match name {
+            Some("DisplayName") => Ok(Some(RawValue::Text("Acme".to_owned()))),
+            Some("NoRemove") => Err(crate::PlatformError::new(
+                "read registry value",
+                r"test\NoRemove (unsupported value type)",
+            )),
+            Some("UninstallString") => Ok(Some(RawValue::Text(r"C:\x\un.exe".to_owned()))),
+            _ => Ok(None),
+        }
+    };
+    let entry = build_entry_from_reader(fake_key(), Vec::new(), &reader);
+    assert!(entry.no_remove_unreadable);
+    assert_eq!(entry.no_remove, None);
+    assert!(entry.protected, "unreadable NoRemove counts as protected");
+    assert!(
+        entry
+            .problems
+            .iter()
+            .any(|problem| problem.field == "NoRemove"),
+        "problems: {:?}",
+        entry.problems
+    );
+}
+
+#[test]
+fn an_unreadable_system_component_is_a_problem_not_a_crash() {
+    let reader = |name: Option<&str>| -> Result<Option<RawValue>, crate::PlatformError> {
+        match name {
+            Some("DisplayName") => Ok(Some(RawValue::Text("Acme".to_owned()))),
+            Some("SystemComponent") => Err(crate::PlatformError::new(
+                "read registry value",
+                r"test\SystemComponent (unsupported value type)",
+            )),
+            Some("UninstallString") => Ok(Some(RawValue::Text(r"C:\x\un.exe".to_owned()))),
+            _ => Ok(None),
+        }
+    };
+    let entry = build_entry_from_reader(fake_key(), Vec::new(), &reader);
+    assert_eq!(entry.system_component, None);
+    assert!(!entry.protected, "system component alone is not protected");
+    assert!(
+        entry
+            .problems
+            .iter()
+            .any(|problem| problem.field == "SystemComponent"),
+        "problems: {:?}",
+        entry.problems
+    );
+}
+
 #[test]
 fn real_registry_scan_prints_counts_per_location_and_marks_flags() {
     // Read-only. The numbers depend on this PC, so the test
@@ -262,7 +393,10 @@ fn real_registry_scan_prints_counts_per_location_and_marks_flags() {
     // listed key is read or reported as a problem, and the
     // per-location counts add up to the total. The counts
     // themselves are printed for the report.
-    let keys = list_uninstall_keys().expect("list real uninstall keys");
+    let (keys, key_problems) = list_uninstall_keys();
+    for err in &key_problems {
+        println!("LOCATION PROBLEM {err}");
+    }
     let mut per_location: Vec<((RegistryHive, RegistryView), usize)> = Vec::new();
     let mut read = 0usize;
     let mut problems = 0usize;
@@ -280,7 +414,7 @@ fn real_registry_scan_prints_counts_per_location_and_marks_flags() {
         };
         read += 1;
         updates += usize::from(entry.is_update);
-        system_components += usize::from(entry.system_component);
+        system_components += usize::from(entry.system_component == Some(true));
         protected += usize::from(entry.protected);
     }
     for hive in [RegistryHive::LocalMachine, RegistryHive::CurrentUser] {

@@ -15,16 +15,21 @@ use upkeepme_core::app::{RegistryHive, RegistryKeyRef, RegistryView};
 pub struct PlatformRegistrySource;
 
 impl RegistrySource for PlatformRegistrySource {
-    fn uninstall_keys(&self) -> Result<Vec<RegistryKeyRef>, ScanProblem> {
-        platform::list_uninstall_keys()
-            .map(|keys| keys.iter().map(key_ref).collect())
-            .map_err(|err| {
-                ScanProblem::new(
-                    "registry",
-                    "uninstall roots",
-                    format!("{}: {}", err.operation, err.target),
-                )
-            })
+    fn uninstall_keys(&self) -> (Vec<RegistryKeyRef>, Vec<ScanProblem>) {
+        let (keys, problems) = platform::list_uninstall_keys();
+        (
+            keys.iter().map(key_ref).collect(),
+            problems
+                .into_iter()
+                .map(|err| {
+                    ScanProblem::new(
+                        "registry",
+                        err.target.clone(),
+                        format!("{}: {}", err.operation, err.target),
+                    )
+                })
+                .collect(),
+        )
     }
 
     fn read_entry(&self, key: &RegistryKeyRef) -> Result<RegistryEntry, ScanProblem> {
@@ -82,9 +87,14 @@ pub(crate) fn registry_entry_from_raw(raw: platform::RawRegistryEntry) -> Regist
         quiet_uninstall_string: raw.quiet_uninstall_string,
         modify_path: raw.modify_path,
         about_url: raw.about_url,
-        system_component: Some(raw.system_component),
+        system_component: raw.system_component,
         is_update: Some(raw.is_update),
         protected: Some(raw.protected),
         uninstaller_type: raw.uninstaller_type,
+        field_problems: raw
+            .problems
+            .iter()
+            .map(|problem| format!("{}: {}", problem.field, problem.reason))
+            .collect(),
     }
 }

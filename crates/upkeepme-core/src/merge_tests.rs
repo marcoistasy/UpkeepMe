@@ -118,10 +118,7 @@ fn strip_string_from_version_number_handles_non_english_names() {
         "日本語アプリ"
     );
     assert_eq!(strip_string_from_version_number("Notepad™"), "Notepad™");
-    assert_eq!(
-        strip_string_from_version_number("Notepad™ 5.0"),
-        "Notepad™"
-    );
+    assert_eq!(strip_string_from_version_number("Notepad™ 5.0"), "Notepad™");
     assert_eq!(strip_string_from_version_number("Zoé 2.0"), "Zoé");
     assert_eq!(strip_string_from_version_number("Zoé v"), "Zoé");
     // A two-byte suffix check must not split a three-byte
@@ -153,7 +150,10 @@ fn a_full_merge_with_non_english_names_works() {
     assert_eq!(merged.len(), 1);
     assert_eq!(merged[0].registry_keys.len(), 2);
     assert_eq!(merged[0].name.as_known().map(String::as_str), Some("Café"));
-    assert_eq!(merged[0].publisher.as_known().map(String::as_str), Some("Zoé"));
+    assert_eq!(
+        merged[0].publisher.as_known().map(String::as_str),
+        Some("Zoé")
+    );
 
     // And through the BCU scoring path, where trimmed names
     // are computed from non-English display names.
@@ -234,7 +234,10 @@ fn orphan_folder_checks_compare_whole_path_parts() {
     // A folder that is only a prefix of a longer name
     // must not match.
     assert_ne!(
-        related_score(&base_with(r"C:\Games\Foobar\un.exe"), &orphan(r"C:\Games\Foo")),
+        related_score(
+            &base_with(r"C:\Games\Foobar\un.exe"),
+            &orphan(r"C:\Games\Foo")
+        ),
         Some(100)
     );
     assert_ne!(
@@ -654,9 +657,11 @@ fn system_and_update_flags_survive_only_when_both_entries_had_them() {
         entry.is_update = update;
         entry
     };
-    let both_system = merge_registry_entries(vec![make("{A}", true, false), make("{B}", true, false)]);
+    let both_system =
+        merge_registry_entries(vec![make("{A}", true, false), make("{B}", true, false)]);
     assert!(both_system[0].system_component && !both_system[0].is_update);
-    let both_update = merge_registry_entries(vec![make("{A}", false, true), make("{B}", false, true)]);
+    let both_update =
+        merge_registry_entries(vec![make("{A}", false, true), make("{B}", false, true)]);
     assert!(both_update[0].is_update && !both_update[0].system_component);
     // Mixed: one system component, one update.
     let mixed = merge_registry_entries(vec![make("{A}", true, false), make("{B}", false, true)]);
@@ -971,7 +976,10 @@ fn command_sets_move_together_and_only_when_the_kept_entry_has_no_command() {
     incoming.modify_command = known(r"C:\Other\other.exe /change".to_owned());
     incoming.uninstaller_type = UninstallerType::Msiexec;
     let merged = merge_into_base(vec![base], vec![incoming]);
-    assert_eq!(merged[0].uninstall_command, known(r"C:\Apps\Acme\un.exe".to_owned()));
+    assert_eq!(
+        merged[0].uninstall_command,
+        known(r"C:\Apps\Acme\un.exe".to_owned())
+    );
     assert_eq!(
         merged[0].quiet_command,
         known(r"C:\Apps\Acme\un.exe /S".to_owned())
@@ -1008,7 +1016,10 @@ fn command_sets_move_together_and_only_when_the_kept_entry_has_no_command() {
     incoming.modify_command = known(r"C:\Apps\Acme\un.exe /M".to_owned());
     incoming.uninstaller_type = UninstallerType::InnoSetup;
     let merged = merge_into_base(vec![base], vec![incoming]);
-    assert_eq!(merged[0].uninstall_command, known(r"C:\Apps\Acme\un.exe".to_owned()));
+    assert_eq!(
+        merged[0].uninstall_command,
+        known(r"C:\Apps\Acme\un.exe".to_owned())
+    );
     assert_eq!(
         merged[0].quiet_command,
         known(r"C:\Apps\Acme\un.exe /S".to_owned())
@@ -1052,7 +1063,10 @@ fn a_richer_registry_entry_with_no_command_takes_the_donor_command_set() {
     let merged = merge_registry_entries(vec![poor, rich]);
     assert_eq!(merged.len(), 1);
     assert_eq!(merged[0].id, rich_id);
-    assert_eq!(merged[0].uninstall_command, known(r"C:\Apps\Acme\un.exe".to_owned()));
+    assert_eq!(
+        merged[0].uninstall_command,
+        known(r"C:\Apps\Acme\un.exe".to_owned())
+    );
     assert_eq!(
         merged[0].quiet_command,
         known(r"C:\Apps\Acme\un.exe /quiet".to_owned())

@@ -85,12 +85,17 @@ pub struct RegistryEntry {
     pub is_update: Option<bool>,
     pub protected: Option<bool>,
     pub uninstaller_type: UninstallerType,
+    /// One problem per value that could not be read, as
+    /// `"FieldName: reason"`. The entry still scans.
+    pub field_problems: Vec<String>,
 }
 
 /// The uninstall registry, read one entry at a time.
 pub trait RegistrySource: Send + Sync {
-    /// Every uninstall key in all four roots.
-    fn uninstall_keys(&self) -> Result<Vec<RegistryKeyRef>, ScanProblem>;
+    /// Every uninstall key in all four roots, plus one
+    /// problem per root that could not be read. The keys
+    /// from the roots that did read are still returned.
+    fn uninstall_keys(&self) -> (Vec<RegistryKeyRef>, Vec<ScanProblem>);
     /// One entry by key. A read error is a problem for
     /// this entry only.
     fn read_entry(&self, key: &RegistryKeyRef) -> Result<RegistryEntry, ScanProblem>;
@@ -149,16 +154,18 @@ pub trait Clock: Send + Sync {
 /// one problem rather than an empty success.
 pub fn scan_registry(source: &dyn RegistrySource) -> ScanResult {
     let mut result = ScanResult::default();
-    let keys = match source.uninstall_keys() {
-        Ok(keys) => keys,
-        Err(problem) => {
-            result.problems.push(problem);
-            return result;
-        }
-    };
+    let (keys, key_problems) = source.uninstall_keys();
+    result.problems.extend(key_problems);
     for key in keys {
         match source.read_entry(&key) {
             Ok(entry) => {
+                for reason in &entry.field_problems {
+                    result.problems.push(ScanProblem::new(
+                        "registry",
+                        key.full_path(),
+                        reason.clone(),
+                    ));
+                }
                 if let Some(app) = app_from_registry_entry(entry) {
                     result.apps.push(app);
                 }

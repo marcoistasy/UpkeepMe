@@ -116,7 +116,9 @@ pub(crate) fn uninstaller_directory(command: Option<&str>) -> Option<String> {
         file
     };
     let cut = file.rfind(['\\', '/'])?;
-    (cut > 0).then(|| file[..cut].to_owned()).filter(|d| !d.is_empty())
+    (cut > 0)
+        .then(|| file[..cut].to_owned())
+        .filter(|d| !d.is_empty())
 }
 
 fn is_drive_start_word(word: &str) -> bool {
@@ -450,9 +452,9 @@ fn extended_trim_end_any(input: &str, trimmers: &[&str]) -> String {
             // Every trimmer is ASCII, but the cut must still
             // be checked with `get`: a byte offset into a
             // multi-byte character panics on slicing.
-            let Some(suffix) = (result.len() >= trimmer.len()).then(|| {
-                result.get(result.len() - trimmer.len()..)
-            }) else {
+            let Some(suffix) =
+                (result.len() >= trimmer.len()).then(|| result.get(result.len() - trimmer.len()..))
+            else {
                 continue;
             };
             if suffix.is_some_and(|suffix| suffix.eq_ignore_ascii_case(trimmer)) {

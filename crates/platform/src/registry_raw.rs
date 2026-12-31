@@ -34,8 +34,8 @@ use crate::registry_apps::{
 // one path.
 #[allow(unused_imports)]
 pub(crate) use crate::registry_raw_parse::{
-    PROTECTED_APPS, detect_uninstaller_type, first_nonempty_text, fuzzy_name_match,
-    is_protected, is_protected_app_name, is_update, parse_flag, text_of, wildcard_match,
+    PROTECTED_APPS, detect_uninstaller_type, first_nonempty_text, fuzzy_name_match, is_protected,
+    is_protected_app_name, is_update, parse_flag, text_of, wildcard_match,
 };
 use upkeepme_core::app::UninstallerType;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS};
@@ -64,9 +64,11 @@ pub enum RawValue {
 /// eight characters, so a malformed value becomes `Unknown`
 /// with a reason in the caller instead of being dropped
 /// here. `system_component`, `no_remove` and
-/// `windows_installer` are already parsed from a number or
-/// text. `uninstall_string` falls back to the quiet command
-/// when there is no normal one.
+/// `windows_installer` are parsed from a number or text
+/// when they read; `None` means the value was missing or
+/// unreadable (an unreadable one is also recorded in
+/// `problems`). `uninstall_string` falls back to the
+/// quiet command when there is no normal one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawRegistryEntry {
     pub key: UninstallKey,
@@ -84,9 +86,12 @@ pub struct RawRegistryEntry {
     pub parent_key_name: Option<String>,
     pub release_type: Option<String>,
     pub default_value: Option<String>,
-    pub system_component: bool,
-    pub no_remove: bool,
-    pub windows_installer: bool,
+    pub system_component: Option<bool>,
+    pub no_remove: Option<bool>,
+    /// `NoRemove` could not be read, which counts as
+    /// protected (fail closed).
+    pub no_remove_unreadable: bool,
+    pub windows_installer: Option<bool>,
     pub is_update: bool,
     pub protected_by_name: bool,
     /// `no_remove` or a protected name only. System
@@ -96,14 +101,28 @@ pub struct RawRegistryEntry {
     pub uninstaller_type: UninstallerType,
     /// Every value name on the key, as enumerated.
     pub value_names: Vec<String>,
+    /// One entry per value that could not be read: the
+    /// field is `None` on this record and the app stays.
+    pub problems: Vec<RawFieldProblem>,
+}
+
+/// One value that could not be read, with the field
+/// name and the reason. The app is still returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawFieldProblem {
+    pub field: String,
+    pub reason: String,
 }
 
 /// Every uninstall key in all four roots, in hive then view
-/// order. A missing root contributes nothing; any other
-/// enumeration error fails the list, so a partial list is
-/// never read as complete.
-pub fn list_uninstall_keys() -> Result<Vec<UninstallKey>, PlatformError> {
+/// order, plus one problem per root that could not be
+/// read. A missing root contributes nothing and is not a
+/// problem; an unreadable root becomes a problem while
+/// the other roots are still read, so a partial list is
+/// reported as partial, never as complete.
+pub fn list_uninstall_keys() -> (Vec<UninstallKey>, Vec<PlatformError>) {
     let mut out = Vec::new();
+    let mut problems = Vec::new();
     for hive in [
         crate::registry_apps::RegistryHive::LocalMachine,
         crate::registry_apps::RegistryHive::CurrentUser,
@@ -114,16 +133,25 @@ pub fn list_uninstall_keys() -> Result<Vec<UninstallKey>, PlatformError> {
         ] {
             let root_path = uninstall_root_path(view);
             let target = format!("{hive:?}\\{root_path} ({view:?})");
-            let Some(root) = open_key(hive, root_path, KEY_READ | view_flags(view), &target)?
-            else {
-                continue;
+            let root = match open_key(hive, root_path, KEY_READ | view_flags(view), &target) {
+                Ok(Some(root)) => root,
+                Ok(None) => continue,
+                Err(err) => {
+                    problems.push(err);
+                    continue;
+                }
             };
-            for subkey in subkey_names(&root, &target)? {
-                out.push(UninstallKey { hive, view, subkey });
+            match subkey_names(&root, &target) {
+                Ok(names) => {
+                    for subkey in names {
+                        out.push(UninstallKey { hive, view, subkey });
+                    }
+                }
+                Err(err) => problems.push(err),
             }
         }
     }
-    Ok(out)
+    (out, problems)
 }
 
 /// Read one uninstall entry by key. A key that vanished
@@ -144,12 +172,37 @@ pub fn read_raw_uninstall_entry(key: &UninstallKey) -> Result<RawRegistryEntry, 
             ERROR_FILE_NOT_FOUND.0,
         ));
     };
-    let value_names = value_names(&entry, &target)?;
-    let display_name = string_value(&entry, Some("DisplayName"), &target)?;
+    let (value_names, names_problem) = match value_names(&entry, &target) {
+        Ok(names) => (names, None),
+        Err(err) => (Vec::new(), Some(err)),
+    };
+    let reader = |name: Option<&str>| read_raw_value(&entry, name, &target);
+    let mut built = build_entry_from_reader(key.clone(), value_names, &reader);
+    if let Some(err) = names_problem {
+        built.problems.push(RawFieldProblem {
+            field: "(value names)".to_owned(),
+            reason: err.to_string(),
+        });
+    }
+    Ok(built)
+}
+
+/// Build one raw entry from a value reader: one unreadable
+/// value makes only that field `None`, records a problem
+/// and the entry still comes back. `read` answers `Ok(None)`
+/// for an absent value and `Err` for a value that could
+/// not be read, as [`read_raw_value`] does.
+pub(crate) fn build_entry_from_reader(
+    key: UninstallKey,
+    value_names: Vec<String>,
+    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+) -> RawRegistryEntry {
+    let mut problems: Vec<RawFieldProblem> = Vec::new();
+    let display_name = string_value_from(read, Some("DisplayName"), &mut problems);
     let quiet_uninstall_string =
-        fuzzy_string_value(&entry, "QuietUninstallString", &value_names, &target)?;
+        fuzzy_string_value_from(read, "QuietUninstallString", &value_names, &mut problems);
     let normal_uninstall_string =
-        fuzzy_string_value(&entry, "UninstallString", &value_names, &target)?;
+        fuzzy_string_value_from(read, "UninstallString", &value_names, &mut problems);
     // BCU's GetUninstallString falls back to the quiet
     // command when there is no normal one; a blank normal
     // value counts as no normal command here.
@@ -157,12 +210,15 @@ pub fn read_raw_uninstall_entry(key: &UninstallKey) -> Result<RawRegistryEntry, 
         Some(value) if !value.trim().is_empty() => normal_uninstall_string,
         _ => quiet_uninstall_string.clone(),
     };
-    let system_component = flag_value(&entry, "SystemComponent", &target)?;
-    let no_remove = flag_value(&entry, "NoRemove", &target)?;
-    let windows_installer = flag_value(&entry, "WindowsInstaller", &target)?;
-    let parent_key_name = string_value(&entry, Some("ParentKeyName"), &target)?;
-    let release_type = string_value(&entry, Some("ReleaseType"), &target)?;
-    let default_value = string_value(&entry, None, &target)?;
+    let system_component = flag_value_from(read, "SystemComponent", &mut problems);
+    let no_remove_flag = flag_value_from(read, "NoRemove", &mut problems);
+    let windows_installer = flag_value_from(read, "WindowsInstaller", &mut problems);
+    let no_remove_unreadable = matches!(no_remove_flag, FlagRead::Unreadable);
+    let no_remove = flag_known(no_remove_flag);
+    let no_remove_is_true = no_remove == Some(true);
+    let parent_key_name = string_value_from(read, Some("ParentKeyName"), &mut problems);
+    let release_type = string_value_from(read, Some("ReleaseType"), &mut problems);
+    let default_value = string_value_from(read, None, &mut problems);
     let is_update = is_update(
         parent_key_name.as_deref(),
         release_type.as_deref(),
@@ -172,36 +228,135 @@ pub fn read_raw_uninstall_entry(key: &UninstallKey) -> Result<RawRegistryEntry, 
         .as_deref()
         .is_some_and(|name| is_protected_app_name(name.trim()));
     let uninstaller_type = detect_uninstaller_type(
-        windows_installer,
+        windows_installer == FlagRead::Known(true),
         &value_names,
         &key.subkey,
         uninstall_string.as_deref(),
     );
-    Ok(RawRegistryEntry {
-        key: key.clone(),
+    RawRegistryEntry {
+        key,
         display_name,
-        publisher: string_value(&entry, Some("Publisher"), &target)?,
-        display_version: string_value(&entry, Some("DisplayVersion"), &target)?,
-        estimated_size: string_value(&entry, Some("EstimatedSize"), &target)?,
-        install_date: string_value(&entry, Some("InstallDate"), &target)?,
-        install_location: string_value(&entry, Some("InstallLocation"), &target)?,
-        display_icon: string_value(&entry, Some("DisplayIcon"), &target)?,
+        publisher: string_value_from(read, Some("Publisher"), &mut problems),
+        display_version: string_value_from(read, Some("DisplayVersion"), &mut problems),
+        estimated_size: string_value_from(read, Some("EstimatedSize"), &mut problems),
+        install_date: string_value_from(read, Some("InstallDate"), &mut problems),
+        install_location: string_value_from(read, Some("InstallLocation"), &mut problems),
+        display_icon: string_value_from(read, Some("DisplayIcon"), &mut problems),
         uninstall_string,
         quiet_uninstall_string,
-        modify_path: string_value(&entry, Some("ModifyPath"), &target)?,
-        about_url: about_url(&entry, &target)?,
+        modify_path: string_value_from(read, Some("ModifyPath"), &mut problems),
+        about_url: about_url_from(read, &mut problems),
         parent_key_name,
         release_type,
         default_value,
-        system_component,
+        system_component: flag_known(system_component),
         no_remove,
-        windows_installer,
+        no_remove_unreadable,
+        windows_installer: flag_known(windows_installer),
         is_update,
         protected_by_name,
-        protected: is_protected(no_remove, protected_by_name),
+        protected: is_protected(no_remove_is_true || no_remove_unreadable, protected_by_name),
         uninstaller_type,
         value_names,
-    })
+        problems,
+    }
+}
+
+fn flag_known(flag: FlagRead) -> Option<bool> {
+    match flag {
+        FlagRead::Known(value) => Some(value),
+        FlagRead::Missing | FlagRead::Unreadable => None,
+    }
+}
+
+#[derive(PartialEq)]
+enum FlagRead {
+    Missing,
+    Known(bool),
+    Unreadable,
+}
+
+fn record_problem(problems: &mut Vec<RawFieldProblem>, field: &str, err: PlatformError) {
+    problems.push(RawFieldProblem {
+        field: field.to_owned(),
+        reason: err.to_string(),
+    });
+}
+
+fn string_value_from(
+    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+    name: Option<&str>,
+    problems: &mut Vec<RawFieldProblem>,
+) -> Option<String> {
+    match read(name) {
+        Ok(Some(raw)) => Some(text_of(&raw)),
+        Ok(None) => None,
+        Err(err) => {
+            record_problem(problems, name.unwrap_or("(default)"), err);
+            None
+        }
+    }
+}
+
+fn flag_value_from(
+    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+    name: &str,
+    problems: &mut Vec<RawFieldProblem>,
+) -> FlagRead {
+    match read(Some(name)) {
+        Ok(Some(raw)) => FlagRead::Known(parse_flag(Some(&raw))),
+        Ok(None) => FlagRead::Missing,
+        Err(err) => {
+            record_problem(problems, name, err);
+            FlagRead::Unreadable
+        }
+    }
+}
+
+/// BCU's `GetKeyFuzzy`: the value itself when present,
+/// otherwise the first non-empty value whose name starts
+/// with it, such as `UninstallString_hidden`. An
+/// unreadable value records a problem and the search
+/// goes on.
+fn fuzzy_string_value_from(
+    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+    wanted: &str,
+    value_names: &[String],
+    problems: &mut Vec<RawFieldProblem>,
+) -> Option<String> {
+    if let Some(value) = string_value_from(read, Some(wanted), problems) {
+        return Some(value);
+    }
+    let mut candidates = Vec::new();
+    for name in value_names {
+        if !fuzzy_name_match(name, wanted) {
+            continue;
+        }
+        match read(Some(name)) {
+            Ok(Some(raw)) => candidates.push(raw),
+            Ok(None) => {}
+            Err(err) => record_problem(problems, name, err),
+        }
+    }
+    first_nonempty_text(&candidates)
+}
+
+fn about_url_from(
+    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+    problems: &mut Vec<RawFieldProblem>,
+) -> Option<String> {
+    // BCU's GetAboutUrl: the first of URLInfoAbout,
+    // URLUpdateInfo and HelpLink that is non-empty and
+    // contains a dot.
+    for name in ["URLInfoAbout", "URLUpdateInfo", "HelpLink"] {
+        if let Some(value) = string_value_from(read, Some(name), problems)
+            && !value.is_empty()
+            && value.contains('.')
+        {
+            return Some(value);
+        }
+    }
+    None
 }
 
 /// The names of every value on `key`, in enumeration order.
@@ -333,7 +488,44 @@ fn decode_utf16(buffer: &[u8]) -> Vec<u16> {
         .collect()
 }
 
-fn decode_value(
+/// Expand `%NAME%` references in a `REG_EXPAND_SZ`
+/// value, as .NET does when reading one: known
+/// variables are replaced, unknown ones are left as
+/// written. Falls back to the text as written when
+/// Windows cannot expand it.
+pub(crate) fn expand_expand_sz(text: &str) -> String {
+    let buffer = wide(text);
+    // unsafe: the first call only sizes the buffer; no
+    // destination is passed, so nothing is written.
+    let needed = unsafe {
+        windows::Win32::System::Environment::ExpandEnvironmentStringsW(
+            windows::core::PCWSTR::from_raw(buffer.as_ptr()),
+            None,
+        )
+    };
+    if needed == 0 {
+        return text.to_owned();
+    }
+    let mut out: Vec<u16> = vec![0; needed as usize];
+    // unsafe: ExpandEnvironmentStringsW writes through
+    // `out`, a Vec kept alive for the call.
+    let written = unsafe {
+        windows::Win32::System::Environment::ExpandEnvironmentStringsW(
+            windows::core::PCWSTR::from_raw(buffer.as_ptr()),
+            Some(&mut out),
+        )
+    };
+    if written == 0 || written > needed {
+        return text.to_owned();
+    }
+    String::from_utf16_lossy(&out)
+        .split('\0')
+        .next()
+        .unwrap_or(text)
+        .to_owned()
+}
+
+pub(crate) fn decode_value(
     type_out: REG_VALUE_TYPE,
     buffer: &[u8],
     target: &str,
@@ -341,11 +533,21 @@ fn decode_value(
 ) -> Result<RawValue, PlatformError> {
     let label = format!("{target}\\{}", name.unwrap_or("(default)"));
     match type_out {
-        REG_SZ | REG_EXPAND_SZ => {
+        REG_SZ => {
             let units: Vec<u16> = decode_utf16(buffer);
             let text = String::from_utf16_lossy(&units);
             let first = text.split('\0').next().unwrap_or("").to_owned();
             Ok(RawValue::Text(first))
+        }
+        REG_EXPAND_SZ => {
+            // .NET expands `REG_EXPAND_SZ` values when
+            // reading them, so `%ProgramFiles%` becomes
+            // the real folder; plain `REG_SZ` values keep
+            // their text exactly as written.
+            let units: Vec<u16> = decode_utf16(buffer);
+            let text = String::from_utf16_lossy(&units);
+            let first = text.split('\0').next().unwrap_or("").to_owned();
+            Ok(RawValue::Text(expand_expand_sz(&first)))
         }
         REG_MULTI_SZ => {
             let units: Vec<u16> = decode_utf16(buffer);
@@ -381,60 +583,4 @@ fn decode_value(
             format!("{label} (unsupported value type {type_out:?})"),
         )),
     }
-}
-
-/// A value as text, whatever its registry type.
-fn string_value(
-    key: &OwnedKey,
-    name: Option<&str>,
-    target: &str,
-) -> Result<Option<String>, PlatformError> {
-    Ok(read_raw_value(key, name, target)?.map(|raw| text_of(&raw)))
-}
-
-/// A flag value: a number, or text naming a number (or
-/// `true`/`false`). Missing or other text is false, as in
-/// Mole's `Test-UninstallEntryFlag`.
-fn flag_value(key: &OwnedKey, name: &str, target: &str) -> Result<bool, PlatformError> {
-    Ok(read_raw_value(key, Some(name), target)?
-        .as_ref()
-        .is_some_and(|raw| parse_flag(Some(raw))))
-}
-
-/// BCU's `GetKeyFuzzy`: the value itself when present,
-/// otherwise the first non-empty value whose name starts
-/// with it, such as `UninstallString_hidden`.
-fn fuzzy_string_value(
-    key: &OwnedKey,
-    wanted: &str,
-    value_names: &[String],
-    target: &str,
-) -> Result<Option<String>, PlatformError> {
-    if let Some(value) = string_value(key, Some(wanted), target)? {
-        return Ok(Some(value));
-    }
-    let mut candidates = Vec::new();
-    for name in value_names {
-        if fuzzy_name_match(name, wanted)
-            && let Some(raw) = read_raw_value(key, Some(name), target)?
-        {
-            candidates.push(raw);
-        }
-    }
-    Ok(first_nonempty_text(&candidates))
-}
-
-fn about_url(key: &OwnedKey, target: &str) -> Result<Option<String>, PlatformError> {
-    // BCU's GetAboutUrl: the first of URLInfoAbout,
-    // URLUpdateInfo and HelpLink that is non-empty and
-    // contains a dot.
-    for name in ["URLInfoAbout", "URLUpdateInfo", "HelpLink"] {
-        if let Some(value) = string_value(key, Some(name), target)?
-            && !value.is_empty()
-            && value.contains('.')
-        {
-            return Ok(Some(value));
-        }
-    }
-    Ok(None)
 }

@@ -18,6 +18,7 @@ pub(crate) struct FakeRegistrySource {
     entries: Vec<RegistryEntry>,
     failing: HashSet<String>,
     keys_error: Option<String>,
+    location_problem: Option<String>,
 }
 
 impl FakeRegistrySource {
@@ -26,6 +27,7 @@ impl FakeRegistrySource {
             entries: Vec::new(),
             failing: HashSet::new(),
             keys_error: None,
+            location_problem: None,
         }
     }
 
@@ -34,6 +36,7 @@ impl FakeRegistrySource {
             entries,
             failing: HashSet::new(),
             keys_error: None,
+            location_problem: None,
         }
     }
 
@@ -48,18 +51,39 @@ impl FakeRegistrySource {
         self.keys_error = Some(reason.to_owned());
         self
     }
+
+    /// Make one registry location unreadable, alongside
+    /// the good keys.
+    pub(crate) fn location_problem(mut self, reason: &str) -> Self {
+        self.location_problem = Some(reason.to_owned());
+        self
+    }
 }
 
 impl RegistrySource for FakeRegistrySource {
-    fn uninstall_keys(&self) -> Result<Vec<RegistryKeyRef>, ScanProblem> {
+    fn uninstall_keys(&self) -> (Vec<RegistryKeyRef>, Vec<ScanProblem>) {
         if let Some(reason) = &self.keys_error {
-            return Err(ScanProblem::new(
+            return (
+                Vec::new(),
+                vec![ScanProblem::new(
+                    "registry",
+                    "uninstall roots",
+                    reason.clone(),
+                )],
+            );
+        }
+        let mut problems = Vec::new();
+        if let Some(reason) = &self.location_problem {
+            problems.push(ScanProblem::new(
                 "registry",
                 "uninstall roots",
                 reason.clone(),
             ));
         }
-        Ok(self.entries.iter().map(|entry| entry.key.clone()).collect())
+        (
+            self.entries.iter().map(|entry| entry.key.clone()).collect(),
+            problems,
+        )
     }
 
     fn read_entry(&self, key: &RegistryKeyRef) -> Result<RegistryEntry, ScanProblem> {

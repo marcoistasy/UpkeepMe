@@ -27,14 +27,16 @@ fn a_raw_record_maps_every_field_and_converts_the_key() {
         parent_key_name: None,
         release_type: None,
         default_value: None,
-        system_component: true,
-        no_remove: true,
-        windows_installer: true,
+        system_component: Some(true),
+        no_remove: Some(true),
+        no_remove_unreadable: false,
+        windows_installer: Some(true),
         is_update: false,
         protected_by_name: false,
         protected: true,
         uninstaller_type: UninstallerType::Msiexec,
         value_names: vec!["DisplayName".to_owned()],
+        problems: Vec::new(),
     };
     let entry = registry_entry_from_raw(raw);
     assert_eq!(entry.key.hive, RegistryHive::CurrentUser);

@@ -50,7 +50,9 @@ pub use registry_apps::{
     UninstallKey, UninstallRootCount, read_store_packages, read_uninstall_entries,
     uninstall_entry_state, uninstall_root_counts,
 };
-pub use registry_raw::{RawRegistryEntry, list_uninstall_keys, read_raw_uninstall_entry};
+pub use registry_raw::{
+    RawFieldProblem, RawRegistryEntry, list_uninstall_keys, read_raw_uninstall_entry,
+};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};

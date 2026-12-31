@@ -39,6 +39,7 @@ fn entry(
         is_update: Some(false),
         protected: Some(false),
         uninstaller_type: upkeepme_core::app::UninstallerType::Unknown,
+        field_problems: Vec::new(),
     }
 }
 
@@ -69,6 +70,43 @@ fn one_bad_registry_entry_does_not_lose_the_others() {
     assert_eq!(result.problems.len(), 1);
     assert_eq!(result.problems[0].source, "registry");
     assert_eq!(result.problems[0].target, bad.full_path());
+}
+
+#[test]
+fn a_bad_field_is_a_problem_but_the_app_still_scans() {
+    let mut raw = entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{FIELD}"),
+        Some("Fielded"),
+        Some("1024"),
+        None,
+    );
+    raw.field_problems = vec!["DisplayName: unsupported value type".to_owned()];
+    let result = scan(vec![raw]);
+    assert_eq!(result.apps.len(), 1, "the app stays");
+    assert_eq!(
+        result.apps[0].name,
+        KnownOrUnknown::known("Fielded".to_owned())
+    );
+    assert_eq!(result.problems.len(), 1);
+    assert_eq!(result.problems[0].source, "registry");
+    assert!(result.problems[0].reason.contains("DisplayName"));
+}
+
+#[test]
+fn an_unreadable_location_is_a_problem_but_the_others_still_scan() {
+    // The fake key list reports one bad location alongside
+    // the good keys: the good apps come through.
+    let source = FakeRegistrySource::with_entries(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{GOOD}"),
+        Some("Good App"),
+        None,
+        None,
+    )])
+    .location_problem("the 32-bit root could not be opened");
+    let result = scan_registry(&source);
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(result.problems.len(), 1);
+    assert!(result.problems[0].reason.contains("32-bit root"));
 }
 
 #[test]
