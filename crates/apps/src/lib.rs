@@ -44,6 +44,8 @@ pub(crate) mod fakes;
 #[cfg(test)]
 mod features_tests;
 #[cfg(test)]
+mod ids_tests;
+#[cfg(test)]
 mod real_tests;
 #[cfg(test)]
 mod registry_source_tests;
