@@ -26,6 +26,7 @@ pub mod store_packages;
 
 mod paths;
 mod win32;
+pub(crate) mod xml;
 
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]

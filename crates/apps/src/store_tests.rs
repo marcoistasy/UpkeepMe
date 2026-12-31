@@ -299,20 +299,13 @@ fn the_icon_source_from_the_package_is_carried_on_the_app() {
     assert_eq!(result.apps.len(), 1);
     assert_eq!(
         result.apps[0].icon_source,
-        KnownOrUnknown::known(
-            r"C:\Program Files\WindowsApps\Acme.App\Images\Logo.png".to_owned()
-        )
+        KnownOrUnknown::known(r"C:\Program Files\WindowsApps\Acme.App\Images\Logo.png".to_owned())
     );
 }
 
 #[test]
 fn an_ms_resource_publisher_is_never_shown() {
-    let mut pkg = package(
-        "Acme.App",
-        Some("Acme"),
-        None,
-        Some(r"C:\Apps\Acme"),
-    );
+    let mut pkg = package("Acme.App", Some("Acme"), None, Some(r"C:\Apps\Acme"));
     pkg.publisher = Some("ms-resource://Acme.App/resources/Publisher".to_owned());
     let result = scan(vec![pkg]);
     assert_eq!(result.apps.len(), 1);

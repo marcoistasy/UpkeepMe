@@ -46,15 +46,15 @@ fn the_shell_open_fallback_opens_a_subpath_not_a_hive_name() {
 fn an_install_path_whose_folder_is_missing_is_a_problem_not_not_installed() {
     let exists = |path: &str| path == r"C:\Steam";
     assert_eq!(
-        crate::steam::choose_install_path(
-            &[Some(r"C:\Missing\Steam".to_owned())],
-            &exists
-        ),
+        crate::steam::choose_install_path(&[Some(r"C:\Missing\Steam".to_owned())], &exists),
         InstallPathChoice::MissingFolder(r"C:\Missing\Steam".to_owned())
     );
     assert_eq!(
         crate::steam::choose_install_path(
-            &[Some(r"C:\Missing\Steam".to_owned()), Some(r"C:\Steam".to_owned())],
+            &[
+                Some(r"C:\Missing\Steam".to_owned()),
+                Some(r"C:\Steam".to_owned())
+            ],
             &exists
         ),
         InstallPathChoice::Found(r"C:\Steam".to_owned()),

@@ -105,7 +105,10 @@ pub(crate) fn choose_install_path(
         }
         missing.get_or_insert(value);
     }
-    missing.map_or(InstallPathChoice::NotFound, InstallPathChoice::MissingFolder)
+    missing.map_or(
+        InstallPathChoice::NotFound,
+        InstallPathChoice::MissingFolder,
+    )
 }
 
 /// Find the Steam install folder through the registry:
@@ -134,10 +137,7 @@ pub fn steam_install_path() -> Result<Option<String>, PlatformError> {
             if let Some(root) = shell_open_install_path()? {
                 return Ok(Some(root));
             }
-            return Err(PlatformError::new(
-                "read Steam install folder",
-                missing,
-            ));
+            return Err(PlatformError::new("read Steam install folder", missing));
         }
         InstallPathChoice::NotFound => {}
     }
@@ -167,7 +167,9 @@ fn shell_open_install_path() -> Result<Option<String>, PlatformError> {
             .filter(|parent| !parent.as_os_str().is_empty())
             .map(|parent| parent.to_path_buf())
     });
-    Ok(parent.filter(|parent| parent.is_dir()).map(|parent| parent.to_string_lossy().into_owned()))
+    Ok(parent
+        .filter(|parent| parent.is_dir())
+        .map(|parent| parent.to_string_lossy().into_owned()))
 }
 
 /// The first executable named by a command line: the

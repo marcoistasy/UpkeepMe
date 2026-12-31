@@ -5,7 +5,9 @@
 //! `real_windows_features_list_completes_within_the_limit`
 //! test below.
 
-use crate::features::{FEATURE_QUERY_TIMEOUT, WBEM_NAMESPACE, feature_from_state, list_windows_features};
+use crate::features::{
+    FEATURE_QUERY_TIMEOUT, WBEM_NAMESPACE, feature_from_state, list_windows_features,
+};
 use std::time::Instant;
 
 #[test]

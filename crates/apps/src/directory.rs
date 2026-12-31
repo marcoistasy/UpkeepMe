@@ -465,8 +465,7 @@ fn scan_directory(dir: &Path, result: &mut ScanResult) -> Result<DirectoryScan, 
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| {
-            std::fs::symlink_metadata(path)
-                .is_ok_and(|metadata| metadata.file_type().is_dir())
+            std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
         })
     {
         let Some(name) = child.file_name().and_then(|name| name.to_str()) else {

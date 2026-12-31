@@ -231,9 +231,7 @@ fn real_store_counts_and_merge_with_registry() {
     };
     assert!(
         store.apps.iter().all(|app| {
-            app.name
-                .as_known()
-                .is_none_or(clean_text)
+            app.name.as_known().is_none_or(clean_text)
                 && app.publisher.as_known().is_none_or(clean_text)
         }),
         "no listed Store name or publisher has a control character, is over 256 characters or shows ms-resource: text"

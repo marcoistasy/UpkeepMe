@@ -442,7 +442,10 @@ fn extract_from_pri(pri_path: &Path, resource_key: &str) -> Option<String> {
 /// `trim` alone does not remove a NUL, so the empty
 /// part after it would otherwise be kept in the name.
 pub(crate) fn pri_text_from_buffer(buffer: &[u16]) -> Option<String> {
-    let end = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+    let end = buffer
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(buffer.len());
     let text = String::from_utf16_lossy(&buffer[..end]).trim().to_owned();
     (!text.is_empty()).then_some(text)
 }
@@ -476,7 +479,11 @@ pub(crate) fn choose_display_name(
     plain_name(resolved)
         .or_else(|| plain_name(manifest))
         .or_else(|| plain_name(package))
-        .or_else(|| manifest.map(str::to_owned).or_else(|| package.map(str::to_owned)))
+        .or_else(|| {
+            manifest
+                .map(str::to_owned)
+                .or_else(|| package.map(str::to_owned))
+        })
 }
 
 /// The publisher to carry: a `resources.pri`

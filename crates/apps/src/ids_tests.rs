@@ -6,9 +6,8 @@
 use crate::fakes::{FakeFeatureSource, FakeRegistrySource, FakeStoreSource};
 use crate::{
     ChocolateyApp, ChocolateyListing, ChocolateySource, RegistryEntry, ScoopApp, ScoopListing,
-    ScoopSource, SteamGame, SteamListing, SteamSource, StoreManifest, StorePackage,
-    WindowsFeature, scan_chocolatey, scan_features, scan_registry, scan_scoop, scan_steam,
-    scan_store,
+    ScoopSource, SteamGame, SteamListing, SteamSource, StoreManifest, StorePackage, WindowsFeature,
+    scan_chocolatey, scan_features, scan_registry, scan_scoop, scan_steam, scan_store,
 };
 use upkeepme_core::app::{RegistryHive, RegistryKeyRef, RegistryView, UninstallerType};
 
@@ -164,7 +163,11 @@ fn joining_every_fake_source_gives_no_duplicate_ids() {
     joined.extend(features.apps);
 
     // Every source contributed at least one app.
-    assert_eq!(joined.len(), 9, "registry 2, store 1, steam 2, scoop 2, choco 1, features 1");
+    assert_eq!(
+        joined.len(),
+        9,
+        "registry 2, store 1, steam 2, scoop 2, choco 1, features 1"
+    );
     for expected in [
         "Steam",
         "Steam App 10",
@@ -179,9 +182,7 @@ fn joining_every_fake_source_gives_no_duplicate_ids() {
         );
     }
     assert!(
-        joined
-            .iter()
-            .any(|app| app.id.contains("{REGISTRY1}")),
+        joined.iter().any(|app| app.id.contains("{REGISTRY1}")),
         "registry IDs are full key paths"
     );
 

@@ -1900,14 +1900,11 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
             // cleared. Unregistered folders in the second
             // list never change this: they only fill in.
             if !merged.registry_keys.is_empty() {
-                let contributors: Vec<&(String, Option<String>, bool, bool, bool, bool)> =
-                    merged
-                        .registry_keys
-                        .iter()
-                        .filter_map(|key| {
-                            owners.iter().find(|(subkey, ..)| subkey == &key.subkey)
-                        })
-                        .collect();
+                let contributors: Vec<&(String, Option<String>, bool, bool, bool, bool)> = merged
+                    .registry_keys
+                    .iter()
+                    .filter_map(|key| owners.iter().find(|(subkey, ..)| subkey == &key.subkey))
+                    .collect();
                 if contributors.len() == merged.registry_keys.len() {
                     // Both Store-only flags are ORs: any
                     // contributor's flag survives the merge.
@@ -2007,8 +2004,14 @@ fn protected_never_unlock_and_external_content_unknown_survive_a_merge_from_eith
     donor.external_content_unknown = true;
     let merged = merge_into_base(vec![base], vec![donor]);
     assert_eq!(merged.len(), 1);
-    assert!(merged[0].protected_never_unlock, "donor's never-unlock flag survives");
-    assert!(merged[0].external_content_unknown, "donor's cannot-tell flag survives");
+    assert!(
+        merged[0].protected_never_unlock,
+        "donor's never-unlock flag survives"
+    );
+    assert!(
+        merged[0].external_content_unknown,
+        "donor's cannot-tell flag survives"
+    );
 
     let mut base = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
     let mut donor = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
@@ -2016,8 +2019,14 @@ fn protected_never_unlock_and_external_content_unknown_survive_a_merge_from_eith
     base.external_content_unknown = true;
     let merged = merge_into_base(vec![base], vec![donor]);
     assert_eq!(merged.len(), 1);
-    assert!(merged[0].protected_never_unlock, "base's never-unlock flag survives");
-    assert!(merged[0].external_content_unknown, "base's cannot-tell flag survives");
+    assert!(
+        merged[0].protected_never_unlock,
+        "base's never-unlock flag survives"
+    );
+    assert!(
+        merged[0].external_content_unknown,
+        "base's cannot-tell flag survives"
+    );
 }
 
 #[test]

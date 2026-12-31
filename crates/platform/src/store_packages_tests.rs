@@ -4,8 +4,8 @@
 //! itself is covered by the read-only `real_` test.
 
 use crate::store_packages::{
-    ManifestEvidence, choose_display_name, choose_publisher, display_icon_path, ms_resource_candidates,
-    parse_manifest, pri_text_from_buffer, read_manifest,
+    ManifestEvidence, choose_display_name, choose_publisher, display_icon_path,
+    ms_resource_candidates, parse_manifest, pri_text_from_buffer, read_manifest,
 };
 use crate::test_support::TempTree;
 use std::path::{Path, PathBuf};

@@ -176,7 +176,11 @@ fn an_app_folder_named_scoop_is_skipped_like_scoop_export() {
     let result = enumerate(&tree);
     assert!(result.installed);
     assert_eq!(
-        result.apps.iter().map(|app| app.name.as_str()).collect::<Vec<_>>(),
+        result
+            .apps
+            .iter()
+            .map(|app| app.name.as_str())
+            .collect::<Vec<_>>(),
         vec!["acme"]
     );
     assert!(result.problems.is_empty());
@@ -207,14 +211,7 @@ fn a_missing_scoop_cmd_shim_still_tries_scoop_ps1() {
     let profile = as_str(&joined(&tree, "Profile"));
     let program_data = as_str(&joined(&tree, "ProgramData"));
     let shims = as_str(&joined(&tree, r"Custom\scoop\shims"));
-    let result = enumerate_scoop_from(
-        &profile,
-        Some(&program_data),
-        None,
-        None,
-        &[shims],
-        &no_env,
-    );
+    let result = enumerate_scoop_from(&profile, Some(&program_data), None, None, &[shims], &no_env);
     assert!(result.installed);
     assert_eq!(
         result.user_root.as_deref(),

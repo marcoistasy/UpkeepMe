@@ -132,7 +132,10 @@ fn a_bin_style_name_with_a_separator_is_named_after_its_parent() {
     tree.exe(r"PF\Squirrel\app-1.2.3\x.exe");
     tree.exe(r"PF\Tool\app2\tool.exe");
     let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
-    assert_eq!(names(&result), vec!["Squirrel".to_owned(), "Tool".to_owned()]);
+    assert_eq!(
+        names(&result),
+        vec!["Squirrel".to_owned(), "Tool".to_owned()]
+    );
     let squirrel = result
         .apps
         .iter()
@@ -243,11 +246,7 @@ fn an_icon_with_a_trailing_index_skips_its_folder_not_the_first_word() {
     tree.exe(r"PF\Foo\foo.exe");
     tree.exe(r"PF\Other\other.exe");
     let icon = format!("{}\\foo.exe,0", tree.path(r"PF\Foo"));
-    let result = scan_directories(
-        &[tree.path(r"PF")],
-        &[app_with_icon(icon)],
-        &never_cancel(),
-    );
+    let result = scan_directories(&[tree.path(r"PF")], &[app_with_icon(icon)], &never_cancel());
     assert_eq!(names(&result), vec!["Other".to_owned()]);
 }
 
@@ -274,24 +273,15 @@ fn icon_directory_expands_variables_before_taking_the_parent() {
         _ => None,
     };
     assert_eq!(
-        crate::directory::icon_directory_with_env(
-            r"%PFROOT%\Foo\foo.exe,0",
-            &lookup
-        ),
+        crate::directory::icon_directory_with_env(r"%PFROOT%\Foo\foo.exe,0", &lookup),
         Some(r"C:\Program Files\Foo".to_owned())
     );
     assert_eq!(
-        crate::directory::icon_directory_with_env(
-            r#""%PFROOT%\Foo\foo.exe,-101""#,
-            &lookup
-        ),
+        crate::directory::icon_directory_with_env(r#""%PFROOT%\Foo\foo.exe,-101""#, &lookup),
         Some(r"C:\Program Files\Foo".to_owned())
     );
     assert_eq!(
-        crate::directory::icon_directory_with_env(
-            r"%UNKNOWN%\Foo\foo.exe,0",
-            &lookup
-        ),
+        crate::directory::icon_directory_with_env(r"%UNKNOWN%\Foo\foo.exe,0", &lookup),
         Some(r"%UNKNOWN%\Foo".to_owned()),
         "an unknown variable is left as written"
     );
