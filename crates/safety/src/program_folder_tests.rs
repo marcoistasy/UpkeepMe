@@ -17,7 +17,9 @@ use crate::program_folder::{
     check_program_folder_for_test,
 };
 use crate::program_folder_content::ContentRefusal;
-use crate::program_folder_recycle::{ProgramFolderError, record_error, recycle_program_folder};
+use crate::program_folder_recycle::{
+    ProgramFolderError, record_error, recycle_program_folder, recycle_program_folder_with_recycle,
+};
 use crate::removal::{OwnerCheck, OwnerGuard, RemovalError, RemovalKind, RemovalOutcome};
 use crate::test_support::TempTree;
 use crate::{RefusalReason, SystemLocations};
@@ -1089,6 +1091,44 @@ fn recycle_keeps_a_folder_when_an_app_is_registered_during_the_walk() {
             | ProgramFolderError::Refused(ProgramFolderRefusal::InventoryChanged { .. })
     ));
     assert!(fx.exists(r"Vendor\App"), "folder must be kept");
+}
+
+#[test]
+fn a_failed_recycle_call_keeps_the_program_folder_and_logs_failed() {
+    // The recycle call itself fails after every check passes.
+    // The folder must be kept: no fallback to permanent
+    // deletion, and the failure must be logged as `failed`
+    // with the permission's path.
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Vendor\App");
+    fx.file(r"Vendor\App\app.exe", "app");
+    let permission = check(
+        &fx,
+        &folder,
+        ProgramFolderClaim::Orphan,
+        &FakeInventory::new(),
+    )
+    .expect("orphan must be permitted");
+    let failing = |path: &str, _snapshot: &platform::PathSnapshot| {
+        Err(PlatformError::with_code("recycle", path, 5))
+    };
+    let err = recycle_program_folder_with_recycle(
+        &fx.ctx,
+        permission,
+        OwnerGuard::NoOwner,
+        &|| false,
+        &failing,
+    )
+    .expect_err("a failed recycle call must surface as an error");
+    assert!(
+        matches!(err, ProgramFolderError::Removal(RemovalError::Platform(_))),
+        "a failed recycle call must surface as a platform error, got {err:?}"
+    );
+    assert!(fx.exists(r"Vendor\App"), "folder must be kept");
+    let read = read_log(fx.ctx.log_path()).expect("read back the failure record");
+    assert_eq!(read.records.len(), 1);
+    assert_eq!(read.records[0].action, LogAction::Failed);
+    assert_eq!(read.records[0].path, folder);
 }
 
 #[test]

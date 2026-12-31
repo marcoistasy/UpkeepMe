@@ -2,8 +2,9 @@
 # through the `platform` primitives. The door's work lives in
 # `crates/safety/src/removal_impl.rs` (the two functions that
 # call the primitives, each with the allow), and the
-# program-folder recycle in `program_folder_recycle.rs` (its one
-# function that calls `platform::recycle`, with the allow), and
+# program-folder recycle in `program_folder_recycle.rs` (its
+# production shim that passes `platform::recycle`, with the
+# allow), and
 # `crates/safety/src/op_log_write.rs` (the one rename allowed,
 # the log rotation in `rotate_if_needed`).
 # Tests build and clean up fixtures in folders they created, so

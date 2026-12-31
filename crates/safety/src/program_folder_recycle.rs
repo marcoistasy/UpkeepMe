@@ -89,14 +89,33 @@ impl From<platform::PlatformError> for ProgramFolderError {
 /// minted the permission, and only then is the folder
 /// walked and recycled as one shell item. Exactly one
 /// operation-log record is written, by this function.
+/// The production recycle: [`recycle_program_folder_with_recycle`]
+/// with the real `platform::recycle`.
+#[allow(clippy::disallowed_methods)]
 pub fn recycle_program_folder(
     ctx: &RemovalContext,
     permission: ProgramFolderPermission,
     owner: OwnerGuard<'_>,
     cancel: &dyn CancelSignal,
 ) -> Result<RemovalOutcome, ProgramFolderError> {
+    recycle_program_folder_with_recycle(ctx, permission, owner, cancel, &platform::recycle)
+}
+
+/// [`recycle_program_folder`] with the recycle call supplied,
+/// as [`crate::removal_impl::remove_recycle_inner`] takes it:
+/// production passes `platform::recycle`, and a test can make
+/// the call fail deterministically to prove there is no
+/// fallback to permanent deletion. The logging is identical
+/// either way.
+pub(crate) fn recycle_program_folder_with_recycle(
+    ctx: &RemovalContext,
+    permission: ProgramFolderPermission,
+    owner: OwnerGuard<'_>,
+    cancel: &dyn CancelSignal,
+    recycle: &dyn Fn(&str, &platform::PathSnapshot) -> Result<String, platform::PlatformError>,
+) -> Result<RemovalOutcome, ProgramFolderError> {
     let permission_path = permission.path().to_owned();
-    let result = recycle_program_folder_inner(ctx, permission, owner, cancel);
+    let result = recycle_program_folder_inner(ctx, permission, owner, cancel, recycle);
     match result {
         Ok(mut outcome) => {
             outcome.log_written = ctx.record_operation(
@@ -122,6 +141,7 @@ fn recycle_program_folder_inner(
     permission: ProgramFolderPermission,
     owner: OwnerGuard<'_>,
     cancel: &dyn CancelSignal,
+    recycle: &dyn Fn(&str, &platform::PathSnapshot) -> Result<String, platform::PlatformError>,
 ) -> Result<RemovalOutcome, ProgramFolderError> {
     let path = permission.path().to_owned();
     let snapshot = permission.snapshot().clone();
@@ -171,7 +191,11 @@ fn recycle_program_folder_inner(
         }
         .into());
     }
-    let recycled_to = platform::recycle(&root_snapshot.path, &root_snapshot)?;
+    // No fallback: if the recycle call fails, this returns
+    // the error and the folder stays. `recycle` is a parameter
+    // only so a test can make it fail deterministically; the
+    // production caller passes `platform::recycle`.
+    let recycled_to = recycle(&root_snapshot.path, &root_snapshot)?;
     Ok(RemovalOutcome {
         path: root_snapshot.path,
         kind: RemovalKind::Recycle,
