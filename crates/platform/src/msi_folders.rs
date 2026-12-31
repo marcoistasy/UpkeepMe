@@ -27,7 +27,7 @@ use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificL
 use windows::core::PWSTR;
 
 use crate::error::PlatformError;
-use crate::registry_apps::{OwnedKey, RegistryHive, open_key, subkey_names};
+use crate::registry_apps::{OwnedKey, RegistryHive, open_key, read_string_value, subkey_names};
 use crate::store_packages::current_user_sid;
 
 const USER_DATA: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData";
@@ -118,6 +118,36 @@ pub fn msi_product_files(
         }
     }
     Ok(files)
+}
+
+/// The icon Windows Installer keeps for a product, as written,
+/// so it may hold variables. Windows shows it in Settings, but
+/// most MSI entries do not repeat it as `DisplayIcon`. BCU asks
+/// for the same value as `INSTALLPROPERTY_PRODUCTICON`.
+///
+/// It is under `SOFTWARE\Classes\Installer\Products` for this
+/// PC's installs and `SOFTWARE\Microsoft\Installer\Products`
+/// for the user's own.
+pub fn msi_product_icon(code: &str) -> Option<String> {
+    let packed = packed_product_code(code)?;
+    [
+        (
+            RegistryHive::LocalMachine,
+            r"SOFTWARE\Classes\Installer\Products",
+        ),
+        (
+            RegistryHive::CurrentUser,
+            r"SOFTWARE\Microsoft\Installer\Products",
+        ),
+    ]
+    .into_iter()
+    .find_map(|(hive, root)| {
+        let path = format!(r"{root}\{packed}");
+        let key = open_key(hive, &path, KEY_READ | KEY_WOW64_64KEY, &path).ok()??;
+        read_string_value(&key, Some("ProductIcon"), &path)
+            .ok()?
+            .filter(|icon| !icon.trim().is_empty())
+    })
 }
 
 /// Every text value of `key`. A value that cannot be read, or

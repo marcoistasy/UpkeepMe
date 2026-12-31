@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use upkeepme_core::app::{KnownOrUnknown, SizeSource};
+use upkeepme_core::app::{App, AppSource, KnownOrUnknown, SizeSource};
 
 use crate::engine::cache::{CacheStore, Inventory};
 use crate::engine::icons::{IconImage, IconJob};
@@ -512,6 +512,9 @@ fn real_scan_time_to_the_first_rows_with_and_without_a_saved_list() {
                     .count(),
             );
         }
+        for (reason, count) in missing_icons(&apps, &with_icon) {
+            println!("  no icon, {reason}: {count}");
+        }
         for problem in problems(&updates) {
             // Without its target, which may name an app.
             println!("  problem in {}: {}", problem.source, problem.reason);
@@ -524,13 +527,55 @@ fn real_scan_time_to_the_first_rows_with_and_without_a_saved_list() {
     }
 }
 
+/// Why visible registry apps have no icon, as counts.
+fn missing_icons(
+    apps: &[App],
+    with_icon: &HashSet<&str>,
+) -> std::collections::BTreeMap<String, usize> {
+    let mut reasons = std::collections::BTreeMap::new();
+    let lookup = |name: &str| std::env::var(name).ok();
+    for app in apps.iter().filter(|app| {
+        app.source == AppSource::Registry
+            && !app.system_component
+            && !app.is_update
+            && !with_icon.contains(app.id.as_str())
+    }) {
+        let named = app
+            .icon_source
+            .as_known()
+            .and_then(|raw| crate::engine::icons::parse_icon_source(raw, &lookup));
+        let why = match &named {
+            None => "none named".to_owned(),
+            Some((path, _)) => {
+                let path = std::path::Path::new(path);
+                let kind = path
+                    .extension()
+                    .and_then(|kind| kind.to_str())
+                    .unwrap_or("no extension");
+                match std::fs::File::open(path) {
+                    Ok(_) => format!("file opens but gives none ({kind})"),
+                    Err(err) => format!("file cannot be opened ({kind}, {})", err.kind()),
+                }
+            }
+        };
+        let folder = if app.install_folder.is_known() {
+            "folder known"
+        } else {
+            "folder unknown"
+        };
+        *reasons
+            .entry(format!("{:?}, {folder}, {why}", app.uninstaller_type))
+            .or_default() += 1;
+    }
+    reasons
+}
+
 #[test]
 fn details_are_filled_before_the_folder_scan_and_never_overwrite() {
+    let mut with_own_icon = registry_app("b", "Beta", Some(r"C:\Apps\Beta"));
+    with_own_icon.icon_source = KnownOrUnknown::known(r"C:\own.ico".to_owned());
     let mut inputs = inputs();
-    inputs.registry = found(vec![
-        registry_app("a", "Alpha", None),
-        registry_app("b", "Beta", Some(r"C:\Apps\Beta")),
-    ]);
+    inputs.registry = found(vec![registry_app("a", "Alpha", None), with_own_icon]);
     let day = std::time::UNIX_EPOCH + Duration::from_secs(86_400 * 20_000);
     inputs.details = Arc::new(move |apps, _| {
         apps.iter()
@@ -538,6 +583,7 @@ fn details_are_filled_before_the_folder_scan_and_never_overwrite() {
                 let details = crate::engine::details::FoundDetails {
                     install_folder: Some(r"C:\Found".to_owned()),
                     install_date: Some(day),
+                    icon_source: Some(r"C:\found.ico".to_owned()),
                 };
                 (app.id.clone(), details)
             })
@@ -560,6 +606,9 @@ fn details_are_filled_before_the_folder_scan_and_never_overwrite() {
     assert_eq!(folder(0), Some(r"C:\Found"));
     assert_eq!(folder(1), Some(r"C:\Apps\Beta"), "a known folder is kept");
     assert_eq!(apps[0].install_date.as_known(), Some(&day));
+    let icon = |index: usize| apps[index].icon_source.as_known().map(String::as_str);
+    assert_eq!(icon(0), Some(r"C:\found.ico"));
+    assert_eq!(icon(1), Some(r"C:\own.ico"), "a known icon is kept");
     let seen = seen.lock().expect("list");
     assert_eq!(seen[0].as_deref(), Some(r"C:\Found"), "the scan saw it too");
 }

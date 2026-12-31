@@ -74,6 +74,11 @@ fn real_installer_files_are_read_without_error() {
         .collect();
     let started = std::time::Instant::now();
     let files = msi_product_files(&codes, &|| false).expect("read the component list");
+    let icons = codes
+        .iter()
+        .filter(|code| crate::msi_product_icon(code).is_some())
+        .count();
+    println!("real installer icons: {icons} of {} products", codes.len());
     println!(
         "real installer files took {:?}: {} products asked, {} with files, {} files",
         started.elapsed(),

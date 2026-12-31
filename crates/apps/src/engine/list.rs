@@ -117,6 +117,11 @@ pub(super) fn fill_details(apps: &mut [App], found: &HashMap<String, FoundDetail
         {
             app.install_date = KnownOrUnknown::known(date);
         }
+        if let Some(icon) = &details.icon_source
+            && !app.icon_source.is_known()
+        {
+            app.icon_source = KnownOrUnknown::known(icon.clone());
+        }
     }
 }
 

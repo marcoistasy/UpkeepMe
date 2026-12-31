@@ -89,7 +89,7 @@ pub use file_identity::{
 };
 pub use final_path::{ResolvedPath, final_path, is_link, resolve_safe};
 pub use icon::{IconImage, extract_icon, load_image};
-pub use msi_folders::{local_day, msi_product_files, packed_product_code};
+pub use msi_folders::{local_day, msi_product_files, msi_product_icon, packed_product_code};
 pub use recycle::recycle;
 pub use registry_apps::{
     RegistryHive, RegistryView, StorePackageRecord, UninstallEntryRecord, UninstallEntryState,

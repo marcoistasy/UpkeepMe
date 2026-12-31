@@ -350,6 +350,15 @@ Fixed from it:
    uninstaller's or folder's creation date, as in BCU.
 3. **Photos** is listed.
 4. **Quotes** around an install folder are removed.
+5. **MSI icons.** Most MSI entries have no `DisplayIcon`;
+   Windows Installer keeps the icon under its own product key
+   (`platform::msi_product_icon`). The real scan test now says
+   why an icon is missing, without names.
+
+After fixes 1 to 4, on the user's PC (debug build): first
+rows 0.11 s, or 0.02 s with a saved list; whole scan 1.6 s;
+Store 48, Windows Features 12, no folder listed as "Not
+registered", 0 problems.
 
 For Phase 4: a folder from `engine/details.rs` is inferred.
 It may stop a folder from being called unregistered, but must

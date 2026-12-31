@@ -1,5 +1,5 @@
-//! Details an app's own entry leaves out: its install folder
-//! and its install date. They are looked up before the folder
+//! Details an app's own entry leaves out: its install folder,
+//! its install date and its icon. They are looked up before the folder
 //! scan, so an installed app's folder is never listed a second
 //! time as an app nobody registered.
 //!
@@ -26,13 +26,22 @@ use super::sizes::is_on_local_drive;
 pub struct FoundDetails {
     pub install_folder: Option<String>,
     pub install_date: Option<SystemTime>,
+    /// A `DisplayIcon` value, not yet checked or loaded.
+    pub icon_source: Option<String>,
 }
 
 pub(crate) type Lookup<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// The product code of an MSI entry without a folder.
 pub(crate) fn product_code_without_folder(app: &App) -> Option<&str> {
-    if app.install_folder.is_known() || app.uninstaller_type != UninstallerType::Msiexec {
+    (!app.install_folder.is_known())
+        .then(|| product_code(app))
+        .flatten()
+}
+
+/// The product code of an MSI entry.
+pub(crate) fn product_code(app: &App) -> Option<&str> {
+    if app.uninstaller_type != UninstallerType::Msiexec {
         return None;
     }
     app.registry_keys
@@ -122,6 +131,9 @@ pub(crate) fn find_details(
                 .as_ref()
                 .or(app.install_folder.as_known());
             details.install_date = created(app, folder, lookup);
+        }
+        if !app.icon_source.is_known() {
+            details.icon_source = product_code(app).and_then(platform::msi_product_icon);
         }
         if details != FoundDetails::default() {
             found.insert(app.id.clone(), details);
