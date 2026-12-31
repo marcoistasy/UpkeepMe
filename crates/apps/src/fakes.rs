@@ -163,32 +163,35 @@ impl StorePackageSource for FakeStoreSource {
 
 /// Windows Features supplied by the test.
 pub(crate) struct FakeFeatureSource {
-    features: HashMap<String, WindowsFeature>,
+    features: Vec<WindowsFeature>,
+    listing_error: Option<String>,
 }
 
 impl FakeFeatureSource {
     pub(crate) fn with_features(features: Vec<WindowsFeature>) -> Self {
-        let mut source = Self {
-            features: HashMap::new(),
-        };
-        for feature in features {
-            source
-                .features
-                .insert(feature.feature_name.clone(), feature);
+        Self {
+            features,
+            listing_error: None,
         }
-        source
+    }
+
+    /// Make the feature listing itself fail.
+    pub(crate) fn listing_error(mut self, reason: &str) -> Self {
+        self.listing_error = Some(reason.to_owned());
+        self
     }
 }
 
 impl WindowsFeatureSource for FakeFeatureSource {
-    fn feature_names(&self) -> Result<Vec<String>, ScanProblem> {
-        Ok(self.features.keys().cloned().collect())
-    }
-
-    fn read_feature(&self, feature_name: &str) -> Result<WindowsFeature, ScanProblem> {
-        self.features.get(feature_name).cloned().ok_or_else(|| {
-            ScanProblem::new("features", feature_name, "feature not present in fake")
-        })
+    fn listing(&self) -> Result<Vec<WindowsFeature>, ScanProblem> {
+        if let Some(reason) = &self.listing_error {
+            return Err(ScanProblem::new(
+                "features",
+                "Win32_OptionalFeature",
+                reason.clone(),
+            ));
+        }
+        Ok(self.features.clone())
     }
 }
 

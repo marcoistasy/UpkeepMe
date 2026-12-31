@@ -4,9 +4,9 @@
 //! written anywhere.
 
 use crate::{
-    HiddenStoreReason, PlatformChocolateySource, PlatformRegistrySource, PlatformScoopSource,
-    PlatformSteamSource, PlatformStoreSource, scan_chocolatey, scan_registry, scan_scoop,
-    scan_steam, scan_store,
+    HiddenStoreReason, PlatformChocolateySource, PlatformFeatureSource, PlatformRegistrySource,
+    PlatformScoopSource, PlatformSteamSource, PlatformStoreSource, scan_chocolatey, scan_features,
+    scan_registry, scan_scoop, scan_steam, scan_store,
 };
 use std::time::Instant;
 use upkeepme_core::merge::{merge_into_base, merge_registry_entries};
@@ -83,6 +83,31 @@ fn real_chocolatey_counts() {
             scanned.problems.is_empty(),
             "not installed means no apps and no problems"
         );
+    }
+}
+
+#[test]
+fn real_windows_features_counts() {
+    // Read-only. Counts only, never feature names.
+    // This PC has no `wbemcomn.dll`, so the WMI query
+    // is a problem here (proved in the platform real
+    // test); the scan must still complete and report
+    // it, never hang and never pretend there are no
+    // features.
+    let start = Instant::now();
+    let scanned = scan_features(&PlatformFeatureSource);
+    println!(
+        "real Windows Features scan took {:?}: apps {}, problems {}",
+        start.elapsed(),
+        scanned.apps.len(),
+        scanned.problems.len()
+    );
+    assert!(
+        scanned.apps.is_empty() || !scanned.problems.is_empty(),
+        "a failed query is a problem, not an empty success"
+    );
+    if scanned.problems.is_empty() {
+        assert!(!scanned.apps.is_empty(), "enabled features list");
     }
 }
 

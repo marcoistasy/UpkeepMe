@@ -21,11 +21,13 @@ use upkeepme_core::app::{
 };
 
 pub mod chocolatey_source;
+pub mod features_source;
 pub mod registry_source;
 pub mod scoop_source;
 pub mod steam_source;
 pub mod store_source;
 pub use chocolatey_source::PlatformChocolateySource;
+pub use features_source::PlatformFeatureSource;
 pub use registry_source::PlatformRegistrySource;
 pub use scoop_source::PlatformScoopSource;
 pub use steam_source::PlatformSteamSource;
@@ -35,6 +37,8 @@ pub use store_source::PlatformStoreSource;
 mod chocolatey_tests;
 #[cfg(test)]
 pub(crate) mod fakes;
+#[cfg(test)]
+mod features_tests;
 #[cfg(test)]
 mod real_tests;
 #[cfg(test)]
@@ -237,10 +241,11 @@ pub struct WindowsFeature {
     pub version: Option<String>,
 }
 
-/// Windows Features, read one at a time.
+/// Windows Features, read as one WMI listing. A
+/// failed or timed-out query is one problem; there
+/// is no partial list to fall back on.
 pub trait WindowsFeatureSource: Send + Sync {
-    fn feature_names(&self) -> Result<Vec<String>, ScanProblem>;
-    fn read_feature(&self, feature_name: &str) -> Result<WindowsFeature, ScanProblem>;
+    fn listing(&self) -> Result<Vec<WindowsFeature>, ScanProblem>;
 }
 
 /// One Steam game, as read from its `appmanifest_*.acf`.
@@ -504,6 +509,53 @@ pub fn scan_chocolatey(source: &dyn ChocolateySource) -> ScanResult {
         ));
     }
     result
+}
+
+/// Scan Windows Features through `source`: enabled
+/// features only, as BCU's `WindowsFeatureFactory`
+/// does, with the Dism commands from `DismTools`.
+/// A failed query is one problem, not an empty list.
+/// The query itself is bounded by `platform`'s
+/// 40-second limit on a worker thread.
+pub fn scan_features(source: &dyn WindowsFeatureSource) -> ScanResult {
+    let mut result = ScanResult::default();
+    let features = match source.listing() {
+        Ok(features) => features,
+        Err(problem) => {
+            result.problems.push(problem);
+            return result;
+        }
+    };
+    for feature in features.into_iter().filter(|feature| feature.installed) {
+        result.apps.push(app_from_windows_feature(&feature));
+    }
+    result
+}
+
+fn app_from_windows_feature(feature: &WindowsFeature) -> App {
+    let rating_id = format!("WindowsFeature_{}", feature.feature_name);
+    let name = feature
+        .display_name
+        .as_deref()
+        .filter(|display| !display.trim().is_empty())
+        .map(|display| KnownOrUnknown::known(display.trim().to_owned()))
+        .unwrap_or_else(|| KnownOrUnknown::known(feature.feature_name.trim().to_owned()));
+    let mut app = App::from_source(AppSource::WindowsFeature, &rating_id, name);
+    app.rating_id = Some(rating_id);
+    app.uninstaller_type = UninstallerType::WindowsFeature;
+    app.publisher = KnownOrUnknown::known("Microsoft Corporation".to_owned());
+    // Port of `DismTools.GetDismUninstallString`:
+    // `/quiet` goes after `/norestart` for the quiet
+    // command only.
+    app.uninstall_command = KnownOrUnknown::known(format!(
+        "Dism.exe /norestart /online /disable-feature /featurename=\"{}\"",
+        feature.feature_name
+    ));
+    app.quiet_command = KnownOrUnknown::known(format!(
+        "Dism.exe /norestart /quiet /online /disable-feature /featurename=\"{}\"",
+        feature.feature_name
+    ));
+    app
 }
 
 fn app_from_chocolatey_package(package: &ChocolateyApp, executable: Option<&str>) -> App {

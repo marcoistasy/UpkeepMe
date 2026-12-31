@@ -10,6 +10,7 @@
 pub mod chocolatey;
 pub mod delete_entry;
 pub mod error;
+pub mod features;
 pub mod file_identity;
 pub mod final_path;
 pub mod json;
@@ -31,6 +32,9 @@ mod chocolatey_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod delete_recycle_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod features_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod file_identity_tests;
@@ -62,6 +66,9 @@ mod test_support;
 pub use chocolatey::{ChocolateyAppRecord, ChocolateyEnumeration, enumerate_chocolatey};
 pub use delete_entry::delete_entry;
 pub use error::PlatformError;
+pub use features::{
+    FEATURE_QUERY_TIMEOUT, WindowsFeatureRecord, feature_from_state, list_windows_features,
+};
 pub use file_identity::{
     FileIdentity, IdentityEntry, PathSnapshot, snapshot, snapshot_still_matches,
 };

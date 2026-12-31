@@ -121,7 +121,7 @@ pub fn enumerate_scoop_from(
         seen_roots.push(key);
         apps.extend(read_root_apps(&root, global, &mut problems));
     }
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps.sort_by_key(|app| app.name.to_lowercase());
     ScoopEnumeration {
         installed: true,
         user_root: Some(user_root),
@@ -150,7 +150,7 @@ fn root_from_shim(path_entries: &[String]) -> Option<String> {
     for executable in ["scoop.cmd", "scoop.ps1"] {
         let found = path_entries.iter().find_map(|entry| {
             let candidate = Path::new(entry).join(executable);
-            candidate.is_file().then(|| candidate)
+            candidate.is_file().then_some(candidate)
         })?;
         let shims = found.parent()?;
         let root = shims.parent()?;

@@ -12,7 +12,7 @@ fn joined(tree: &TempTree, parts: &str) -> PathBuf {
     std::path::Path::new(tree.root()).join(parts)
 }
 
-fn as_str(path: &PathBuf) -> String {
+fn as_str(path: &std::path::Path) -> String {
     path.to_str().expect("temp path").to_owned()
 }
 

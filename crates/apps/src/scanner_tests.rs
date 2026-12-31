@@ -320,11 +320,10 @@ fn the_feature_fake_returns_an_installed_feature() {
         installed: true,
         version: Some("2.0".to_owned()),
     }]);
-    let feature = source
-        .read_feature("AcmeFeature")
-        .expect("feature must read");
-    assert!(feature.installed);
-    assert_eq!(feature.version.as_deref(), Some("2.0"));
+    let features = source.listing().expect("features must read");
+    assert_eq!(features.len(), 1);
+    assert!(features[0].installed);
+    assert_eq!(features[0].version.as_deref(), Some("2.0"));
 }
 
 #[test]

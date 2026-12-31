@@ -156,7 +156,7 @@ pub fn enumerate_steam_games(steam_root: &str) -> SteamEnumeration {
             if vdf_path.exists() {
                 problems.push(PlatformError::new(
                     "read Steam libraryfolders",
-                    vdf_path.to_string_lossy().to_owned(),
+                    vdf_path.to_string_lossy().into_owned(),
                 ));
             }
             continue;
@@ -249,7 +249,7 @@ fn read_game_manifest(
     app_id: u32,
     steamapps: &Path,
 ) -> Result<(SteamGameRecord, Option<PlatformError>), PlatformError> {
-    let target = file.to_string_lossy().to_owned();
+    let target = file.to_string_lossy().into_owned();
     let text = std::fs::read_to_string(file)
         .map_err(|_| PlatformError::new("read Steam game manifest", target.clone()))?;
     let manifest = parse_appmanifest(&text);
@@ -334,13 +334,9 @@ fn manifest_value(text: &str, key: &str) -> Option<String> {
             continue;
         };
         let after_key = &line[at + quoted.len()..];
-        let Some(first_quote) = after_key.find('"') else {
-            return None;
-        };
+        let first_quote = after_key.find('"')?;
         let value_start = first_quote + 1;
-        let Some(end) = after_key[value_start..].find('"') else {
-            return None;
-        };
+        let end = after_key[value_start..].find('"')?;
         let value = after_key[value_start..value_start + end].trim();
         return (!value.is_empty()).then(|| value.to_owned());
     }
