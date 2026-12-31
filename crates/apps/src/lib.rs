@@ -254,6 +254,11 @@ fn size_from_registry(raw: Option<String>) -> KnownOrUnknown<SizeValue> {
             "EstimatedSize value {raw:?} is negative and does not fit a DWORD"
         ));
     };
+    if kilobytes == 0 {
+        return KnownOrUnknown::unknown(format!(
+            "EstimatedSize value {raw:?} is 0, which is not a measured size"
+        ));
+    }
     match kilobytes.checked_mul(1024) {
         Some(bytes) => KnownOrUnknown::known(SizeValue {
             bytes,

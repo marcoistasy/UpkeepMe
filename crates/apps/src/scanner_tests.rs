@@ -156,6 +156,25 @@ fn estimated_size_is_kilobytes_from_the_registry_and_bad_values_are_unknown() {
 }
 
 #[test]
+fn an_estimated_size_of_zero_is_unknown_not_zero_bytes() {
+    let result = scan(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{ZERO}"),
+        Some("Zero Size"),
+        Some("0"),
+        None,
+    )]);
+    assert!(
+        !result.apps[0].size.is_known(),
+        "EstimatedSize 0 is unknown, not 0 bytes"
+    );
+    let reason = match &result.apps[0].size {
+        KnownOrUnknown::Unknown { reason } => reason.clone(),
+        KnownOrUnknown::Known(_) => panic!("size 0 must be unknown"),
+    };
+    assert!(reason.contains('0'), "reason: {reason}");
+}
+
+#[test]
 fn install_dates_read_yyyymmdd_then_yyyymmdd_swapped() {
     // 14 January 2025, 00:00 UTC: 1,736,812,800 seconds
     // since the epoch (1,735,689,600 for 1 January 2025,
