@@ -166,6 +166,7 @@ pub struct StorePackage {
     pub publisher: Option<String>,
     pub display_version: Option<String>,
     pub install_location: Option<String>,
+    pub icon_source: Option<String>,
     pub uninstall_command: Option<String>,
     pub is_framework: bool,
     pub is_resource_package: bool,
@@ -757,6 +758,7 @@ fn app_from_store_package(package: StorePackage) -> App {
     app.publisher = usable_name(package.publisher.as_deref())
         .map(|publisher| KnownOrUnknown::known(publisher.to_owned()))
         .unwrap_or_else(|| KnownOrUnknown::unknown("publisher could not be resolved"));
+    app.icon_source = text(package.icon_source);
     app.version = text(package.display_version);
     app.install_folder = text(package.install_location);
     app.uninstall_command = text(package.uninstall_command);

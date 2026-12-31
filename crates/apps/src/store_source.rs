@@ -74,6 +74,7 @@ impl StorePackageSource for PlatformStoreSource {
                 publisher: raw.publisher.clone(),
                 display_version: raw.display_version.clone(),
                 install_location: raw.install_location.clone(),
+                icon_source: raw.icon_source.clone(),
                 uninstall_command: None,
                 is_framework: raw.is_framework,
                 is_resource_package: raw.is_resource_package,

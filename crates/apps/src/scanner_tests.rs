@@ -293,6 +293,7 @@ fn the_store_fake_returns_a_package_and_reports_a_failing_one() {
         publisher: Some("Acme".to_owned()),
         display_version: Some("1.0.0.0".to_owned()),
         install_location: Some(r"C:\Program Files\WindowsApps\Acme.App".to_owned()),
+        icon_source: None,
         uninstall_command: None,
         is_framework: false,
         is_resource_package: false,

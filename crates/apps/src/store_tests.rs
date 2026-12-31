@@ -20,6 +20,7 @@ fn package(
         publisher: Some("Acme Corp".to_owned()),
         display_version: Some("1.0.0.0".to_owned()),
         install_location: location.map(str::to_owned),
+        icon_source: None,
         uninstall_command: None,
         is_framework: false,
         is_resource_package: false,
@@ -282,6 +283,25 @@ fn an_ms_resource_name_that_cannot_be_resolved_uses_the_package_name() {
         result.apps[0].name,
         KnownOrUnknown::known("Acme.App".to_owned()),
         "never show ms-resource: text"
+    );
+}
+
+#[test]
+fn the_icon_source_from_the_package_is_carried_on_the_app() {
+    let mut pkg = package(
+        "Acme.App",
+        Some("Acme"),
+        None,
+        Some(r"C:\Program Files\WindowsApps\Acme.App"),
+    );
+    pkg.icon_source = Some(r"C:\Program Files\WindowsApps\Acme.App\Images\Logo.png".to_owned());
+    let result = scan(vec![pkg]);
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(
+        result.apps[0].icon_source,
+        KnownOrUnknown::known(
+            r"C:\Program Files\WindowsApps\Acme.App\Images\Logo.png".to_owned()
+        )
     );
 }
 
