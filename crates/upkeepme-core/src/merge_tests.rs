@@ -3,8 +3,8 @@
 //! Mole folder veto, fill-only merging and order freedom.
 
 use crate::app::{
-    App, AppArchitecture, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView, SizeSource,
-    SizeValue, UninstallerType,
+    App, AppArchitecture, AppSource, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView,
+    SizeSource, SizeValue, UninstallerType,
 };
 use crate::merge::{
     are_related, merge_into_base, merge_registry_entries, paths_equal, registry_entries_match,
@@ -82,6 +82,24 @@ fn package(package_name: &str, name: &str, folder: Option<&str>) -> App {
     if let Some(folder) = folder {
         app.install_folder = known(folder.to_owned());
     }
+    app
+}
+
+/// A folder on disk with no registry entry, as step 3f
+/// would produce it: no registry keys, no package names,
+/// its folder is its ID.
+fn unregistered_folder(name: &str, folder: &str) -> App {
+    let mut app = App::from_package("Folder.Package_1.0.0.0_x64__folder", known(name.to_owned()));
+    app.id = folder.to_owned();
+    app.source = AppSource::Unregistered;
+    app.install_folder = known(folder.to_owned());
+    app.not_registered = true;
+    app.current_user_only = false;
+    app.package_names = Vec::new();
+    app.uninstaller_type = UninstallerType::SimpleDelete;
+    app.architecture = AppArchitecture::Unknown {
+        reason: "not detected yet".to_owned(),
+    };
     app
 }
 
@@ -699,13 +717,226 @@ fn system_and_update_flags_survive_only_when_both_entries_had_them() {
     let both_update =
         merge_registry_entries(vec![make("{A}", false, true), make("{B}", false, true)]);
     assert!(both_update[0].is_update && !both_update[0].system_component);
-    // Mixed: one system component, one update.
+    // Mixed: one system component, one update. Both
+    // entries are hidden, so the result stays hidden and
+    // keeps both flags.
     let mixed = merge_registry_entries(vec![make("{A}", true, false), make("{B}", false, true)]);
-    assert!(!mixed[0].system_component && !mixed[0].is_update);
+    assert!(mixed[0].system_component && mixed[0].is_update);
     // Visible with an update.
     let visible_and_update =
         merge_registry_entries(vec![make("{A}", false, false), make("{B}", false, true)]);
     assert!(!visible_and_update[0].system_component && !visible_and_update[0].is_update);
+}
+
+#[test]
+fn unregistered_folder_never_replaces_a_hidden_system_component() {
+    // A hidden system component merging with its own
+    // folder on disk: the folder must only fill missing
+    // details. The registered entry keeps its ID, source
+    // and system flag, and stays hidden, in both orders.
+    let make_registered = || {
+        let mut entry = app(
+            RegistryView::View64,
+            "{SYS}",
+            Some("Acme Tools"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme Tools"),
+            Some(r"C:\Apps\Acme Tools\un.exe"),
+        );
+        entry.system_component = true;
+        entry
+    };
+    let make_folder = || {
+        let mut folder = unregistered_folder("Acme Tools", r"C:\Apps\Acme Tools");
+        folder.size = known(SizeValue {
+            bytes: 4096,
+            source: SizeSource::Measured,
+        });
+        folder
+    };
+    let registered_id = make_registered().id;
+    for merged in [
+        merge_into_base(vec![make_registered()], vec![make_folder()]),
+        merge_into_base(vec![make_folder()], vec![make_registered()]),
+    ] {
+        assert_eq!(merged.len(), 1);
+        let merged = &merged[0];
+        assert_eq!(merged.id, registered_id, "registered entry keeps its ID");
+        assert_eq!(merged.source, AppSource::Registry);
+        assert!(merged.system_component, "hidden entry stays hidden");
+        assert!(!merged.is_update);
+        assert!(!merged.not_registered);
+        assert_eq!(merged.registry_keys.len(), 1);
+        assert!(merged.package_names.is_empty());
+        assert_eq!(
+            merged.uninstall_command,
+            known(r"C:\Apps\Acme Tools\un.exe".to_owned())
+        );
+        // The folder only fills what was missing: its size.
+        assert_eq!(
+            merged.size,
+            known(SizeValue {
+                bytes: 4096,
+                source: SizeSource::Measured
+            })
+        );
+    }
+}
+
+#[test]
+fn unregistered_folder_never_replaces_a_visible_registered_entry() {
+    let make_registered = || {
+        app(
+            RegistryView::View64,
+            "{VIS}",
+            Some("Acme Tools"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme Tools"),
+            Some(r"C:\Apps\Acme Tools\un.exe"),
+        )
+    };
+    let registered_id = make_registered().id;
+    for merged in [
+        merge_into_base(
+            vec![make_registered()],
+            vec![unregistered_folder("Acme Tools", r"C:\Apps\Acme Tools")],
+        ),
+        merge_into_base(
+            vec![unregistered_folder("Acme Tools", r"C:\Apps\Acme Tools")],
+            vec![make_registered()],
+        ),
+    ] {
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].id, registered_id);
+        assert_eq!(merged[0].source, AppSource::Registry);
+        assert!(!merged[0].not_registered);
+        assert_eq!(merged[0].registry_keys.len(), 1);
+    }
+}
+
+#[test]
+fn both_hidden_entries_keep_both_flags_even_when_they_differ() {
+    let make_registry = |subkey: &str, system: bool, update: bool| {
+        let mut entry = app(
+            RegistryView::View64,
+            subkey,
+            Some("Acme"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme"),
+            None,
+        );
+        entry.system_component = system;
+        entry.is_update = update;
+        entry
+    };
+    // Within the registry list: system + update keeps both.
+    let mixed = merge_registry_entries(vec![
+        make_registry("{A}", true, false),
+        make_registry("{B}", false, true),
+    ]);
+    assert_eq!(mixed.len(), 1);
+    assert!(mixed[0].system_component && mixed[0].is_update);
+    // One entry with both flags, one with only system.
+    let both_and_system = merge_registry_entries(vec![
+        make_registry("{A}", true, true),
+        make_registry("{B}", true, false),
+    ]);
+    assert!(both_and_system[0].system_component && both_and_system[0].is_update);
+    // Between lists, in both orders.
+    for merged in [
+        merge_into_base(
+            vec![make_registry("{A}", true, false)],
+            vec![make_registry("{B}", false, true)],
+        ),
+        merge_into_base(
+            vec![make_registry("{A}", false, true)],
+            vec![make_registry("{B}", true, false)],
+        ),
+    ] {
+        assert_eq!(merged.len(), 1);
+        assert!(
+            merged[0].system_component && merged[0].is_update,
+            "both hidden entries keep both flags: {merged:?}"
+        );
+    }
+}
+
+#[test]
+fn a_visible_registered_or_store_entry_makes_a_hidden_merge_visible() {
+    let make_hidden = || {
+        let mut entry = app(
+            RegistryView::View64,
+            "{HIDDEN}",
+            Some("Acme"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme"),
+            None,
+        );
+        entry.system_component = true;
+        entry
+    };
+    let visible_id = app(
+        RegistryView::View64,
+        "{VISIBLE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        None,
+    )
+    .id;
+    for merged in [
+        merge_into_base(
+            vec![make_hidden()],
+            vec![app(
+                RegistryView::View64,
+                "{VISIBLE}",
+                Some("Acme"),
+                Some("Acme Corp"),
+                Some("1.0.0"),
+                Some(r"C:\Apps\Acme"),
+                None,
+            )],
+        ),
+        merge_into_base(
+            vec![app(
+                RegistryView::View64,
+                "{VISIBLE}",
+                Some("Acme"),
+                Some("Acme Corp"),
+                Some("1.0.0"),
+                Some(r"C:\Apps\Acme"),
+                None,
+            )],
+            vec![make_hidden()],
+        ),
+    ] {
+        assert_eq!(merged.len(), 1);
+        assert!(!merged[0].system_component && !merged[0].is_update);
+        assert_eq!(merged[0].id, visible_id);
+    }
+    // A visible Store app against a hidden registry entry,
+    // in both orders.
+    let store_id = "Contoso.Acme_1.0.0.0_x64__abc".to_owned();
+    for merged in [
+        merge_into_base(
+            vec![make_hidden()],
+            vec![package(&store_id, "Acme", Some(r"C:\Apps\Acme"))],
+        ),
+        merge_into_base(
+            vec![package(&store_id, "Acme", Some(r"C:\Apps\Acme"))],
+            vec![make_hidden()],
+        ),
+    ] {
+        assert_eq!(merged.len(), 1);
+        assert!(!merged[0].system_component && !merged[0].is_update);
+        assert_eq!(merged[0].id, store_id);
+        assert_eq!(merged[0].source, AppSource::Store);
+    }
 }
 
 #[test]
@@ -1460,7 +1691,8 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
     for _ in 0..2000 {
         let size = 2 + rng.below(8);
         let mut entries: Vec<App> = Vec::new();
-        let mut owners: Vec<(String, Option<String>)> = Vec::new();
+        // (subkey, folder, system_component, is_update)
+        let mut owners: Vec<(String, Option<String>, bool, bool)> = Vec::new();
         for _ in 0..size {
             counter += 1;
             let subkey = format!("{{R{counter}}}");
@@ -1499,7 +1731,8 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
             if let Some(folder) = &folder {
                 entry.install_folder = known(folder.clone());
             }
-            owners.push((subkey, folder));
+            // Flags are recorded only after they are drawn,
+            // below, so the tuple is pushed after them.
             // One command set per entry, marked with its
             // own number in every field that is present.
             let marker = format!("set{counter}");
@@ -1529,6 +1762,7 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
             entry.system_component = rng.chance(15);
             entry.is_update = rng.chance(15);
             entry.protected = rng.chance(20);
+            owners.push((subkey, folder, entry.system_component, entry.is_update));
             entries.push(entry);
         }
 
@@ -1552,6 +1786,39 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
             } else {
                 incoming.push(entry);
             }
+        }
+        // Unregistered folders go only in the second list,
+        // against a base entry whose folder is unique, so
+        // the folder can only merge with that one entry.
+        let registry_ids: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
+        let mut folder_templates: Vec<(String, String, bool, bool)> = Vec::new();
+        for (index, entry) in entries.iter().enumerate() {
+            if index % 2 != 0 || !rng.chance(25) {
+                continue;
+            }
+            let Some(folder) = entry.install_folder.as_known().cloned() else {
+                continue;
+            };
+            if owners
+                .iter()
+                .filter(|(_, other, ..)| other.as_deref() == Some(folder.as_str()))
+                .count()
+                != 1
+            {
+                continue;
+            }
+            let name = entry
+                .name
+                .as_known()
+                .cloned()
+                .unwrap_or_else(|| "Folder App".to_owned());
+            incoming.push(unregistered_folder(&name, &folder));
+            folder_templates.push((
+                entry.registry_keys[0].subkey.clone(),
+                entry.id.clone(),
+                entry.system_component,
+                entry.is_update,
+            ));
         }
         let expected_between = merge_into_base(base.clone(), incoming.clone());
         let mut base_shuffled = base.clone();
@@ -1586,8 +1853,8 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
                 .filter_map(|key| {
                     owners
                         .iter()
-                        .find(|(subkey, _)| subkey == &key.subkey)
-                        .and_then(|(_, folder)| folder.clone())
+                        .find(|(subkey, ..)| subkey == &key.subkey)
+                        .and_then(|(_, folder, ..)| folder.clone())
                 })
                 .collect();
             folders.sort();
@@ -1617,15 +1884,85 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
                 markers.len() <= 1,
                 "merged app mixes command sets {markers:?}: {merged:?}"
             );
+            // Hidden flags: when every registry contributor
+            // is hidden, both flags are kept (OR); as soon
+            // as one contributor is visible, both are
+            // cleared. Unregistered folders in the second
+            // list never change this: they only fill in.
+            if !merged.registry_keys.is_empty() {
+                let contributors: Vec<&(String, Option<String>, bool, bool)> = merged
+                    .registry_keys
+                    .iter()
+                    .filter_map(|key| owners.iter().find(|(subkey, ..)| subkey == &key.subkey))
+                    .collect();
+                if contributors.len() == merged.registry_keys.len() {
+                    if contributors
+                        .iter()
+                        .all(|(_, _, system, update)| *system || *update)
+                    {
+                        assert_eq!(
+                            merged.system_component,
+                            contributors.iter().any(|(_, _, system, _)| *system),
+                            "both hidden: system flag must be kept: {merged:?}"
+                        );
+                        assert_eq!(
+                            merged.is_update,
+                            contributors.iter().any(|(_, _, _, update)| *update),
+                            "both hidden: update flag must be kept: {merged:?}"
+                        );
+                    } else {
+                        assert_eq!(
+                            merged.system_component,
+                            contributors.iter().all(|(_, _, system, _)| *system),
+                            "a visible contributor clears the system flag: {merged:?}"
+                        );
+                        assert_eq!(
+                            merged.is_update,
+                            contributors.iter().all(|(_, _, _, update)| *update),
+                            "a visible contributor clears the update flag: {merged:?}"
+                        );
+                    }
+                }
+            }
         }
         let mut all_keys: Vec<String> = expected
             .iter()
             .flat_map(|app| app.registry_keys.iter().map(|key| key.subkey.clone()))
             .collect();
-        let mut input_keys: Vec<String> = owners.iter().map(|(subkey, _)| subkey.clone()).collect();
+        let mut input_keys: Vec<String> =
+            owners.iter().map(|(subkey, ..)| subkey.clone()).collect();
         all_keys.sort();
         input_keys.sort();
         assert_eq!(all_keys, input_keys, "no registry key is lost");
+        // Unregistered folders in the second list never
+        // become the representative of a merged app: every
+        // app with registry keys keeps a registered ID and
+        // source. A folder's own template, when it merged
+        // with nothing else, keeps its flags exactly.
+        for merged in &expected_between {
+            if !merged.registry_keys.is_empty() {
+                assert_eq!(merged.source, AppSource::Registry, "{merged:?}");
+                assert!(!merged.not_registered, "{merged:?}");
+                assert!(
+                    registry_ids.contains(&merged.id),
+                    "merged app {merged:?} kept a non-registered ID"
+                );
+            }
+        }
+        for (subkey, id, system, update) in &folder_templates {
+            let Some(merged) = expected_between
+                .iter()
+                .find(|merged| merged.registry_keys.iter().any(|key| &key.subkey == subkey))
+            else {
+                continue;
+            };
+            if merged.registry_keys.len() == 1 {
+                assert_eq!(&merged.id, id, "folder replaced its registered entry");
+                assert_eq!(merged.source, AppSource::Registry);
+                assert_eq!(merged.system_component, *system);
+                assert_eq!(merged.is_update, *update);
+            }
+        }
     }
 }
 

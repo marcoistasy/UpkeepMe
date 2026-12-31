@@ -19,10 +19,15 @@
 //! Merging fills missing details only and never overwrites
 //! a known one; every registry key and package name from
 //! both entries is kept, a merged entry is protected
-//! if either one was, and it is a system component or
-//! update only if both entries were. A visible entry
-//! merging with a system component or update is always
-//! the one kept, whatever its richness. Both merge functions sort their
+//! if either one was. When both entries are hidden (a
+//! system component or an update), the result stays
+//! hidden and keeps both flags; when one is visible, a
+//! visible entry is always the one kept, whatever its
+//! richness, and both flags clear. An unregistered
+//! folder never replaces the entry it merges into: the
+//! registered entry (or Store app) keeps its ID, source
+//! and flags, and the folder only fills missing details.
+//! Both merge functions sort their
 //! input by a canonical key (id, name, folder) and return
 //! their result in that order, so the result does not
 //! depend on the order entries were read in. Unregistered
@@ -542,8 +547,12 @@ fn is_hidden(app: &App) -> bool {
 /// Merge `donor` into `base`, filling missing details
 /// only. Never overwrites a known value; keeps every
 /// registry key and package name from both; protected is
-/// set if either entry had it, but a system component or
-/// update only if both entries had it.
+/// set if either entry had it. When exactly one entry is
+/// an unregistered folder, the other entry's system
+/// component and update flags are kept as they were;
+/// when both are hidden, both flags are kept (either
+/// entry's); otherwise both flags survive only if both
+/// entries had them, so a visible entry clears them.
 fn merge_pair(base: &mut App, donor: &App) {
     fill(&mut base.name, &donor.name);
     fill(&mut base.publisher, &donor.publisher);
@@ -576,8 +585,28 @@ fn merge_pair(base: &mut App, donor: &App) {
     {
         base.architecture = donor.architecture.clone();
     }
-    base.is_update &= donor.is_update;
-    base.system_component &= donor.system_component;
+    // Flag rules, judged before `not_registered` is
+    // combined below. A folder has no flags of its own,
+    // so the registered entry's flags are authoritative
+    // when exactly one side is a folder.
+    let (base_system, base_update, base_folder) =
+        (base.system_component, base.is_update, base.not_registered);
+    let (donor_system, donor_update, donor_folder) = (
+        donor.system_component,
+        donor.is_update,
+        donor.not_registered,
+    );
+    let (is_update, system_component) = if base_folder && !donor_folder {
+        (donor_update, donor_system)
+    } else if donor_folder && !base_folder {
+        (base_update, base_system)
+    } else if (base_system || base_update) && (donor_system || donor_update) {
+        (base_update || donor_update, base_system || donor_system)
+    } else {
+        (base_update && donor_update, base_system && donor_system)
+    };
+    base.is_update = is_update;
+    base.system_component = system_component;
     base.protected |= donor.protected;
     base.not_registered = base.not_registered && donor.not_registered;
     base.current_user_only = base.current_user_only && donor.current_user_only;
@@ -618,7 +647,18 @@ pub fn merge_registry_entries(entries: Vec<App>) -> Vec<App> {
             .iter()
             .position(|kept| registry_entries_match(kept, &entry))
         {
-            if is_hidden(&kept[position]) != is_hidden(&entry) {
+            if kept[position].not_registered != entry.not_registered {
+                // An unregistered folder never replaces
+                // the entry it merges into, and a
+                // registered entry always replaces a
+                // folder, whatever the hidden flags.
+                if kept[position].not_registered {
+                    let old = std::mem::replace(&mut kept[position], entry);
+                    merge_pair(&mut kept[position], &old);
+                } else {
+                    merge_pair(&mut kept[position], &entry);
+                }
+            } else if is_hidden(&kept[position]) != is_hidden(&entry) {
                 // A visible entry merging with a system
                 // component or update is always kept,
                 // whatever its richness.
@@ -665,7 +705,17 @@ pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
             }
         }
         if let Some((index, _)) = best {
-            if is_hidden(&base[index]) && !is_hidden(&entry) {
+            if entry.not_registered && !base[index].not_registered {
+                // The folder only fills missing details;
+                // it never replaces the entry, and so
+                // never makes a hidden entry visible.
+                merge_pair(&mut base[index], &entry);
+            } else if !entry.not_registered && base[index].not_registered {
+                // The registered entry replaces the
+                // folder, whatever the hidden flags.
+                let old = std::mem::replace(&mut base[index], entry);
+                merge_pair(&mut base[index], &old);
+            } else if is_hidden(&base[index]) && !is_hidden(&entry) {
                 let old = std::mem::replace(&mut base[index], entry);
                 merge_pair(&mut base[index], &old);
             } else {

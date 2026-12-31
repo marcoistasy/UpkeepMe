@@ -77,7 +77,7 @@ Pure code in `upkeepme-core` with no Windows calls.
 - **Between lists**, port BCU's scoring exactly, with every fail, unsure and success value. A best score of 1 or more is a match. Show the ported table next to BCU's in your report.
 - **Mole's extra rule comes before any score:** two entries that both have an install folder, and whose folders differ, never merge.
 - Two empty folders or two empty commands are not "equal".
-- Merging fills in missing details only and never overwrites a known one. Keep every registry key and package name from both entries. A merged entry is protected if either one was; it is a system component or update only if both entries were, and a visible entry merging with one of those is always kept.
+- Merging fills in missing details only and never overwrites a known one. Keep every registry key and package name from both entries. A merged entry is protected if either one was. When both entries are hidden (a system component or an update), the result stays hidden and keeps both flags, even if one is a system component and the other an update. When either entry is a visible registered entry or Store app, the result is visible: a visible entry merging with a hidden one is always kept, and both flags clear. An unregistered folder never replaces the entry it merges into and never makes a hidden entry visible: the registered entry keeps its ID, source and system and update flags, and the folder only fills in missing details.
 - The result must not depend on the order the registry was read in.
 - Unregistered folders are merged last (step 3f).
 
