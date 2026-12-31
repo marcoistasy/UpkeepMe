@@ -1,0 +1,370 @@
+//! Tests for the unregistered-app directory scan:
+//! depth, the 40-program limit, `bin`-style and
+//! language folders, `7z.exe`, junctions, whole-segment
+//! skip comparisons, shared-parent and drive-root extra
+//! roots, cancellation and unreadable folders. All
+//! inside a temporary folder tree the test creates.
+
+use crate::directory::{RegisteredAppLocation, directories_to_scan, scan_directories};
+use crate::scan_registry;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempTree {
+    root: PathBuf,
+}
+
+impl TempTree {
+    fn new() -> Self {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let root = std::env::temp_dir().join(format!("upkeepme-3f-{stamp}-{n}"));
+        std::fs::create_dir_all(&root).expect("create temp tree root");
+        Self { root }
+    }
+
+    fn path(&self, parts: &str) -> String {
+        self.root
+            .join(parts)
+            .to_str()
+            .expect("temp path")
+            .to_owned()
+    }
+
+    fn dir(&self, parts: &str) -> String {
+        let path = self.root.join(parts);
+        std::fs::create_dir_all(&path).expect("create temp directory");
+        self.path(parts)
+    }
+
+    fn file(&self, parts: &str, contents: &str) -> String {
+        let path = self.root.join(parts);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("create parent directory");
+        }
+        std::fs::write(&path, contents).expect("write temp file");
+        self.path(parts)
+    }
+
+    fn exe(&self, parts: &str) -> String {
+        self.file(parts, "exe")
+    }
+}
+
+impl Drop for TempTree {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn never_cancel() -> impl Fn() -> bool {
+    || false
+}
+
+fn names(result: &crate::ScanResult) -> Vec<String> {
+    let mut names: Vec<String> = result
+        .apps
+        .iter()
+        .filter_map(|app| app.name.as_known().cloned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn app_at(folder: &str) -> RegisteredAppLocation {
+    RegisteredAppLocation {
+        install_folder: Some(folder.to_owned()),
+        uninstall_command: None,
+        icon_source: None,
+    }
+}
+
+#[test]
+fn a_folder_with_executables_becomes_a_not_registered_app() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Acme\acme.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert!(result.problems.is_empty());
+    assert_eq!(names(&result), vec!["Acme".to_owned()]);
+    let app = &result.apps[0];
+    assert!(app.not_registered);
+    assert_eq!(app.source, upkeepme_core::app::AppSource::Unregistered);
+    assert_eq!(app.id, tree.path(r"PF\Acme"));
+    assert_eq!(
+        app.install_folder,
+        upkeepme_core::app::KnownOrUnknown::known(tree.path(r"PF\Acme"))
+    );
+    // Publisher is the parent folder's name.
+    assert_eq!(
+        app.publisher,
+        upkeepme_core::app::KnownOrUnknown::known("PF".to_owned())
+    );
+    // Install date comes from the folder's creation time.
+    assert!(app.install_date.is_known());
+}
+
+#[test]
+fn exactly_forty_programs_list_but_forty_one_do_not() {
+    let tree = TempTree::new();
+    for i in 0..40 {
+        tree.exe(&format!(r"PF\Forty\app{i}.exe"));
+    }
+    for i in 0..41 {
+        tree.exe(&format!(r"PF\FortyOne\app{i}.exe"));
+    }
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert!(result.problems.is_empty());
+    assert_eq!(names(&result), vec!["Forty".to_owned()]);
+}
+
+#[test]
+fn level_two_folders_are_scanned_but_level_three_are_not() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Vendor\DeepApp\deep.exe");
+    tree.exe(r"PF\Vendor\TooDeep\Inner\inner.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert_eq!(names(&result), vec!["DeepApp".to_owned()]);
+}
+
+#[test]
+fn a_folder_named_bin_reports_its_parent_as_the_app() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Vendor\bin\vendor.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(
+        result.apps[0].name,
+        upkeepme_core::app::KnownOrUnknown::known("Vendor".to_owned())
+    );
+    assert_eq!(
+        result.apps[0].install_folder,
+        upkeepme_core::app::KnownOrUnknown::known(tree.path(r"PF\Vendor"))
+    );
+}
+
+#[test]
+fn a_bin_subfolder_reports_its_parent_as_the_app() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Tool\bin\tool.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(
+        result.apps[0].name,
+        upkeepme_core::app::KnownOrUnknown::known("Tool".to_owned())
+    );
+    assert_eq!(
+        result.apps[0].install_folder,
+        upkeepme_core::app::KnownOrUnknown::known(tree.path(r"PF\Tool"))
+    );
+}
+
+#[test]
+fn language_folders_and_7z_are_not_counted_as_programs() {
+    let tree = TempTree::new();
+    // `en-US` holds an executable, but language folders
+    // are skipped, so the parent has no programs of its
+    // own and the scan looks one level deeper instead.
+    tree.exe(r"PF\LangApp\en-US\lang.exe");
+    tree.exe(r"PF\Only7z\7z.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert!(
+        result.apps.is_empty(),
+        "no app from a language folder or a lone 7z.exe"
+    );
+}
+
+#[test]
+fn a_folder_registered_under_foo_does_not_skip_foobar() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Foo\foo.exe");
+    tree.exe(r"PF\Foobar\foobar.exe");
+    let registered = vec![app_at(tree.path(r"PF\Foo").as_str())];
+    let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());
+    assert_eq!(names(&result), vec!["Foobar".to_owned()]);
+}
+
+#[test]
+fn a_registered_uninstaller_directory_is_skipped() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Registered\reg.exe");
+    let registered = vec![RegisteredAppLocation {
+        install_folder: None,
+        uninstall_command: Some(format!(r#""{}"\un.exe"#, tree.path(r"PF\Registered"))),
+        icon_source: None,
+    }];
+    let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());
+    assert!(result.apps.is_empty());
+}
+
+#[test]
+fn junctions_are_not_entered() {
+    let tree = TempTree::new();
+    tree.exe(r"Target\Hidden\hidden.exe");
+    tree.dir(r"PF");
+    let link = tree.path(r"PF\Linked");
+    let target = tree.path(r"Target");
+    let status = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J", &link, &target])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    assert!(
+        status.is_ok_and(|status| status.success()),
+        "junction creation must succeed for this test"
+    );
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert!(
+        result.apps.is_empty(),
+        "the app behind the junction must not be listed"
+    );
+}
+
+#[test]
+fn an_unreadable_root_is_a_problem_not_an_empty_success() {
+    let tree = TempTree::new();
+    let file_root = tree.file("not-a-folder.txt", "x");
+    let result = scan_directories(&[file_root], &[], &never_cancel());
+    assert!(result.apps.is_empty());
+    assert_eq!(result.problems.len(), 1);
+    assert_eq!(result.problems[0].source, "files");
+}
+
+#[test]
+fn an_unreadable_folder_is_a_problem_and_the_others_still_list() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Locked\locked.exe");
+    tree.exe(r"PF\Open\open.exe");
+    let locked = tree.path(r"PF\Locked");
+    let user = std::env::var("USERNAME").unwrap_or_else(|_| "tester".to_owned());
+    let deny = std::process::Command::new("icacls")
+        .args([&locked, "/deny", &format!("{user}:(D)")])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    if !deny.is_ok_and(|status| status.success()) || std::fs::read_dir(&locked).is_ok() {
+        // The machine would not deny the read: the
+        // root-is-a-file test covers the same error
+        // path, so skip instead of passing vacuously.
+        let _ = std::process::Command::new("icacls")
+            .args([&locked, "/reset"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        println!("icacls denial unavailable; skipping unreadable-folder test");
+        return;
+    }
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let _ = std::process::Command::new("icacls")
+        .args([&locked, "/reset"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    assert_eq!(names(&result), vec!["Open".to_owned()]);
+    assert_eq!(result.problems.len(), 1);
+    assert_eq!(result.problems[0].source, "files");
+    assert!(result.problems[0].target.contains("Locked"));
+}
+
+#[test]
+fn cancellation_stops_the_scan_before_it_starts() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Acme\acme.exe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], &|| true);
+    assert!(result.apps.is_empty());
+    assert!(result.problems.is_empty());
+}
+
+#[test]
+fn shared_parent_folders_become_extra_roots_but_common_files_do_not() {
+    let tree = TempTree::new();
+    tree.dir(r"Extra\One");
+    tree.dir(r"Extra\Two");
+    tree.dir(r"Extra\Common Files\Shared");
+    let registered = vec![
+        app_at(tree.path(r"Extra\One\Acme").as_str()),
+        app_at(tree.path(r"Extra\One\Beta").as_str()),
+        app_at(tree.path(r"Extra\Common Files\Shared\Acme").as_str()),
+        app_at(tree.path(r"Extra\Common Files\Shared\Beta").as_str()),
+    ];
+    let roots = directories_to_scan(&[tree.path(r"PF")], &registered, &[]);
+    assert!(
+        roots.iter().any(|root| root == &tree.path(r"Extra\One")),
+        "a parent shared by two apps is an extra root"
+    );
+    assert!(
+        !roots.iter().any(|root| root.contains("Common Files")),
+        "Common Files parents are excluded"
+    );
+}
+
+#[test]
+fn good_name_drive_roots_are_added_only_for_fixed_drives() {
+    let tree = TempTree::new();
+    tree.dir(r"Drive\Games");
+    tree.dir(r"Net\Games");
+    let drives = vec![
+        platform::LogicalDrive {
+            root: tree.path(r"Drive").as_str().to_owned(),
+            kind: platform::DriveKind::Fixed,
+        },
+        platform::LogicalDrive {
+            root: tree.path(r"Net").as_str().to_owned(),
+            kind: platform::DriveKind::Network,
+        },
+    ];
+    let roots = directories_to_scan(&[], &[], &drives);
+    assert!(
+        roots.iter().any(|root| root == &tree.path(r"Drive\Games")),
+        "a Games folder on a fixed drive is an extra root"
+    );
+    assert!(
+        !roots.iter().any(|root| root.contains("Net")),
+        "network drives are never scanned"
+    );
+}
+
+#[test]
+fn unregistered_apps_merge_last_into_a_registered_app() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Acme\acme.exe");
+    let entry = crate::RegistryEntry {
+        key: upkeepme_core::app::RegistryKeyRef {
+            hive: upkeepme_core::app::RegistryHive::LocalMachine,
+            view: upkeepme_core::app::RegistryView::View64,
+            subkey: "{ACME}".to_owned(),
+        },
+        display_name: Some("Acme".to_owned()),
+        publisher: Some("Acme Corp".to_owned()),
+        display_version: None,
+        estimated_size: None,
+        install_date: None,
+        install_location: Some(tree.path(r"PF\Acme")),
+        display_icon: None,
+        uninstall_string: Some(tree.path(r"PF\Acme").replace('\\', "/")),
+        quiet_uninstall_string: None,
+        modify_path: None,
+        about_url: None,
+        system_component: Some(false),
+        is_update: Some(false),
+        protected: Some(false),
+        uninstaller_type: upkeepme_core::app::UninstallerType::Unknown,
+        field_problems: Vec::new(),
+    };
+    let registry = scan_registry(&crate::fakes::FakeRegistrySource::with_entries(vec![entry]));
+    let folders = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert_eq!(folders.apps.len(), 1, "the folder is found on its own");
+    assert!(folders.apps[0].not_registered);
+    // Merged last, the folder fills the registered app
+    // and never replaces it.
+    let merged = upkeepme_core::merge::merge_into_base(
+        upkeepme_core::merge::merge_registry_entries(registry.apps),
+        folders.apps,
+    );
+    assert_eq!(merged.len(), 1, "one app after merging, not two");
+    assert!(!merged[0].not_registered, "the registered app wins");
+    assert_eq!(merged[0].source, upkeepme_core::app::AppSource::Registry);
+}

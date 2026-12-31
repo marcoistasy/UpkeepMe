@@ -3,6 +3,9 @@
 //! duplicates. Only counts are printed: no app name is
 //! written anywhere.
 
+use crate::directory::{
+    RegisteredAppLocation, directories_to_scan, scan_directories, stock_roots_from_env,
+};
 use crate::{
     HiddenStoreReason, PlatformChocolateySource, PlatformFeatureSource, PlatformRegistrySource,
     PlatformScoopSource, PlatformSteamSource, PlatformStoreSource, scan_chocolatey, scan_features,
@@ -109,6 +112,37 @@ fn real_windows_features_counts() {
     if scanned.problems.is_empty() {
         assert!(!scanned.apps.is_empty(), "enabled features list");
     }
+}
+
+#[test]
+fn real_directory_scan_counts() {
+    // Read-only. Counts only, never folder names.
+    let start = Instant::now();
+    let registry = scan_registry(&PlatformRegistrySource);
+    let registered: Vec<RegisteredAppLocation> = registry
+        .apps
+        .iter()
+        .map(|app| RegisteredAppLocation {
+            install_folder: app.install_folder.as_known().cloned(),
+            uninstall_command: app.uninstall_command.as_known().cloned(),
+            icon_source: app.icon_source.as_known().cloned(),
+        })
+        .collect();
+    let stock = stock_roots_from_env(&|name| std::env::var(name).ok());
+    let drives = platform::logical_drives().unwrap_or_default();
+    let roots = directories_to_scan(&stock, &registered, &drives);
+    let scanned = scan_directories(&roots, &registered, &|| false);
+    println!(
+        "real directory scan took {:?}: roots {}, apps {}, problems {}",
+        start.elapsed(),
+        roots.len(),
+        scanned.apps.len(),
+        scanned.problems.len()
+    );
+    assert!(
+        scanned.apps.iter().all(|app| app.not_registered),
+        "every directory app is marked not registered"
+    );
 }
 
 #[test]

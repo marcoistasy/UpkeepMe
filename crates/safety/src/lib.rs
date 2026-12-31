@@ -20,7 +20,7 @@ pub mod program_folder;
 mod program_folder_content;
 mod program_folder_inventory;
 pub mod program_folder_recycle;
-mod program_folder_rules;
+pub mod program_folder_rules;
 pub mod removal;
 pub mod removal_error;
 mod removal_impl;

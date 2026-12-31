@@ -107,7 +107,7 @@ fn rating_id(app: &App) -> Option<&str> {
 /// a word after a space joins the path only when it
 /// continues it with a separator, so a switch such as
 /// `/S` ends the path.
-pub(crate) fn uninstaller_directory(command: Option<&str>) -> Option<String> {
+pub fn uninstaller_directory(command: Option<&str>) -> Option<String> {
     let command = command?.trim();
     let file: String = if let Some(rest) = command.strip_prefix('"') {
         rest.split('"').next().unwrap_or("").to_owned()

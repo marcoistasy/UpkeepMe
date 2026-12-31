@@ -9,6 +9,7 @@
 
 pub mod chocolatey;
 pub mod delete_entry;
+pub mod drives;
 pub mod error;
 pub mod features;
 pub mod file_identity;
@@ -65,6 +66,7 @@ mod test_support;
 
 pub use chocolatey::{ChocolateyAppRecord, ChocolateyEnumeration, enumerate_chocolatey};
 pub use delete_entry::delete_entry;
+pub use drives::{DriveKind, LogicalDrive, logical_drives};
 pub use error::PlatformError;
 pub use features::{
     FEATURE_QUERY_TIMEOUT, WindowsFeatureRecord, feature_from_state, list_windows_features,

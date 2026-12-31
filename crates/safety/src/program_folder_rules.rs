@@ -16,8 +16,10 @@ use crate::lexical::{fold_case, segments_of};
 use crate::program_folder::ProgramFolderRefusal;
 use std::path::Path;
 
-/// Mole's container names (8).
-const CONTAINER_NAMES: [&str; 8] = [
+/// Mole's container names (8). Reused by the
+/// unregistered-app scan (step 3f) to skip folders
+/// that hold other apps rather than being one.
+pub const CONTAINER_NAMES: [&str; 8] = [
     "Program Files",
     "Program Files (x86)",
     "ProgramData",
@@ -30,8 +32,9 @@ const CONTAINER_NAMES: [&str; 8] = [
 
 /// Mole's shared-folder names (8), plus
 /// `ModifiableWindowsApps`, the writable twin of
-/// `WindowsApps`.
-const SHARED_NAMES: [&str; 10] = [
+/// `WindowsApps`. Reused by the unregistered-app
+/// scan (step 3f) to skip shared folders.
+pub const SHARED_NAMES: [&str; 10] = [
     "Windows",
     "Package Cache",
     "Installer",
@@ -44,8 +47,10 @@ const SHARED_NAMES: [&str; 10] = [
     "Downloaded Installations",
 ];
 
-/// Mole's not-an-app-folder names (17).
-const NOT_APP_NAMES: [&str; 17] = [
+/// Mole's not-an-app-folder names (17). Reused by
+/// the unregistered-app scan (step 3f) to skip
+/// folders that are not apps.
+pub const NOT_APP_NAMES: [&str; 17] = [
     "Microsoft",
     "Microsoft Games",
     "Common",

@@ -21,6 +21,7 @@ use upkeepme_core::app::{
 };
 
 pub mod chocolatey_source;
+pub mod directory;
 pub mod features_source;
 pub mod registry_source;
 pub mod scoop_source;
@@ -35,6 +36,9 @@ pub use store_source::PlatformStoreSource;
 
 #[cfg(test)]
 mod chocolatey_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod directory_tests;
 #[cfg(test)]
 pub(crate) mod fakes;
 #[cfg(test)]

@@ -2,10 +2,11 @@
 
 ## Current phase
 
-Phase 3: Finding apps, step 3d done (Store apps only).
-Step 3e (Steam, Scoop, Chocolatey and Windows Features)
-is next and not started; those four sources are not
-part of step 3d. Phase 2 is approved by the user
+Phase 3: Finding apps, steps 3e and 3f done.
+Step 3e added Steam, Scoop, Chocolatey and Windows
+Features (one commit per source); step 3f added the
+unregistered-app directory scan. Step 3g (running
+the scan, sizes, icons and cache) is next. Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
 approved. Steps 2a (file wrappers
@@ -25,6 +26,110 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Step 3f: unregistered apps on disk
+
+Reference thresholds listed before coding. BCU
+`DirectoryFactory` (Apache-2.0): roots from
+`GetProgramFilesDirectories` (both Program Files
+folders plus `Programs` under AppData, LocalAppData
+and CommonAppData), extra roots from a parent shared
+by two or more apps (excluding `Common Files`) and
+good names at fixed-drive roots (Apps, App,
+Applications, Programs, Games, Game, Portable*,
+PortableApps, LiberKey; network skipped, removable
+only when configured), skip install folders,
+uninstaller directories and icon directories;
+`AppExecutablesSearcher`: top-level `*.exe` plus
+`bin`-style subfolders, language folders (length 5,
+`-` at position 2), short names held back, `7z.exe`
+removed, more than 40 programs skips the folder.
+Level 0 in `TryCreateFromDirectory` is the folder
+passed in; the step's "no more than two levels deep"
+is implemented as root 0, children 1, grandchildren
+2, so a level-3 app is not found (stricter than
+BCU's helper call).
+
+What landed. `crates/apps/src/directory.rs`
+(`directories_to_scan`, `stock_roots_from_env`,
+`scan_directories`): whole-segment skip comparisons
+(BCU's `Contains` bug not copied: `Foo` does not
+skip `Foobar`), safety's `CONTAINER_NAMES`,
+`SHARED_NAMES` and `NOT_APP_NAMES` reused (now
+`pub` in `safety::program_folder_rules`) plus
+`Windows...` names for system folders, junctions
+and links never entered, cancellation checked
+before each folder, an unreadable folder is a
+problem while the others list, entries marked
+`not_registered` with `AppSource::Unregistered`
+and merged last by the caller. `platform::drives`
+enumerates logical drives through the `windows`
+crate. No `check_program_folder` call anywhere:
+"unused program folder" is only the
+`not_registered` mark; `safety` decides in Phase 5.
+
+Tests first: 15 in `directory_tests.rs` (compile
+failure before the module, then green) covering
+40/41 programs, levels 2 and 3, a junction, `Foo`
+beside `Foobar`, `bin` as a subfolder and as a
+candidate, language folders and `7z.exe`, an
+unreadable folder (live `icacls` denial, skipped
+when the machine refuses), cancellation, both
+extra-root rules, and merging last. Real scan:
+4 roots, 0 apps, 0 problems in about 33 ms on this
+PC. `scripts/ci.ps1` passes completely (62 app, 69
+apps, 88 platform, 185 safety, 70 `upkeepme-core`
+tests). Not built here: the scan orchestration,
+sizes and cache (step 3g).
+
+## Step 3e: Steam, Scoop, Chocolatey and Windows Features
+
+One commit per source. Reference thresholds listed
+before coding. Steam (`SteamHelper` /
+`SteamFactory`, Apache-2.0): HKLM `InstallPath`
+(`SOFTWARE\Valve\Steam`, then `WOW6432Node`),
+fallback to the `steam` shell-open command; both
+`config\libraryfolders.vdf` and
+`SteamApps\libraryfolders.vdf`; `appmanifest_*.acf`
+with `name` / `SizeOnDisk` / `installdir`, install
+folder under `common\` only when it exists, name
+falling back to `installdir`, client fixed 700 MiB.
+Scoop (`ScoopFactory`): `SCOOP` / `SCOOP_GLOBAL`,
+shim in `PATH`, both `config.json` places
+(`root_path`, `global_path`), `apps\<name>\current\
+manifest.json`; BCU runs PowerShell `scoop export`.
+Chocolatey (`ChocolateyFactory`): BCU runs `choco
+--version` then `choco list --detail`; we read
+`.nuspec` files in `lib` instead. Windows Features
+(`WindowsFeatureFactory` / `WmiQueries`):
+`Win32_OptionalFeature`, `InstallState` 1 enabled /
+2 disabled, 40-second join limit.
+
+What landed. `platform::steam` (registry + VDF +
+appmanifest parsing, missing vdf-listed library is
+a problem, other libraries still list), `platform::scoop`
+plus a small hand-rolled `platform::json` parser
+(no JSON dependency added, following the
+store-manifest precedent), `platform::chocolatey`
+(`.nuspec` parsing, deduplicated by id keeping the
+higher version), `platform::features` (WMI through
+`Win32_System_Wmi`, on a worker thread with the
+40-second limit). `apps` gained `scan_steam`,
+`scan_scoop`, `scan_chocolatey` and `scan_features`
+with fake-tested sources and platform adapters.
+`App::from_source` and `SizeSource::Estimated` were
+added for the non-registry sources. A Steam game
+that is also in the registry merges into one app,
+tested. Real scans: this PC has no Steam, Scoop or
+Chocolatey (empty, no problem each), and no
+`wbemcomn.dll` at all (proved by a separate
+read-only probe: the file is absent from both
+System32 and SysWOW64 and the WbemLocator CLSID is
+not registered), so the WMI query reports one
+problem instead of listing; the `InstallState`
+mapping and the scan are fake-tested. Not built
+here: unregistered folders (step 3f), scan
+orchestration, sizes and cache (step 3g).
 
 ## Step 3d: Store apps
 
