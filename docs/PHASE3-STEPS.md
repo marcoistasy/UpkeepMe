@@ -14,6 +14,7 @@ This file splits Phase 3 of `PLAN.md` into steps. Do one step per session, in or
 8. Ask before adding a dependency. More features of the `windows` crate are fine.
 9. If something fails, first assume our code is at fault. Do not call it a quirk of this PC without a small separate program that proves it.
 10. Finish with `scripts/ci.ps1` passing completely and show the real output. Update `docs/PROGRESS.md` and `docs/PARITY.md`, make one commit (more only where the step says so), and stop.
+11. A real scan that finds nothing, or a Windows feature that seems to be missing, is treated as our bug. Before recording it as a fact about this PC, check it with a separate method that shares no code, IDs or paths with ours, such as a built-in read-only PowerShell command.
 
 ---
 

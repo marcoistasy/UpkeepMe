@@ -20,6 +20,7 @@ The development PC is someone's real computer.
 - Real runs happen in a virtual machine or Windows Sandbox, and the user starts them.
 - Never run anything in `ref/`. Never weaken a safety rule to make a test pass.
 - Do not start an elevated process yourself.
+- A real scan that finds nothing, or a Windows feature that seems to be missing, is treated as our bug. Before recording it as a fact about this PC, check it with a separate method that shares no code, IDs or paths with ours, such as a built-in read-only PowerShell command.
 
 ## Reference code
 
@@ -29,6 +30,8 @@ The development PC is someone's real computer.
 - If the reference and the plan differ, follow the plan. If the plan is silent, follow Mole for anything that deletes and BCU for anything about apps.
 - At the top of each ported module, name the reference file and its licence.
 - If you cannot find a behaviour in the reference, say so. Do not make one up and call it ported.
+- Never write a Windows ID, constant, registry path, namespace or structure layout from memory. Copy it from ref/, the windows crate source in the Cargo registry folder, or the Windows SDK headers, normally under C:\Program Files (x86)\Windows Kits\10\Include. Name the exact file in a comment beside it. If you cannot find it, stop and ask me.
+
 
 ## Rust
 
