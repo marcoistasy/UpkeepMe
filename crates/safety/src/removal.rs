@@ -218,7 +218,8 @@ fn unique_test_log_path() -> PathBuf {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    std::env::temp_dir().join(format!("upkeepme-test-ops-{stamp}-{n}.log"))
+    let process = std::process::id();
+    std::env::temp_dir().join(format!("upkeepme-test-ops-{stamp}-{process}-{n}.log"))
 }
 
 /// What one successful removal did. Freed bytes (permanent

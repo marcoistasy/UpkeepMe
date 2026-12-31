@@ -22,7 +22,10 @@ impl TempTree {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let root = std::env::temp_dir().join(format!("upkeepme-2d-{stamp}-{n}"));
+        // The process ID matters when each test runs in its own
+        // process: the counter then starts at 0 every time.
+        let process = std::process::id();
+        let root = std::env::temp_dir().join(format!("upkeepme-2d-{stamp}-{process}-{n}"));
         std::fs::create_dir_all(&root).expect("create temp tree root");
         Self { root }
     }

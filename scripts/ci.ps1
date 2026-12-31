@@ -1,10 +1,13 @@
 # Everything that must pass before a commit. While working:
 #   .\scripts\ci.ps1 -Quick                  leaves out two slow tests
 #   .\scripts\ci.ps1 -Quick -Package apps    checks one crate only
+#   .\scripts\ci.ps1 -Quick -Nextest          the same tests, run faster
+# -Nextest needs: cargo install cargo-nextest --locked
 # The slow tests delete 10,000 files and time a scan of this PC.
-# Neither switch replaces the full run.
+# No switch replaces the full run.
 param(
     [switch]$Quick,
+    [switch]$Nextest,
     [string[]]$Package
 )
 
@@ -26,6 +29,15 @@ if ($Quick) {
     )
 }
 
+$runner = @("test")
+if ($Nextest) {
+    if (-not (Get-Command cargo-nextest -ErrorAction SilentlyContinue)) {
+        Write-Host "cargo-nextest is not installed. Run: cargo install cargo-nextest --locked"
+        exit 1
+    }
+    $runner = @("nextest", "run")
+}
+
 $result = 0
 Push-Location (Split-Path $PSScriptRoot -Parent) -ErrorAction Stop
 try {
@@ -43,7 +55,7 @@ try {
     if ($result -eq 0) {
         $watch.Restart()
         # --no-fail-fast shows every failure in one run.
-        $arguments = @("test") + $scope + @("--no-fail-fast") + $skip
+        $arguments = $runner + $scope + @("--no-fail-fast") + $skip
         & cargo $arguments
         $result = $LASTEXITCODE
         Write-Host ("Tests took {0:n0} s" -f $watch.Elapsed.TotalSeconds)
@@ -57,7 +69,7 @@ if ($result -ne 0) {
     Write-Host "FAILED"
     exit $result
 }
-if ($Quick -or $Package) {
+if ($Quick -or $Package -or $Nextest) {
     Write-Host "Partial run passed. Run it without switches before a commit."
 }
 else {
