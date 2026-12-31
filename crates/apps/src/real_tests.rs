@@ -4,7 +4,8 @@
 //! written anywhere.
 
 use crate::directory::{
-    RegisteredAppLocation, directories_to_scan, scan_directories, stock_roots_from_env,
+    RegisteredAppLocation, directories_to_scan, first_level_diagnostics, scan_directories,
+    stock_roots_from_env,
 };
 use crate::{
     HiddenStoreReason, PlatformChocolateySource, PlatformFeatureSource, PlatformRegistrySource,
@@ -130,6 +131,7 @@ fn real_directory_scan_counts() {
     let stock = stock_roots_from_env(&|name| std::env::var(name).ok());
     let drives = platform::logical_drives().unwrap_or_default();
     let roots = directories_to_scan(&stock, &registered, &drives);
+    let diagnostics = first_level_diagnostics(&roots, &registered);
     let scanned = scan_directories(&roots, &registered, &|| false);
     println!(
         "real directory scan took {:?}: roots {}, apps {}, problems {}",
@@ -137,6 +139,14 @@ fn real_directory_scan_counts() {
         roots.len(),
         scanned.apps.len(),
         scanned.problems.len()
+    );
+    println!(
+        "real directory first level: looked at {}, skipped link {}, skipped registered {}, skipped system {}, unreadable roots {}",
+        diagnostics.looked_at,
+        diagnostics.skipped_link,
+        diagnostics.skipped_registered,
+        diagnostics.skipped_system,
+        diagnostics.unreadable_roots
     );
     assert!(
         scanned.apps.iter().all(|app| app.not_registered),

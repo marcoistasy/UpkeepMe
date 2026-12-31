@@ -246,6 +246,58 @@ pub fn scan_directories(
     result
 }
 
+/// First-level folder counts for one real scan, with
+/// no names: how many first-level folders were looked
+/// at, and how many were skipped for each reason.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FirstLevelDiagnostics {
+    pub looked_at: usize,
+    pub skipped_link: usize,
+    pub skipped_registered: usize,
+    pub skipped_system: usize,
+    pub unreadable_roots: usize,
+}
+
+/// Count the first-level folders of `roots`, by the
+/// same rules `scan_directories` applies before it
+/// looks inside one: links, folders at or below a
+/// registered app's folder, and system folders are
+/// skipped; the rest are looked at.
+pub fn first_level_diagnostics(
+    roots: &[String],
+    registered: &[RegisteredAppLocation],
+) -> FirstLevelDiagnostics {
+    let mut diagnostics = FirstLevelDiagnostics::default();
+    let dirs_to_skip = skip_folders(registered, roots);
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            diagnostics.unreadable_roots += 1;
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+                diagnostics.skipped_link += 1;
+                continue;
+            }
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if dirs_to_skip
+                .iter()
+                .any(|skip| path_is_at_or_below(&path.to_string_lossy(), skip))
+            {
+                diagnostics.skipped_registered += 1;
+            } else if is_system_folder(&path) {
+                diagnostics.skipped_system += 1;
+            } else {
+                diagnostics.looked_at += 1;
+            }
+        }
+    }
+    diagnostics
+}
+
 /// Every folder a registered app uses: its install
 /// folder, the directory of its uninstaller, and the
 /// directory of its icon. A candidate that is a scan

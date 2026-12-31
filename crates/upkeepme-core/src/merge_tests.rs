@@ -1654,6 +1654,7 @@ impl Rng {
     }
 }
 
+#[allow(clippy::type_complexity)]
 #[test]
 fn randomised_merging_never_panics_and_keeps_its_invariants() {
     // 2,000 lists of entries with mixed scripts, missing
@@ -1998,7 +1999,7 @@ fn protected_never_unlock_and_external_content_unknown_survive_a_merge_from_eith
     // merges with an entry whose manifest was read
     // fine: the other entry's `false` is not evidence
     // about this package's manifest.
-    let mut base = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
+    let base = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
     let mut donor = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
     donor.protected_never_unlock = true;
     donor.external_content_unknown = true;
@@ -2014,7 +2015,7 @@ fn protected_never_unlock_and_external_content_unknown_survive_a_merge_from_eith
     );
 
     let mut base = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
-    let mut donor = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
+    let donor = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
     base.protected_never_unlock = true;
     base.external_content_unknown = true;
     let merged = merge_into_base(vec![base], vec![donor]);
