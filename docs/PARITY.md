@@ -124,7 +124,15 @@ differ.
 
 Step 3h part 1 connected the engine to the Apps page
 (`crates/app/src/real_apps.rs`, shared model in
-`apps_model.rs`). Export and screenshots are part 2.
+`apps_model.rs`). Part 2 (missing results and unknown
+values, in the same file, no engine change) names every
+failed source in plain words under the "Some apps may be
+missing" state, keeps a cancelled scan's rows and says the
+list is incomplete, leaves unknown sizes out of the
+selected and tray totals ("Size unknown" when all are
+unknown, "(total incomplete)" when some are), and holds
+the previous scan's rows by ID until a rescan finishes.
+Export and screenshots are still not done.
 
 ## From Mole
 

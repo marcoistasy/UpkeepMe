@@ -10,8 +10,9 @@ per source); step 3f added the unregistered-app
 directory scan. Step 3g added the scan engine
 (running the scan, sizes, icons and cache, see
 below). Step 3h part 1 (below) connected the Apps
-page to the engine. Step 3h part 2 is next: export,
-the "some results missing" state, and screenshots.
+page to the engine. Step 3h part 2 (below) covers
+missing results and unknown values only; export
+and the light/dark screenshots are still not done.
 Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
@@ -138,6 +139,70 @@ trimmed again for every comparison. It is now trimmed once
 per entry, with the same result on 200,000 random lists.
 `scripts/ci.ps1` now judges by exit codes only, so
 redirected output no longer stops it in PowerShell 5.1.
+
+## Step 3h, part 2: missing results and unknown values
+
+Only `crates/app/src/real_apps.rs` and its tests in
+`crates/app/src/real_steady_tests.rs` changed. No
+`crates/apps/src/engine` change, no export, no
+screenshots.
+
+Nine tests were written first. Three passed at once
+(the settled failed-source display already worked):
+`one_failed_source_keeps_the_other_rows_and_names_the_source`,
+`two_failed_sources_are_both_named` and
+`every_source_failed_says_so_and_names_every_source`.
+Six failed before the fix: a failed source hidden
+behind a no-match search, a cancelled scan shown as
+plain results, both unknown-size totals saying
+"0 B" / hiding the incomplete note, and both rescan
+tests (at first `rescan_keeps_tick_focus_and_details_while_a_source_has_not_answered_yet`
+passed only because a saved cache kept the row; with
+the saved list disabled it failed, as the rescan
+tests now do).
+
+What landed. `scan_view` now puts a cancelled scan
+first: state 4 with "Stopped early. The list is
+incomplete: ..." and the rows found so far kept.
+Failed sources are checked before "No apps match", so
+a search with no match still names the failed source
+in plain words under "Some apps may be missing"
+(state 4, or state 5 when nothing at all is listed).
+`selected_total_text` counts ticked rows by ID,
+leaves unknown sizes out of the sum, says "Size
+unknown" when every ticked size is unknown, and
+appends "(total incomplete)" when some are; the
+selected summary, the tray and the Review totals all
+use it. A rescan holds the previous scan's rows by
+ID, keeping a row only while its own source is still
+`Waiting` in the new scan, and drops `previous`
+when the new scan reports its outcome; the first
+update of a new generation resets `live`, so a scan
+that merges nothing shows nothing stale.
+
+Proved by, by name: failed sources -
+`one_failed_source_keeps_the_other_rows_and_names_the_source`,
+`two_failed_sources_are_both_named`,
+`every_source_failed_says_so_and_names_every_source`,
+`a_failed_source_is_named_even_while_a_search_has_no_match`;
+cancelled - `a_cancelled_scan_keeps_rows_found_so_far_and_says_the_list_is_incomplete`;
+unknown totals -
+`unknown_sizes_are_left_out_and_say_size_unknown_when_all_are_unknown`,
+`a_mixed_known_and_unknown_total_says_it_is_incomplete`;
+rescan by ID -
+`rescan_keeps_tick_focus_and_details_while_a_source_has_not_answered_yet`
+(tick, focus and open details stay on the Store row
+while the Store has not answered) and
+`a_rescan_drops_the_tick_of_an_app_that_is_really_gone_once_it_finishes`
+(the Store row stays while its source is pending;
+Beta's tick is gone once the scan finishes). A first
+version that held every previous row until the scan
+finished regressed
+`real_tests::stale_updates_are_dropped_by_generation`;
+the per-source rule above is what that test and the
+rescan tests now both pass. `scripts/ci.ps1` passes
+completely: 108 app, 141 apps, 107 platform, 192
+safety, 72 `upkeepme-core` tests.
 
 ## Outside review fixes: steps 3d to 3f
 

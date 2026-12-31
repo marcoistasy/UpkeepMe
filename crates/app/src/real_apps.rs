@@ -22,9 +22,11 @@
 //!
 //! No path leads from a real app to a run: ticking works, but
 //! the Review button says uninstalling arrives next phase and
-//! `review_run` refuses. Export, the "some results missing"
-//! state beyond the failed-source notice, and screenshots
-//! are Step 3h part 2.
+//! `review_run` refuses. A failed source keeps the other rows
+//! and is named in plain words, a cancelled scan keeps the rows
+//! found so far and says the list is incomplete, and unknown
+//! sizes are left out of the totals. Export and screenshots
+//! are still not done.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -58,8 +60,22 @@ struct AppsState {
     /// saved rows whose source has not answered yet.
     list: List,
     /// Live rows, in the engine's order, for the record
-    /// builder. A linear lookup is fine at this size.
+    /// builder. A linear lookup is fine at this size. These are
+    /// only the rows the current scan has merged so far.
     live: Vec<App>,
+    /// The rows the previous scan showed. A row is kept, by ID,
+    /// only while its own source has not settled in the new
+    /// scan, so a tick, focus or open details on an app whose
+    /// source has not answered yet is not lost mid-rescan.
+    /// Once its source settles, or the new scan reports its
+    /// outcome, a row the new scan did not find is gone and
+    /// takes its tick with it.
+    previous: Vec<App>,
+    /// The generation `live` belongs to. The first update of a
+    /// new scan resets `live` and `cached`, so a new scan that
+    /// merges nothing does not keep showing the old rows as if
+    /// they were its own.
+    live_generation: Option<u64>,
     /// Saved rows, in the engine's order.
     cached: Vec<CachedApp>,
     /// Icons that have arrived, by app ID. `slint::Image` is
@@ -95,6 +111,8 @@ impl RealApps {
             state: Mutex::new(AppsState {
                 list: List::new(),
                 live: Vec::new(),
+                previous: Vec::new(),
+                live_generation: None,
                 cached: Vec::new(),
                 icons: HashMap::new(),
                 sources: Vec::new(),
@@ -117,9 +135,25 @@ impl RealApps {
     /// updates from the old scan are dropped by the delivery
     /// check. The sink is the same one `start_scan` installs.
     pub fn rescan(self: &Arc<Self>, window: &MainWindow) {
+        {
+            let mut state = lock(&self.state);
+            // Hold on to what the last scan showed, by ID, until
+            // each row's source settles in the new scan.
+            state.previous = state.live.clone();
+            state.sources = Vec::new();
+            state.outcome = None;
+        }
         self.engine
             .start(sink_for(window.as_weak(), Arc::clone(self)));
         self.refresh(window, true);
+    }
+
+    /// Stops the running scan. The engine sends one last update
+    /// with the rows found so far. Test-only: the page has no
+    /// cancel button yet, and `Drop` cancels for the real app.
+    #[cfg(test)]
+    pub fn cancel(&self) {
+        self.engine.cancel();
     }
 
     /// The UI-thread delivery, as the event loop runs it:
@@ -147,6 +181,14 @@ impl RealApps {
 
     fn apply(&self, window: &MainWindow, update: &ScanUpdate) {
         let mut state = lock(&self.state);
+        if state.live_generation != Some(update.generation) {
+            // The first update of a new scan: its list starts
+            // empty and grows as sources merge, whatever the
+            // previous scan showed.
+            state.live_generation = Some(update.generation);
+            state.live = Vec::new();
+            state.cached = Vec::new();
+        }
         if let Some(apps) = &update.apps {
             state.live = (**apps).clone();
         }
@@ -161,15 +203,21 @@ impl RealApps {
         }
         if update.outcome.is_some() {
             state.outcome = update.outcome;
+            // The scan is finished: an app that is not in its
+            // list is really gone, and takes its tick with it.
+            state.previous.clear();
         }
         state.seen = true;
-        // Live rows first, in the engine's order; then saved
-        // rows the live list does not have yet. A live row
-        // replaces its saved row of the same ID.
+        // The new scan's rows first, in the engine's order,
+        // then the previous scan's rows it has not replaced yet
+        // (by ID), then saved rows the live list does not have
+        // yet. A new row replaces the previous and saved rows
+        // of the same ID.
+        let display = display_apps(&state);
         let mut entries: Vec<crate::apps_model::Entry> =
-            state.live.iter().map(entry_from_app).collect();
+            display.iter().map(entry_from_app).collect();
         for row in &state.cached {
-            if !state.live.iter().any(|app| app.id == row.id) {
+            if !display.iter().any(|app| app.id == row.id) {
                 entries.push(entry_from_cached(row));
             }
         }
@@ -196,11 +244,12 @@ impl RealApps {
             // app. A scan may only be between two updates.
             state.list.close_details();
         }
+        let display = display_apps(&state);
         let rows: Vec<AppRecord> = visible
             .iter()
             .filter_map(|&index| state.list.entry_at(index).map(|entry| (index, entry)))
             .map(|(index, entry)| {
-                let live = state.live.iter().find(|app| app.id == entry.id);
+                let live = display.iter().find(|app| app.id == entry.id);
                 let cached = state.cached.iter().find(|row| row.id == entry.id);
                 let icon = state.icons.get(&entry.id).cloned().map(Image::from_rgba8);
                 record(
@@ -217,7 +266,7 @@ impl RealApps {
         let summary = if count == 0 {
             String::new()
         } else {
-            format!("{count} selected, {}", format_size(selected_size(&state)))
+            format!("{count} selected, {}", selected_total_text(&state))
         };
         let shown: Vec<&str> = visible
             .iter()
@@ -378,7 +427,7 @@ impl RealApps {
     pub fn push_tray(&self, window: &MainWindow) {
         let state = lock(&self.state);
         let count = state.list.selected_count();
-        let size = format_size(selected_size(&state));
+        let size = selected_total_text(&state);
         drop(state);
         if count == 0 {
             window.set_tray_mode(false);
@@ -550,17 +599,17 @@ const NO_MATCH: i32 = 3;
 /// page's built-in wording is replaced by the message when
 /// one is set.
 fn scan_view(state: &AppsState, shown: usize) -> (i32, String) {
-    let any = !state.live.is_empty() || !state.cached.is_empty();
+    let any = !state.live.is_empty() || !state.previous.is_empty() || !state.cached.is_empty();
     if !state.seen || (!any && state.outcome.is_none()) {
         return (LOOKING, String::new());
     }
-    if any && shown == 0 {
-        return (NO_MATCH, String::new());
-    }
-    if state.outcome == Some(ScanOutcome::Cancelled) && shown == 0 {
+    // A stopped scan keeps the rows it found, and says the
+    // list is incomplete, whether or not any row is shown.
+    if state.outcome == Some(ScanOutcome::Cancelled) {
         return (
             4,
-            "Stopped early. This is what was found before you stopped.".to_owned(),
+            "Stopped early. The list is incomplete: this is what was found before you stopped."
+                .to_owned(),
         );
     }
     let failed: Vec<AppSource> = state
@@ -569,7 +618,7 @@ fn scan_view(state: &AppsState, shown: usize) -> (i32, String) {
         .filter(|(_, state)| matches!(state, SourceState::Failed(_)))
         .map(|(source, _)| *source)
         .collect();
-    if state.live.is_empty() && state.cached.is_empty() && !failed.is_empty() {
+    if !any && !failed.is_empty() {
         return (
             5,
             format!(
@@ -586,6 +635,9 @@ fn scan_view(state: &AppsState, shown: usize) -> (i32, String) {
                 source_names(&failed)
             ),
         );
+    }
+    if any && shown == 0 {
+        return (NO_MATCH, String::new());
     }
     if shown == 0 {
         return (
@@ -632,13 +684,70 @@ fn filters(window: &MainWindow) -> Filters {
     }
 }
 
-fn selected_size(state: &AppsState) -> u64 {
+/// The new scan's rows, then the previous scan's rows whose
+/// source has not settled yet. The live row of an ID wins
+/// over the previous one.
+fn display_apps(state: &AppsState) -> Vec<App> {
+    let mut apps = state.live.clone();
+    for app in &state.previous {
+        if !apps.iter().any(|shown| shown.id == app.id) && source_still_waiting(state, app.source) {
+            apps.push(app.clone());
+        }
+    }
+    apps
+}
+
+/// Before the new scan's first update there is no source list
+/// yet, so every previous row is kept. After that, a row is
+/// kept only while its own source is still `Waiting`.
+fn source_still_waiting(state: &AppsState, source: AppSource) -> bool {
     state
-        .list
-        .selected_ids()
-        .filter_map(|id| state.list.entry(id))
-        .filter_map(|entry| entry.size)
-        .sum()
+        .sources
+        .iter()
+        .find(|(name, _)| *name == source)
+        .is_none_or(|(_, state)| matches!(state, SourceState::Waiting))
+}
+
+struct SelectedTotal {
+    bytes: u64,
+    known: usize,
+    unknown: usize,
+}
+
+/// The ticked rows' sizes, by ID. An unknown size is left out
+/// of the sum, never counted as zero.
+fn selected_total(state: &AppsState) -> SelectedTotal {
+    let mut total = SelectedTotal {
+        bytes: 0,
+        known: 0,
+        unknown: 0,
+    };
+    for id in state.list.selected_ids() {
+        match state.list.entry(id).and_then(|entry| entry.size) {
+            Some(bytes) => {
+                total.bytes += bytes;
+                total.known += 1;
+            }
+            None => total.unknown += 1,
+        }
+    }
+    total
+}
+
+/// The wording for the selected total, used by the summary
+/// line and the tray alike. When every ticked size is
+/// unknown it says so instead of a made-up "0 B"; when some
+/// sizes are unknown the sum is shown and the total is said
+/// to be incomplete.
+fn selected_total_text(state: &AppsState) -> String {
+    let total = selected_total(state);
+    if total.known == 0 && total.unknown > 0 {
+        "Size unknown".to_owned()
+    } else if total.unknown > 0 {
+        format!("{} (total incomplete)", format_size(total.bytes))
+    } else {
+        format_size(total.bytes)
+    }
 }
 
 /// Pushes the visible rows in place, so the list keeps its

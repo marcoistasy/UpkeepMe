@@ -1,13 +1,15 @@
 //! What must stay steady, and what must be said plainly, while
 //! a scan fills the real Apps page. Fake scans only.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use apps::engine::cache::Inventory;
 use apps::engine::icons::{IconImage, IconJob, IconLoader};
 use apps::engine::sizes::FolderMeasurer;
 use apps::engine::{ScanEngine, ScanInputs, ScanLimits, SourceFn};
-use apps::types::ScanResult;
+use apps::types::{ScanProblem, ScanResult};
 use slint::ComponentHandle;
 use upkeepme_core::app::{App, AppSource, KnownOrUnknown};
 
@@ -277,4 +279,356 @@ fn lock_and_settings_say_they_are_not_ready() {
     assert_eq!(shown("SettingsPage"), 0, "no switches that do nothing");
     assert_eq!(shown("ScanNotice"), 1);
     let _ = window.window();
+}
+
+// ---- Step 3h, part 2: missing results and unknown values ----
+
+/// A source that gives nothing usable and one problem: the
+/// engine marks it `Failed`, like a source that cannot be read.
+fn failed_source(label: &'static str) -> SourceFn {
+    Arc::new(move |_| ScanResult {
+        apps: Vec::new(),
+        problems: vec![ScanProblem::new(
+            label,
+            "the whole source",
+            "the source did not answer",
+        )],
+    })
+}
+
+fn toggle_named(window: &MainWindow, name: &str) {
+    window.invoke_toggle_requested(position(window, name));
+}
+
+fn is_selected(window: &MainWindow, name: &str) -> bool {
+    rows(window)
+        .into_iter()
+        .find(|row| row.name == name)
+        .is_some_and(|row| row.selected)
+}
+
+fn cursor_name(window: &MainWindow) -> Option<String> {
+    let at = usize::try_from(window.get_cursor_index()).ok()?;
+    row_names(window).get(at).cloned()
+}
+
+fn row_size(window: &MainWindow, name: &str) -> Option<String> {
+    rows(window)
+        .into_iter()
+        .find(|row| row.name == name)
+        .map(|row| row.size.to_string())
+}
+
+#[test]
+fn one_failed_source_keeps_the_other_rows_and_names_the_source() {
+    let mut inputs = registry_only(vec![
+        registry_app("a", "Alpha", Some(300)),
+        registry_app("b", "Beta", Some(100)),
+    ]);
+    inputs.steam = failed_source("steam");
+    let (window, apps) = start(inputs);
+    wait(&window, &apps, "the registry rows", |w| rows(w).len() == 2);
+    assert_eq!(window.get_scan_state(), 4, "'Some apps may be missing'");
+    let message = window.get_scan_message().to_string();
+    assert!(
+        message.contains("Steam"),
+        "the failed source is named in plain words: {message}"
+    );
+    assert!(
+        message.contains("Some results are missing"),
+        "the notice says results are missing: {message}"
+    );
+    assert!(
+        message.contains("Everything else is listed"),
+        "the rows that did answer stay listed: {message}"
+    );
+    assert_eq!(row_names(&window), ["Alpha", "Beta"]);
+}
+
+#[test]
+fn two_failed_sources_are_both_named() {
+    let mut inputs = registry_only(vec![registry_app("a", "Alpha", Some(300))]);
+    inputs.steam = failed_source("steam");
+    inputs.scoop = failed_source("scoop");
+    let (window, apps) = start(inputs);
+    wait(&window, &apps, "the registry row", |w| rows(w).len() == 1);
+    wait(&window, &apps, "both failures", |w| {
+        w.get_scan_state() == 4 && w.get_scan_message().contains("Scoop")
+    });
+    let message = window.get_scan_message().to_string();
+    assert!(message.contains("Steam"), "Steam is named: {message}");
+    assert!(message.contains("Scoop"), "Scoop is named: {message}");
+    assert_eq!(row_names(&window), ["Alpha"]);
+}
+
+#[test]
+fn every_source_failed_says_so_and_names_every_source() {
+    let mut inputs = registry_only(Vec::new());
+    inputs.registry = failed_source("registry");
+    inputs.steam = failed_source("steam");
+    inputs.scoop = failed_source("scoop");
+    inputs.chocolatey = failed_source("chocolatey");
+    inputs.store = failed_source("store");
+    inputs.features = failed_source("features");
+    inputs.folders = Arc::new(|_, _| ScanResult {
+        apps: Vec::new(),
+        problems: vec![ScanProblem::new(
+            "folder",
+            "the whole source",
+            "the source did not answer",
+        )],
+    });
+    let (window, apps) = start(inputs);
+    wait(&window, &apps, "the failed state", |w| {
+        w.get_scan_state() == 5
+    });
+    let message = window.get_scan_message().to_string();
+    for name in [
+        "the registry",
+        "Steam",
+        "Scoop",
+        "Chocolatey",
+        "the Store",
+        "Windows Features",
+        "the folder scan",
+    ] {
+        assert!(message.contains(name), "{name} is named: {message}");
+    }
+    assert!(rows(&window).is_empty(), "no rows are invented");
+}
+
+#[test]
+fn a_failed_source_is_named_even_while_a_search_has_no_match() {
+    let mut inputs = registry_only(vec![registry_app("a", "Alpha", Some(300))]);
+    inputs.steam = failed_source("steam");
+    let (window, apps) = start(inputs);
+    wait(&window, &apps, "the registry row", |w| rows(w).len() == 1);
+    assert_eq!(window.get_scan_state(), 4);
+    window.set_search_text("zzz".into());
+    window.invoke_search_changed("zzz".into());
+    assert!(rows(&window).is_empty(), "the search itself hides the row");
+    assert_eq!(
+        window.get_scan_state(),
+        4,
+        "a failed source is not hidden behind 'No apps match'"
+    );
+    assert!(
+        window.get_scan_message().contains("Steam"),
+        "the failed source is named: {}",
+        window.get_scan_message()
+    );
+}
+
+#[test]
+fn a_cancelled_scan_keeps_rows_found_so_far_and_says_the_list_is_incomplete() {
+    let door = Arc::new(Door::default());
+    let mut inputs = registry_only(vec![registry_app("a", "Alpha", Some(300))]);
+    inputs.store = behind(&door, Vec::new());
+    let (window, apps) = start_patiently(inputs);
+    wait(&window, &apps, "the registry row", |w| rows(w).len() == 1);
+    apps.cancel();
+    wait(&window, &apps, "the cancelled state", |w| {
+        w.get_scan_state() == 4 && w.get_scan_message().contains("incomplete")
+    });
+    assert_eq!(
+        row_names(&window),
+        ["Alpha"],
+        "the rows found before the stop stay"
+    );
+    door.open();
+}
+
+#[test]
+fn unknown_sizes_are_left_out_and_say_size_unknown_when_all_are_unknown() {
+    let (window, apps) = start(registry_only(vec![
+        registry_app("a", "Alpha", None),
+        registry_app("b", "Beta", None),
+    ]));
+    wait(&window, &apps, "the rows", |w| rows(w).len() == 2);
+    toggle_named(&window, "Alpha");
+    toggle_named(&window, "Beta");
+    assert_eq!(window.get_selected_count(), 2);
+    assert_eq!(
+        window.get_selected_summary().as_str(),
+        "2 selected, Size unknown"
+    );
+    assert_eq!(window.get_tray_size_text().as_str(), "Size unknown");
+    assert_eq!(
+        window.get_review_total().as_str(),
+        "Size unknown",
+        "the Review total says the same"
+    );
+    assert!(!window.get_tray_size_text().contains("0 B"));
+    assert!(!window.get_selected_summary().contains("0 B"));
+}
+
+#[test]
+fn a_mixed_known_and_unknown_total_says_it_is_incomplete() {
+    let (window, apps) = start(registry_only(vec![
+        registry_app("a", "Alpha", Some(2_000_000_000)),
+        registry_app("b", "Beta", None),
+    ]));
+    wait(&window, &apps, "the rows", |w| rows(w).len() == 2);
+    toggle_named(&window, "Alpha");
+    toggle_named(&window, "Beta");
+    assert_eq!(
+        window.get_tray_size_text().as_str(),
+        "2.0 GB (total incomplete)",
+        "only the known size is counted, and the total says so"
+    );
+    assert_eq!(
+        window.get_selected_summary().as_str(),
+        "2 selected, 2.0 GB (total incomplete)"
+    );
+}
+
+#[test]
+fn rescan_keeps_tick_focus_and_details_while_a_source_has_not_answered_yet() {
+    let door = Arc::new(Door::default());
+    let registry_calls = Arc::new(AtomicUsize::new(0));
+    let store_calls = Arc::new(AtomicUsize::new(0));
+    let mut inputs = registry_only(Vec::new());
+    inputs.registry = {
+        let calls = Arc::clone(&registry_calls);
+        Arc::new(move |_| {
+            let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+            ScanResult {
+                apps: vec![
+                    registry_app(
+                        "a",
+                        "Alpha",
+                        if first { Some(300) } else { Some(500_000_000) },
+                    ),
+                    registry_app("b", "Beta", Some(100)),
+                ],
+                problems: Vec::new(),
+            }
+        })
+    };
+    // No saved list: this test must prove the live list itself
+    // holds the row, not a cached copy of it.
+    inputs.inventory = Arc::new(|| Inventory {
+        registry: None,
+        store: None,
+    });
+    inputs.store = {
+        let calls = Arc::clone(&store_calls);
+        let door = Arc::clone(&door);
+        Arc::new(move |_| {
+            // Only the rescan waits: the first scan answers at once.
+            if calls.fetch_add(1, Ordering::SeqCst) != 0 {
+                door.wait();
+            }
+            ScanResult {
+                apps: vec![other_app(AppSource::Store, "store.big", "Bigger")],
+                problems: Vec::new(),
+            }
+        })
+    };
+    let (window, apps) = start_patiently(inputs);
+    wait(&window, &apps, "the first scan", |w| rows(w).len() == 3);
+    toggle_named(&window, "Bigger");
+    open_details(&window, "Bigger");
+    assert_eq!(window.get_selected_count(), 1);
+    assert_eq!(cursor_name(&window).as_deref(), Some("Bigger"));
+    assert_eq!(details_name(&window).as_deref(), Some("Bigger"));
+
+    apps.rescan(&window);
+    // The second scan's registry rows are here (Alpha's size
+    // changed), but the Store has not answered yet.
+    wait(&window, &apps, "the second scan's registry rows", |w| {
+        row_size(w, "Alpha").as_deref() == Some("500 MB")
+    });
+    assert!(
+        row_names(&window).contains(&"Bigger".to_owned()),
+        "the Store row stays while its source has not answered"
+    );
+    assert!(is_selected(&window, "Bigger"), "the tick stays on Bigger");
+    assert_eq!(window.get_selected_count(), 1);
+    assert_eq!(
+        cursor_name(&window).as_deref(),
+        Some("Bigger"),
+        "the focus stays on Bigger"
+    );
+    assert_eq!(
+        details_name(&window).as_deref(),
+        Some("Bigger"),
+        "the open details stay on Bigger"
+    );
+
+    door.open();
+    wait(&window, &apps, "the second scan to finish", |w| {
+        rows(w).len() == 3 && w.get_selected_count() == 1
+    });
+    assert!(
+        is_selected(&window, "Bigger"),
+        "the tick survives the rescan"
+    );
+    assert_eq!(cursor_name(&window).as_deref(), Some("Bigger"));
+    assert_eq!(details_name(&window).as_deref(), Some("Bigger"));
+}
+
+#[test]
+fn a_rescan_drops_the_tick_of_an_app_that_is_really_gone_once_it_finishes() {
+    let door = Arc::new(Door::default());
+    let registry_calls = Arc::new(AtomicUsize::new(0));
+    let store_calls = Arc::new(AtomicUsize::new(0));
+    let mut inputs = registry_only(Vec::new());
+    inputs.registry = {
+        let calls = Arc::clone(&registry_calls);
+        Arc::new(move |_| {
+            let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+            ScanResult {
+                apps: if first {
+                    vec![
+                        registry_app("a", "Alpha", Some(300)),
+                        registry_app("b", "Beta", Some(100)),
+                    ]
+                } else {
+                    vec![registry_app("a", "Alpha", Some(500_000_000))]
+                },
+                problems: Vec::new(),
+            }
+        })
+    };
+    // No saved list, as in the rescan test above.
+    inputs.inventory = Arc::new(|| Inventory {
+        registry: None,
+        store: None,
+    });
+    inputs.store = {
+        let calls = Arc::clone(&store_calls);
+        let door = Arc::clone(&door);
+        Arc::new(move |_| {
+            // Only the rescan waits: the first scan answers at once.
+            if calls.fetch_add(1, Ordering::SeqCst) != 0 {
+                door.wait();
+            }
+            ScanResult {
+                apps: vec![other_app(AppSource::Store, "store.big", "Bigger")],
+                problems: Vec::new(),
+            }
+        })
+    };
+    let (window, apps) = start_patiently(inputs);
+    wait(&window, &apps, "the first scan", |w| rows(w).len() == 3);
+    toggle_named(&window, "Beta");
+    assert_eq!(window.get_selected_count(), 1);
+
+    apps.rescan(&window);
+    wait(&window, &apps, "the second scan's registry rows", |w| {
+        row_size(w, "Alpha").as_deref() == Some("500 MB")
+    });
+    // The Store has not answered yet, so its row stays, even
+    // though the registry has already answered without Beta.
+    assert!(
+        row_names(&window).contains(&"Bigger".to_owned()),
+        "the Store row stays while its source has not answered"
+    );
+
+    door.open();
+    wait(&window, &apps, "Beta to go once the scan finishes", |w| {
+        row_names(w).len() == 2 && !row_names(w).contains(&"Beta".to_owned())
+    });
+    assert_eq!(window.get_selected_count(), 0, "the tick goes with Beta");
 }
