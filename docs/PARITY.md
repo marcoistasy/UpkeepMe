@@ -28,7 +28,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Export of the app list to CSV and JSON | `BulkCrapUninstaller/Forms/Wizards/` | 9 | not started |
 | Optional restore point before a run | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1, 9 | screen built in demo, real work not started |
 | Context menu: install folder, registry key, copy name or command, modify, search the web | `BulkCrapUninstaller/Forms/Windows/` | 9 | not started |
-| Scan order, sizes, icons and saved list | `UninstallTools/Factory/ApplicationUninstallerFactory.cs`, `Factory/InfoAdders/` | 3 | built (step 3g, tested with fakes; real times to be recorded in `docs/PROGRESS.md`) |
+| Scan order, sizes, icons and saved list | `UninstallTools/Factory/ApplicationUninstallerFactory.cs`, `Factory/InfoAdders/` | 3 | built (step 3g, tested with fakes; real times recorded in `docs/PROGRESS.md`; connected to the Apps page in step 3h part 1: shared search/sort/filter/selection model, generation-checked `invoke_from_event_loop` delivery, saved rows shown but untickable until live, in-place model updates keeping scroll/focus/ticks, protected and hidden-by-default rows, Uninstall refused until Phase 4, other pages "not ready yet" without `--demo`) |
 
 The app record (`ApplicationUninstallerEntry.cs`,
 `UninstallerType.cs`) is built and tested in step 3a,
@@ -121,6 +121,14 @@ ten times smaller; network paths are never opened;
 and the saved list holds display details only and is
 dropped after 24 hours or when the installed apps
 differ.
+
+Step 3h part 1 connected the engine to the Apps page
+(`crates/app/src/real_apps.rs`, shared model in
+`apps_model.rs`). Merging is quadratic in the number
+of rows, so a 1,000-app debug scan took about 7
+seconds; that is an engine performance question for
+the user, not a page bug, and the engine was not
+changed. Export and screenshots are part 2.
 
 ## From Mole
 

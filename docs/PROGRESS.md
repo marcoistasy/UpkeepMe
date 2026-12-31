@@ -9,8 +9,10 @@ Scoop, Chocolatey and Windows Features (one commit
 per source); step 3f added the unregistered-app
 directory scan. Step 3g added the scan engine
 (running the scan, sizes, icons and cache, see
-below); it is not connected to the Apps page yet.
-Step 3h is next; do not start it until asked. Phase 2 is approved by the user
+below). Step 3h part 1 (below) connected the Apps
+page to the engine. Step 3h part 2 is next: export,
+the "some results missing" state, and screenshots.
+Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
 approved. Steps 2a (file wrappers
@@ -78,6 +80,49 @@ and all real times. Add them here from this PC:
 - First rows with a saved list: 0.014 s (debug build,
   target one second).
 - Whole scan with sizes and icons: 1.3 s (debug build).
+
+## Step 3h, part 1: connect the Apps page
+
+The Apps page now runs the real scan without `--demo`.
+Search, sort, filter and selection live in one shared
+model, `crates/app/src/apps_model.rs`, used by both the
+demo controller and the new `crates/app/src/real_apps.rs`.
+Updates arrive through `slint::invoke_from_event_loop`
+and are dropped there when their `generation` is not the
+newest. Saved rows are shown with the tick box disabled
+until the live row of the same ID replaces them; the
+visible list is one `VecModel` updated in place, so the
+scroll position, ticks, focused row and open details stay
+put while rows, sizes and icons arrive. Protected apps
+show a lock and cannot be ticked; updates and system
+components stay hidden until the system filter is on.
+Real apps can be ticked, but Uninstall is disabled and
+says "Uninstalling arrives in the next phase"; every
+other page says it is not ready yet without `--demo`.
+
+Not done yet (part 2): export to CSV/JSON, the
+"some results missing" state beyond the failed-source
+notice, and the light/dark screenshots.
+
+**Known engine issue, not fixed here.** Merging is
+quadratic: with 1,000 fake apps the registry-to-steam
+merge took 1.8 s and the next three sources 5 s in a
+debug build. The page is correct; the wait budget in
+the 1,000-app tests is generous because of this.
+`crates/apps/src/engine` was not changed, per the brief.
+The user should decide whether the merge needs a
+faster path before Phase 3 review.
+
+The four rules were broken on purpose (demo reaches
+the real inputs, generation drop, ticks by ID, real app
+to a run), each failing test shown, then restored.
+`scripts/ci.ps1`'s three steps pass individually
+(fmt, clippy, all workspace tests), but the script
+itself stops at the clippy step under PowerShell 5.1:
+cargo's stderr warnings (`Compiling...`) trip
+`$ErrorActionPreference = "Stop"`. That happens on a
+clean tree too; it is a script problem, not this
+change.
 
 ## Outside review fixes: steps 3d to 3f
 

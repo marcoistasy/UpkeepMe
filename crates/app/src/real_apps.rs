@@ -1,0 +1,634 @@
+//! The real Apps page (Step 3h, part 1): `ScanEngine` updates
+//! become the rows the page shows.
+//!
+//! The engine runs on its own thread. Its sink only hands the
+//! update to the UI thread with `slint::invoke_from_event_loop`;
+//! the delivery re-checks the update's generation against
+//! `ScanEngine::generation`, so an update queued before a new
+//! scan started is dropped there (step 3g, decision 5). The
+//! headless testing backend has no event-loop proxy, so a
+//! delivery made from the test thread falls back to running
+//! inline instead of failing: the generation check, the work
+//! the rule exists for, still runs. In the real app the sink
+//! runs on a worker thread and the fallback never triggers.
+//!
+//! Everything the user sees is decided from the updates. A
+//! live row replaces a saved row of the same ID, and the saved
+//! row's tick box stays disabled until then. Search, sort,
+//! filter and selection are the shared `apps_model::List`, the
+//! same one the demo page uses. The visible rows live in one
+//! `VecModel` installed once, updated in place, so rows,
+//! sizes and icons arriving never reset the scroll position.
+//!
+//! No path leads from a real app to a run: ticking works, but
+//! the Review button says uninstalling arrives next phase and
+//! `review_run` refuses. Export, the "some results missing"
+//! state beyond the failed-source notice, and screenshots
+//! are Step 3h part 2.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+
+use apps::engine::cache::CachedApp;
+use apps::engine::icons::IconImage;
+use apps::engine::{ScanEngine, ScanOutcome, ScanUpdate, SourceState, UpdateSink};
+use slint::{ComponentHandle, Model, ModelRc, VecModel, invoke_from_event_loop};
+use upkeepme_core::app::{App, AppSource};
+use upkeepme_core::demo::format_size;
+
+use crate::AppRecord;
+use crate::MainWindow;
+use crate::apps_model::{Filters, List};
+use crate::records::{entry_from_app, entry_from_cached, image_from, record};
+
+pub struct RealApps {
+    engine: Arc<ScanEngine>,
+    window: slint::Weak<MainWindow>,
+    state: Mutex<AppsState>,
+    /// Updates the sink queued when no event loop is running
+    /// (headless tests). The UI thread drains them with the
+    /// generation check, as the event loop would.
+    pending: Mutex<VecDeque<ScanUpdate>>,
+}
+
+struct AppsState {
+    /// The shared list. `entries` are live rows first, then
+    /// saved rows whose source has not answered yet.
+    list: List,
+    /// Live rows, in the engine's order, for the record
+    /// builder. A linear lookup is fine at this size.
+    live: Vec<App>,
+    /// Saved rows, in the engine's order.
+    cached: Vec<CachedApp>,
+    /// Icons that have arrived, by app ID. The platform image
+    /// is kept as data; `slint::Image` is not `Send`, so it
+    /// is built on the UI thread.
+    icons: HashMap<String, IconImage>,
+    sources: Vec<(AppSource, SourceState)>,
+    outcome: Option<ScanOutcome>,
+    /// Whether any update has been seen yet.
+    seen: bool,
+}
+
+impl RealApps {
+    /// Builds the engine that reads this PC and starts the
+    /// first scan. Only ever called without `--demo`.
+    pub fn start(window: &MainWindow) -> Arc<Self> {
+        Self::with_engine(window, ScanEngine::for_this_pc())
+    }
+
+    /// Builds the real page over an engine with fake inputs,
+    /// for tests. The engine and the wiring are the same
+    /// ones the app uses; only the inputs are invented.
+    pub fn with_engine(window: &MainWindow, engine: ScanEngine) -> Arc<Self> {
+        // One model, installed once, updated in place. `VecModel`
+        // is not `Send`, so it lives in the window and `refresh`
+        // reaches it on the UI thread, never across threads.
+        window.set_apps(ModelRc::new(VecModel::default()));
+        let apps = Arc::new(Self {
+            engine: Arc::new(engine),
+            window: window.as_weak(),
+            state: Mutex::new(AppsState {
+                list: List::new(),
+                live: Vec::new(),
+                cached: Vec::new(),
+                icons: HashMap::new(),
+                sources: Vec::new(),
+                outcome: None,
+                seen: false,
+            }),
+            pending: Mutex::new(VecDeque::new()),
+        });
+        apps.start_scan();
+        apps
+    }
+
+    fn start_scan(self: &Arc<Self>) {
+        self.engine
+            .start(sink_for(self.window.clone(), Arc::clone(self)));
+    }
+
+    /// Starts a new scan. The engine's `start` cancels any
+    /// running scan and bumps the generation, so queued
+    /// updates from the old scan are dropped by the delivery
+    /// check. The sink is the same one `start_scan` installs.
+    pub fn rescan(self: &Arc<Self>, window: &MainWindow) {
+        self.engine
+            .start(sink_for(window.as_weak(), Arc::clone(self)));
+        self.refresh(window, true);
+    }
+
+    /// The UI-thread delivery, as the event loop runs it:
+    /// drop any update whose generation is not the newest.
+    pub fn apply_checked(&self, window: &MainWindow, update: &ScanUpdate) {
+        if update.generation == self.engine.generation() {
+            self.apply(window, update);
+        }
+    }
+
+    /// Drains updates queued by the sink's no-event-loop
+    /// fallback, applying each with the generation check. Only
+    /// the headless tests call this; the real app's sink
+    /// delivers through the event loop.
+    #[cfg(test)]
+    pub fn apply_pending(&self, window: &MainWindow) {
+        let updates: VecDeque<ScanUpdate> = {
+            let mut pending = lock(&self.pending);
+            std::mem::take(&mut *pending)
+        };
+        for update in updates {
+            self.apply_checked(window, &update);
+        }
+    }
+
+    fn apply(&self, window: &MainWindow, update: &ScanUpdate) {
+        let mut state = lock(&self.state);
+        if let Some(apps) = &update.apps {
+            state.live = (**apps).clone();
+        }
+        if let Some(cached) = &update.cached {
+            state.cached = (**cached).clone();
+        }
+        for (id, icon) in &update.icons {
+            state.icons.insert(id.clone(), (**icon).clone());
+        }
+        if !update.sources.is_empty() {
+            state.sources = update.sources.clone();
+        }
+        if update.outcome.is_some() {
+            state.outcome = update.outcome;
+        }
+        state.seen = true;
+        // Live rows first, in the engine's order; then saved
+        // rows the live list does not have yet. A live row
+        // replaces its saved row of the same ID.
+        let mut entries: Vec<crate::apps_model::Entry> =
+            state.live.iter().map(entry_from_app).collect();
+        for row in &state.cached {
+            if !state.live.iter().any(|app| app.id == row.id) {
+                entries.push(entry_from_cached(row));
+            }
+        }
+        state.list.set_rows(entries);
+        drop(state);
+        self.refresh(window, false);
+    }
+
+    /// The visible rows and the page's counters. `touch` asks
+    /// the list to show the focused row again, as the demo
+    /// refresh does; engine updates pass `false`, so rows
+    /// arriving while scrolling never move the view.
+    fn refresh(&self, window: &MainWindow, touch: bool) {
+        let state = lock(&self.state);
+        let query = window.get_search_text().to_string();
+        let filters = filters(window);
+        let visible = state.list.visible(&query, &filters);
+        let (position, id) = state.list.cursor_position(&visible);
+        let rows: Vec<AppRecord> = visible
+            .iter()
+            .filter_map(|&index| state.list.entry_at(index).map(|entry| (index, entry)))
+            .map(|(index, entry)| {
+                let live = state.live.iter().find(|app| app.id == entry.id);
+                let cached = state.cached.iter().find(|row| row.id == entry.id);
+                let icon = state.icons.get(&entry.id).map(image_from);
+                record(
+                    entry,
+                    live,
+                    cached,
+                    icon,
+                    state.list.is_selected(&entry.id),
+                    index as i32,
+                )
+            })
+            .collect();
+        let count = state.list.selected_count();
+        let summary = if count == 0 {
+            String::new()
+        } else {
+            format!("{count} selected, {}", format_size(selected_size(&state)))
+        };
+        let shown: Vec<&str> = visible
+            .iter()
+            .filter_map(|&index| state.list.entry_at(index).map(|entry| entry.id.as_str()))
+            .collect();
+        let hidden = state
+            .list
+            .selected_ids()
+            .filter(|id| !shown.contains(id))
+            .count();
+        let (scan_state, scan_message) = scan_view(&state, visible.len());
+        let total = state.live.len() + state.cached.len();
+        drop(state);
+        window.set_cursor_index(position);
+        window.set_cursor_id(id);
+        window.set_total_count(total as i32);
+        window.set_selected_summary(summary.into());
+        window.set_selected_count(count as i32);
+        window.set_hidden_count(hidden as i32);
+        window.set_filter_active(filters != Filters::default());
+        window.set_scan_state(scan_state);
+        window.set_scan_message(scan_message.into());
+        push_rows(window, rows);
+        if touch {
+            window.set_scroll_request(window.get_scroll_request().wrapping_add(1));
+        }
+        window.set_apps_figure(if total == 0 {
+            "".into()
+        } else {
+            total.to_string().into()
+        });
+    }
+
+    // ---- The page's callbacks ----
+
+    pub fn on_filter_changed(&self, window: &MainWindow) {
+        self.refresh(window, true);
+    }
+
+    pub fn on_search_changed(&self, window: &MainWindow) {
+        self.refresh(window, true);
+    }
+
+    pub fn on_sort_requested(&self, key: i32, window: &MainWindow) {
+        {
+            let mut state = lock(&self.state);
+            state.list.sort_by(key);
+        }
+        let state = lock(&self.state);
+        window.set_sort_key(state.list.sort_key());
+        window.set_sort_direction(state.list.sort_direction());
+        drop(state);
+        self.refresh(window, true);
+    }
+
+    pub fn on_cursor_moved(&self, visible_index: i32, window: &MainWindow) {
+        {
+            let mut state = lock(&self.state);
+            let visible = state
+                .list
+                .visible(window.get_search_text().as_str(), &filters(window));
+            state
+                .list
+                .move_cursor(visible_index.max(0) as usize, &visible);
+        }
+        // The page sets the cursor itself in the UI flow; when
+        // the callback comes directly (tests), push it now.
+        self.refresh(window, false);
+    }
+
+    pub fn on_toggle(&self, visible_index: i32, window: &MainWindow) {
+        let mut state = lock(&self.state);
+        let visible = state
+            .list
+            .visible(window.get_search_text().as_str(), &filters(window));
+        let Some(&index) = visible.get(visible_index.max(0) as usize) else {
+            return;
+        };
+        let id = state.list.entry_at(index).unwrap().id.clone();
+        state
+            .list
+            .move_cursor(visible_index.max(0) as usize, &visible);
+        state.list.toggle(&id);
+        drop(state);
+        self.refresh(window, false);
+        self.push_tray(window);
+    }
+
+    pub fn on_range(&self, to: i32, window: &MainWindow) {
+        let mut state = lock(&self.state);
+        let visible = state
+            .list
+            .visible(window.get_search_text().as_str(), &filters(window));
+        state.list.range(to.max(0) as usize, &visible);
+        drop(state);
+        self.refresh(window, false);
+        self.push_tray(window);
+    }
+
+    pub fn on_select_all(&self, window: &MainWindow) {
+        let mut state = lock(&self.state);
+        let visible = state
+            .list
+            .visible(window.get_search_text().as_str(), &filters(window));
+        state.list.select_all(&visible);
+        drop(state);
+        self.refresh(window, false);
+        self.push_tray(window);
+    }
+
+    pub fn on_invert(&self, window: &MainWindow) {
+        let mut state = lock(&self.state);
+        let visible = state
+            .list
+            .visible(window.get_search_text().as_str(), &filters(window));
+        state.list.invert(&visible);
+        drop(state);
+        self.refresh(window, false);
+        self.push_tray(window);
+    }
+
+    pub fn on_clear(&self, window: &MainWindow) {
+        {
+            let mut state = lock(&self.state);
+            state.list.clear();
+        }
+        self.refresh(window, false);
+        self.push_tray(window);
+    }
+
+    /// Lock and unlock are not wired for real apps yet: the
+    /// details panel shows the lock, and ticking is blocked
+    /// by `tickable`. The callback is a no-op until unlocking
+    /// is implemented.
+    pub fn on_lock(&self, _visible_index: i32, _window: &MainWindow) {}
+
+    pub fn on_folder(&self, _visible_index: i32, window: &MainWindow) {
+        window.set_details_note("Opening install folders arrives in the next phase.".into());
+    }
+
+    /// The tray counts real apps, but a run never starts: the
+    /// Review button says so, and `review_run` refuses.
+    pub fn push_tray(&self, window: &MainWindow) {
+        let state = lock(&self.state);
+        let count = state.list.selected_count();
+        let size = format_size(selected_size(&state));
+        drop(state);
+        if count == 0 {
+            window.set_tray_mode(false);
+            window.set_uninstall_items(ModelRc::new(VecModel::default()));
+            window.set_review_uninstall_total("".into());
+            window.set_review_total("".into());
+            window.set_review_run_label("".into());
+        } else {
+            window.set_tray_count_text(count.to_string().into());
+            window.set_tray_size_text(size.clone().into());
+            window.set_tray_breakdown_text(
+                format!("{count} {}", if count == 1 { "app" } else { "apps" }).into(),
+            );
+            window.set_tray_mode(true);
+            window.set_review_uninstall_total(size.clone().into());
+            window.set_review_total(size.into());
+            window.set_review_run_label("Uninstalling arrives in the next phase".into());
+        }
+    }
+
+    /// No path leads from a real app to a run.
+    pub fn review_run(&self, _window: &MainWindow) {}
+
+    /// Clears the ticks, as the tray's Clear button does.
+    pub fn clear_ticks(&self, window: &MainWindow) {
+        self.on_clear(window);
+    }
+
+    /// Sets the "not ready" state for every page but Apps.
+    /// Demo mode never calls this.
+    pub fn mark_pages_not_ready(&self, window: &MainWindow) {
+        window.set_home_view(crate::HomeView {
+            headline: "Not ready yet".into(),
+            detail: "This page arrives in the next phase. The Apps page works.".into(),
+            score: "".into(),
+            reasons: ModelRc::new(VecModel::default()),
+            waiting: "".into(),
+        });
+        window.set_suggestions(ModelRc::new(VecModel::default()));
+        window.set_readings(ModelRc::new(VecModel::default()));
+        window.set_processes(ModelRc::new(VecModel::default()));
+        window.set_page_view(crate::PageView {
+            scan: crate::ScanView {
+                state: 5,
+                title: "Not ready yet".into(),
+                message: "This page arrives in the next phase.".into(),
+                action: "".into(),
+                progress: 0.0,
+            },
+            summary: "".into(),
+            note: "".into(),
+            placeholder: "".into(),
+            primary: "".into(),
+            primary_enabled: false,
+            notice: "".into(),
+            notice_action: "".into(),
+        });
+    }
+}
+
+/// Connects the real Apps page to the window, the way
+/// `demo::wire_apps` does for the demo. Ticking pushes the
+/// tray; Review opens with the "uninstalling arrives next
+/// phase" label and its Run button refuses, so no path leads
+/// from a real app to a run.
+/// Connects the real Apps page to the window, the way
+/// `demo::wire_apps` does for the demo. Ticking pushes the
+/// tray; Review opens with the "uninstalling arrives next
+/// phase" label and its Run button refuses, so no path leads
+/// from a real app to a run.
+pub fn wire(window: &MainWindow, apps: Arc<RealApps>) {
+    macro_rules! on {
+        ($event:ident, |$a:ident, $w:ident $(, $argument:ident)*| $body:expr) => {{
+            let apps_ref = Arc::clone(&apps);
+            let weak = window.as_weak();
+            window.$event(move |$($argument),*| {
+                if let Some($w) = weak.upgrade() {
+                    let $w = &$w;
+                    let $a = &*apps_ref;
+                    $body;
+                }
+            });
+        }};
+    }
+
+    // `rescan` takes the `Arc` (it has to hand one to the
+    // sink), so it is wired directly, not through `on!`.
+    {
+        let apps_ref = Arc::clone(&apps);
+        let weak = window.as_weak();
+        window.on_rescan_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                apps_ref.rescan(&window);
+            }
+        });
+    }
+
+    on!(on_filter_changed, |a, w| a.on_filter_changed(w));
+    on!(on_search_changed, |a, w, _text| a.on_search_changed(w));
+    on!(on_sort_requested, |a, w, key| a.on_sort_requested(key, w));
+    on!(on_cursor_moved, |a, w, at| {
+        w.set_details_note("".into());
+        a.on_cursor_moved(at, w);
+    });
+    on!(on_admin_required, |a, w| a.on_lock(-1, w));
+    on!(on_folder_requested, |a, w, at| a.on_folder(at, w));
+    on!(on_toggle_requested, |a, w, at| a.on_toggle(at, w));
+    on!(on_range_requested, |a, w, to| a.on_range(to, w));
+    on!(on_select_all_requested, |a, w| a.on_select_all(w));
+    on!(on_invert_requested, |a, w| a.on_invert(w));
+    on!(on_clear_requested, |a, w| a.on_clear(w));
+    on!(on_lock_requested, |a, w, at| a.on_lock(at, w));
+    on!(on_review_requested, |a, w| {
+        if w.get_tray_mode() {
+            a.push_tray(w);
+            w.set_review_shown(true);
+            w.set_tray_list_shown(false);
+        }
+    });
+    on!(on_review_run_requested, |a, w| a.review_run(w));
+    on!(on_tray_cleared, |a, w| a.clear_ticks(w));
+    on!(on_remove_review_item, |a, w, _id| {
+        // Review rows for real apps are never listed, so
+        // there is nothing to untick here.
+        a.push_tray(w);
+    });
+}
+
+/// The sink handed to the engine: hand every update to the UI
+/// thread with `slint::invoke_from_event_loop`. The headless
+/// testing backend has no event-loop proxy, so a delivery made
+/// from the test thread falls back to running inline instead
+/// of failing: the generation check, the work the rule exists
+/// for, still runs. In the real app the sink runs on a worker
+/// thread and the fallback never triggers.
+fn sink_for(weak: slint::Weak<MainWindow>, apps: Arc<RealApps>) -> UpdateSink {
+    Arc::new(move |update| {
+        let update = update.clone();
+        let deliver = {
+            let weak = weak.clone();
+            let apps = Arc::clone(&apps);
+            let update = update.clone();
+            move || {
+                let Some(window) = weak.upgrade() else {
+                    return;
+                };
+                apps.apply_checked(&window, &update);
+            }
+        };
+        if invoke_from_event_loop(deliver).is_err() {
+            // No event loop is running (headless tests). Queue
+            // the update; `apply_pending` drains it on the UI
+            // thread with the generation check.
+            lock(&apps.pending).push_back(update);
+        }
+    })
+}
+
+impl Drop for RealApps {
+    fn drop(&mut self) {
+        self.engine.cancel();
+    }
+}
+
+/// The state the page shows: `(scan_state, message)`. The
+/// page's built-in wording is replaced by the message when
+/// one is set.
+fn scan_view(state: &AppsState, shown: usize) -> (i32, String) {
+    if !state.seen {
+        return (0, String::new());
+    }
+    if state.outcome == Some(ScanOutcome::Cancelled) && shown == 0 {
+        return (
+            4,
+            "Stopped early. This is what was found before you stopped.".to_owned(),
+        );
+    }
+    let failed: Vec<AppSource> = state
+        .sources
+        .iter()
+        .filter(|(_, state)| matches!(state, SourceState::Failed(_)))
+        .map(|(source, _)| *source)
+        .collect();
+    if state.live.is_empty() && state.cached.is_empty() && !failed.is_empty() {
+        return (
+            5,
+            format!(
+                "UpkeepMe could not read the list of apps. {} did not answer.",
+                source_names(&failed)
+            ),
+        );
+    }
+    if !failed.is_empty() {
+        return (
+            4,
+            format!(
+                "Some results are missing: {} did not answer. Everything else is listed.",
+                source_names(&failed)
+            ),
+        );
+    }
+    if shown == 0 {
+        return (
+            2,
+            "No apps found. Check the scan sources in Settings, then scan again.".to_owned(),
+        );
+    }
+    (1, String::new())
+}
+
+fn source_names(failed: &[AppSource]) -> String {
+    failed
+        .iter()
+        .map(|source| source_name(*source))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn source_name(source: AppSource) -> &'static str {
+    match source {
+        AppSource::Registry => "the registry",
+        AppSource::Store => "the Store",
+        AppSource::Steam => "Steam",
+        AppSource::Scoop => "Scoop",
+        AppSource::Chocolatey => "Chocolatey",
+        AppSource::WindowsFeature => "Windows Features",
+        AppSource::Unregistered => "the folder scan",
+    }
+}
+
+fn filters(window: &MainWindow) -> Filters {
+    Filters {
+        store: window.get_filter_store(),
+        steam: window.get_filter_steam(),
+        registry: window.get_filter_registry(),
+        unregistered: window.get_filter_unregistered(),
+        large: window.get_filter_large(),
+        small: window.get_filter_small(),
+        recent: window.get_filter_recent(),
+        old: window.get_filter_old(),
+        unused_folders: window.get_filter_unused_folders(),
+        system: window.get_filter_system(),
+        quiet: window.get_filter_quiet(),
+    }
+}
+
+fn selected_size(state: &AppsState) -> u64 {
+    state
+        .list
+        .selected_ids()
+        .filter_map(|id| state.list.entry(id))
+        .filter_map(|entry| entry.size)
+        .sum()
+}
+
+/// Pushes the visible rows in place, so the list keeps its
+/// scroll position while rows arrive. The model lives in the
+/// window and is only reached on the UI thread.
+fn push_rows(window: &MainWindow, rows: Vec<AppRecord>) {
+    let apps = window.get_apps();
+    let Some(model) = apps.as_any().downcast_ref::<VecModel<AppRecord>>() else {
+        return;
+    };
+    while model.row_count() > rows.len() {
+        model.remove(model.row_count() - 1);
+    }
+    for (position, row) in rows.into_iter().enumerate() {
+        match model.row_data(position) {
+            Some(old) if old == row => {}
+            Some(_) => model.set_row_data(position, row),
+            None => model.push(row),
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}

@@ -53,7 +53,13 @@ export struct AppRecord {
     startup: string,
     locked: bool,
     quiet: bool,
+    // False for a saved row that no live scan has replaced yet:
+    // the tick box is shown but cannot be ticked.
+    enabled: bool,
     icon-letter: string,
+    // The app's own icon, when one has arrived. Empty until
+    // then, and when none exists: the letter shows instead.
+    icon: image,
     selected: bool,
 }
 
@@ -74,7 +80,9 @@ export component AppRow {
     in property <bool> selected: false;
     in property <bool> compact: false;
     in property <bool> locked: false;
+    in property <bool> enabled: true;
     in property <string> icon-letter: "";
+    in property <image> icon: @image-url("");
     in property <string> title: "";
     in property <string> subtitle: "";
     in property <string> tag: "";
@@ -157,15 +165,18 @@ export component AppRow {
     // The tick box only shows the state here: it is `controlled`, so
     // it never changes `checked` by itself and stays in step with
     // the model. The TouchArea over it also sees the Shift key.
+    // A saved row that no live scan has replaced yet keeps the
+    // box but with `enabled: false`, so it cannot be ticked.
     if !locked : CheckBox {
         checked: root.selected ? 1 : 0;
         controlled: true;
         focusable: false;
+        enabled: root.enabled;
         x: root.tick-x;
         y: (parent.height - Theme.min-touch) / 2;
     }
 
-    if !locked : TouchArea {
+    if !locked && root.enabled : TouchArea {
         x: root.tick-x;
         y: (parent.height - Theme.min-touch) / 2;
         width: Theme.min-touch;
@@ -194,7 +205,15 @@ export component AppRow {
         border-radius: Theme.radius-control;
     }
 
-    if icon-letter != "" : Text {
+    if root.icon.width > 0 : Image {
+        source: root.icon;
+        width: Theme.icon-size;
+        height: min(Theme.icon-size, root.height - Theme.space-8);
+        x: root.icon-x;
+        y: (parent.height - self.height) / 2;
+    }
+
+    if root.icon.width == 0 && icon-letter != "" : Text {
         text: root.icon-letter;
         font-family: Theme.font-family;
         font-size: Theme.size-body;
@@ -794,7 +813,9 @@ export component AppsPage {
                                 compact: root.compact;
                                 narrow: root.has-details;
                                 locked: app.locked;
+                                enabled: app.enabled;
                                 icon-letter: app.icon-letter;
+                                icon: app.icon;
                                 title: app.name;
                                 subtitle: app.publisher;
                                 tag: app.tag;

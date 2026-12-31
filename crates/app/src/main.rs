@@ -1,3 +1,4 @@
+mod apps_model;
 mod basket;
 mod demo;
 mod demo_activity;
@@ -16,6 +17,10 @@ mod demo_tuneup;
 mod keyboard_tests;
 #[cfg(test)]
 mod page_tests;
+mod real_apps;
+#[cfg(test)]
+mod real_tests;
+mod records;
 mod rows;
 mod treemap;
 
@@ -27,13 +32,6 @@ slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
     let demo = std::env::args().any(|arg| arg == "--demo");
-    let state = match DemoState::from_args(std::env::args()) {
-        Ok(state) => state,
-        Err(problem) => {
-            eprintln!("{problem}");
-            std::process::exit(2);
-        }
-    };
     let window = MainWindow::new()?;
     window.set_demo_mode(demo);
 
@@ -43,7 +41,20 @@ fn main() -> Result<(), slint::PlatformError> {
     window.set_dark_mode(dark);
 
     if demo {
+        let state = match DemoState::from_args(std::env::args()) {
+            Ok(state) => state,
+            Err(problem) => {
+                eprintln!("{problem}");
+                std::process::exit(2);
+            }
+        };
         demo::wire(&window, state);
+    } else {
+        // The Apps page scans this PC. Every other page says it
+        // is not ready yet and shows no demo data.
+        let real = real_apps::RealApps::start(&window);
+        real.mark_pages_not_ready(&window);
+        real_apps::wire(&window, real);
     }
 
     window.show()?;

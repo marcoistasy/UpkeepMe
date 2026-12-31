@@ -47,6 +47,7 @@ fn warning(app: &DemoApp, apps: &[DemoApp], selected: &[bool]) -> String {
 /// `n` is `-1 - n`, so the two never collide when one is removed.
 pub fn push(apps: &AppsController, items: &[TrayItem], window: &MainWindow) {
     let mut uninstall_total = 0;
+    let selected = apps.selected();
     let uninstall: Vec<ReviewItem> = apps
         .ticked()
         .map(|(index, app)| {
@@ -55,7 +56,7 @@ pub fn push(apps: &AppsController, items: &[TrayItem], window: &MainWindow) {
                 name: app.name.as_str().into(),
                 size: format_size(app.size_bytes).into(),
                 method: removal_method(app).into(),
-                warning: warning(app, apps.apps(), apps.selected()).into(),
+                warning: warning(app, apps.apps(), &selected).into(),
                 icon_letter: app.icon_letter.as_str().into(),
                 app: true,
                 icon: IconName::None,
