@@ -75,9 +75,15 @@ const FORBIDDEN: &[&str] = &[
 /// - `app_cache_file.rs` (step 3g) writes UpkeepMe's own
 ///   app-list cache. Both of its file names are fixed, and it
 ///   takes text, never a path.
+/// - `export_file.rs` (step 3h) writes the one export the
+///   user picked in the save dialog, to a temporary file
+///   beside it and then swaps it in. It is the only writer
+///   that takes a caller-chosen path, and it refuses links,
+///   folders and network paths.
 const FILE_WRITERS: &[(&str, &[&str])] = &[
     ("op_log_write.rs", WRITER_TOKENS),
     ("app_cache_file.rs", WRITER_TOKENS),
+    ("export_file.rs", WRITER_TOKENS),
 ];
 
 const WRITER_TOKENS: &[&str] = &[
@@ -325,7 +331,7 @@ fn platform_deletion_code_stays_inside_its_primitives() {
 }
 
 #[test]
-fn only_two_safety_files_swap_a_file_and_the_cache_takes_no_path() {
+fn only_three_safety_files_swap_a_file_and_the_cache_takes_no_path() {
     let mut files = Vec::new();
     collect_rs(&workspace_root().join("crates/safety/src"), &mut files);
     let mut swapping: Vec<String> = files
@@ -336,7 +342,10 @@ fn only_two_safety_files_swap_a_file_and_the_cache_takes_no_path() {
         .filter_map(|file| Some(file.file_name()?.to_str()?.to_owned()))
         .collect();
     swapping.sort();
-    assert_eq!(swapping, ["app_cache_file.rs", "op_log_write.rs"]);
+    assert_eq!(
+        swapping,
+        ["app_cache_file.rs", "export_file.rs", "op_log_write.rs"]
+    );
     let cache =
         std::fs::read_to_string(workspace_root().join("crates/safety/src/app_cache_file.rs"))
             .expect("read the cache writer");
@@ -345,5 +354,25 @@ fn only_two_safety_files_swap_a_file_and_the_cache_takes_no_path() {
     assert!(
         cache.contains("pub fn write(&self, text: &str)"),
         "the cache writer must take text only, never a path"
+    );
+    // The export writer is the only one that takes a
+    // caller-chosen path, and it refuses network paths.
+    let export = std::fs::read_to_string(workspace_root().join("crates/safety/src/export_file.rs"))
+        .expect("read the export writer");
+    assert_eq!(export.matches("std::fs::rename(").count(), 1);
+    assert_eq!(export.matches("OpenOptions::new()").count(), 1);
+    assert!(
+        export.contains("pub fn write_export_file(path: &Path, bytes: &[u8])"),
+        "the export writer takes the picked path and the bytes"
+    );
+    assert!(
+        export.contains("network export path"),
+        "the export writer refuses network paths"
+    );
+    assert!(
+        FILE_WRITERS
+            .iter()
+            .any(|(writer, _)| *writer == "export_file.rs"),
+        "the export writer is registered as a file writer"
     );
 }

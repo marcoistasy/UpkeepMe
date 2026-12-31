@@ -8,7 +8,9 @@
 # `crates/safety/src/op_log_write.rs` (the one rename allowed,
 # the log rotation in `rotate_if_needed`), and
 # `crates/safety/src/app_cache_file.rs` (step 3g: swapping in
-# UpkeepMe's own app-list cache, at one fixed path).
+# UpkeepMe's own app-list cache, at one fixed path), and
+# `crates/safety/src/export_file.rs` (step 3h: swapping in
+# the one export the user picked, via a temporary file).
 # Tests build and clean up fixtures in folders they created, so
 # every `#[cfg(test)]` module carries
 # `#[allow(clippy::disallowed_methods)]` (20 in total: 15 test
