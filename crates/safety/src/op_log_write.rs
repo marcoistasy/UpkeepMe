@@ -84,7 +84,15 @@ impl OperationLog {
         // A failed rotation must not lose the record: keep
         // writing to the over-limit file instead.
         let _ = rotate_if_needed(&self.path);
-        let text = format!("{}\r\n", format_record(record));
+        let mut text = String::new();
+        if needs_leading_break(&self.path) {
+            // The existing log does not end in a line break,
+            // so start this record on a new line instead of
+            // gluing it onto the last one.
+            text.push_str("\r\n");
+        }
+        text.push_str(&format_record(record));
+        text.push_str("\r\n");
         append_text(&self.path, &text)
     }
 }
@@ -214,23 +222,48 @@ pub struct LogRead {
     pub damaged_lines: usize,
 }
 
+/// Whether the log at `path` exists, is non-empty and does
+/// not end in a line break, so an append must start with one.
+/// A file that cannot be read is treated as needing no
+/// leading break: the append itself will report the error.
+fn needs_leading_break(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(len) = file.metadata().map(|metadata| metadata.len()) else {
+        return false;
+    };
+    if len == 0 {
+        return false;
+    }
+    let mut last = [0_u8; 1];
+    file.seek(SeekFrom::Start(len - 1)).is_ok()
+        && file.read_exact(&mut last).is_ok()
+        && last[0] != b'\n'
+}
+
 /// Read a log file back. A damaged line is skipped and
-/// counted, never losing the rest of the file; a file that
-/// is missing or is not valid UTF-8 is an error, because
-/// its records cannot be trusted at all.
+/// counted, never losing the rest of the file: that includes
+/// a line that is not valid UTF-8, which counts as exactly
+/// one damaged line. Only a file that cannot be read at all
+/// is an error.
 pub fn read_log(path: &Path) -> Result<LogRead, LogError> {
     let bytes = std::fs::read(path).map_err(|err| io_error("read operation log", path, err))?;
-    let text = String::from_utf8(bytes).map_err(|_| LogError {
-        operation: "read operation log",
-        target: path.display().to_string(),
-        detail: "log file is not valid UTF-8".to_owned(),
-    })?;
     let mut read = LogRead::default();
-    for raw in text.split('\n') {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if line.is_empty() {
+    for raw in bytes.split(|byte| *byte == b'\n') {
+        let raw = if raw.last() == Some(&b'\r') {
+            &raw[..raw.len() - 1]
+        } else {
+            raw
+        };
+        if raw.is_empty() {
             continue;
         }
+        let Ok(line) = std::str::from_utf8(raw) else {
+            read.damaged_lines += 1;
+            continue;
+        };
         match parse_record_line(line) {
             Ok(record) => read.records.push(record),
             Err(_) => read.damaged_lines += 1,

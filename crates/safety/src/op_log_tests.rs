@@ -154,12 +154,55 @@ fn reader_skips_damaged_lines_and_counts_them_without_losing_the_rest() {
 }
 
 #[test]
+fn reader_counts_invalid_utf8_line_as_one_damaged_line_without_losing_the_rest() {
+    let tree = TempTree::new();
+    let log_path = tree.path("ops.log");
+    let first = record_for(r"C:\first.txt");
+    let second = OperationRecord::new(
+        "2026-12-30T12:01:00Z",
+        "run-1",
+        LogAction::Skipped,
+        r"C:\second.txt",
+        None,
+        0,
+        0,
+        "refused: ProtectedTree",
+    );
+    let mut bytes = format!("{}\r\n", format_record(&first)).into_bytes();
+    bytes.extend_from_slice(&[0xff, 0xfe, b'x', b'\r', b'\n']);
+    bytes.extend_from_slice(format!("{}\r\n", format_record(&second)).as_bytes());
+    std::fs::write(&log_path, bytes).expect("write log with an invalid utf8 line");
+    let read = read_log(Path::new(&log_path)).expect("invalid utf8 line must not lose the file");
+    assert_eq!(read.records, vec![first, second]);
+    assert_eq!(read.damaged_lines, 1);
+}
+
+#[test]
 fn reader_rejects_invalid_utf8_and_missing_file() {
     let tree = TempTree::new();
     let bad = tree.path("bad.log");
     std::fs::write(&bad, [0xff, 0xfe, b'x']).expect("write invalid utf8");
-    assert!(read_log(Path::new(&bad)).is_err());
+    let read = read_log(Path::new(&bad)).expect("one invalid utf8 line is one damaged line");
+    assert!(read.records.is_empty());
+    assert_eq!(read.damaged_lines, 1);
     assert!(read_log(Path::new(&tree.path("missing.log"))).is_err());
+}
+
+#[test]
+fn append_starts_new_record_on_new_line_when_log_does_not_end_in_line_break() {
+    let tree = TempTree::new();
+    let log_path = tree.path("ops.log");
+    let first = record_for(r"C:\first.txt");
+    // A log written without a trailing line break must not
+    // glue the next record onto the last line.
+    std::fs::write(&log_path, format_record(&first)).expect("write log without trailing break");
+    let second = record_for(r"C:\second.txt");
+    OperationLog::new(&log_path, "run-1")
+        .append(&second)
+        .expect("append after a log without a trailing break");
+    let read = read_log(Path::new(&log_path)).expect("read log with two records");
+    assert_eq!(read.records, vec![first, second]);
+    assert_eq!(read.damaged_lines, 0);
 }
 
 #[test]
