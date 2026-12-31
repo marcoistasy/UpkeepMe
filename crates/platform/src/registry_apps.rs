@@ -248,15 +248,21 @@ pub(crate) fn open_key(
 }
 
 /// Read one string value. `Ok(None)` only when the value is
-/// absent. A present value of a non-string type, or a read
-/// failure, is an error: silently dropping it could hide an
-/// install folder from the ownership check.
-fn read_string_value(
+/// absent; `name: None` reads the key's default value. A
+/// present value of a non-string type, or a read failure,
+/// is an error: silently dropping it could hide an install
+/// folder from the ownership check.
+pub(crate) fn read_string_value(
     key: &OwnedKey,
-    name: &str,
+    name: Option<&str>,
     target: &str,
 ) -> Result<Option<String>, PlatformError> {
-    let name_buffer = wide(name);
+    let name_buffer = name.map(wide);
+    let name_ptr = match name_buffer.as_deref() {
+        Some(buffer) => windows::core::PCWSTR::from_raw(buffer.as_ptr()),
+        None => windows::core::PCWSTR::null(),
+    };
+    let label = format!("{target}\\{}", name.unwrap_or("(default)"));
     let mut type_out: REG_VALUE_TYPE = REG_VALUE_TYPE(0);
     let mut size: u32 = 0;
     // unsafe: the first call sizes the buffer; no value pointer
@@ -264,7 +270,7 @@ fn read_string_value(
     let status = unsafe {
         RegQueryValueExW(
             key.0,
-            windows::core::PCWSTR::from_raw(name_buffer.as_ptr()),
+            name_ptr,
             None,
             Some(std::ptr::from_mut(&mut type_out)),
             None,
@@ -277,14 +283,14 @@ fn read_string_value(
     if status.is_err() {
         return Err(PlatformError::with_code(
             "read registry value",
-            format!("{target}\\{name}"),
+            label.clone(),
             status.0,
         ));
     }
     if !matches!(type_out, REG_SZ | REG_EXPAND_SZ | REG_MULTI_SZ) {
         return Err(PlatformError::new(
             "read registry value",
-            format!("{target}\\{name} (not a string value)"),
+            format!("{label} (not a string value)"),
         ));
     }
     let units = usize::try_from(size).unwrap_or(0);
@@ -295,7 +301,7 @@ fn read_string_value(
     let status = unsafe {
         RegQueryValueExW(
             key.0,
-            windows::core::PCWSTR::from_raw(name_buffer.as_ptr()),
+            name_ptr,
             None,
             Some(std::ptr::from_mut(&mut type_out)),
             Some(buffer.as_mut_ptr().cast::<u8>()),
@@ -305,7 +311,7 @@ fn read_string_value(
     if status.is_err() {
         return Err(PlatformError::with_code(
             "read registry value",
-            format!("{target}\\{name}"),
+            label,
             status.0,
         ));
     }
@@ -476,12 +482,20 @@ pub fn read_uninstall_entries() -> Result<Vec<UninstallEntryRecord>, PlatformErr
                 };
                 out.push(UninstallEntryRecord {
                     key: UninstallKey { hive, view, subkey },
-                    install_location: read_string_value(&entry, "InstallLocation", &key_full)?,
-                    display_icon: read_string_value(&entry, "DisplayIcon", &key_full)?,
-                    uninstall_string: read_string_value(&entry, "UninstallString", &key_full)?,
+                    install_location: read_string_value(
+                        &entry,
+                        Some("InstallLocation"),
+                        &key_full,
+                    )?,
+                    display_icon: read_string_value(&entry, Some("DisplayIcon"), &key_full)?,
+                    uninstall_string: read_string_value(
+                        &entry,
+                        Some("UninstallString"),
+                        &key_full,
+                    )?,
                     quiet_uninstall_string: read_string_value(
                         &entry,
-                        "QuietUninstallString",
+                        Some("QuietUninstallString"),
                         &key_full,
                     )?,
                 });
@@ -539,7 +553,7 @@ pub fn read_store_packages() -> Result<Vec<StorePackageRecord>, PlatformError> {
             continue;
         };
         let package_target = format!(r"{target}\{package}");
-        let folder = read_string_value(&entry, "PackageRootFolder", &package_target)?;
+        let folder = read_string_value(&entry, Some("PackageRootFolder"), &package_target)?;
         out.push(store_package_record(package, folder, &package_target)?);
     }
     Ok(out)
@@ -561,11 +575,11 @@ pub fn uninstall_entry_state(key: &UninstallKey) -> Result<UninstallEntryState, 
         return Ok(UninstallEntryState::NotFound);
     };
     Ok(UninstallEntryState::Present {
-        display_name: read_string_value(&entry, "DisplayName", &key.full_path())?,
-        uninstall_string: read_string_value(&entry, "UninstallString", &key.full_path())?,
+        display_name: read_string_value(&entry, Some("DisplayName"), &key.full_path())?,
+        uninstall_string: read_string_value(&entry, Some("UninstallString"), &key.full_path())?,
         quiet_uninstall_string: read_string_value(
             &entry,
-            "QuietUninstallString",
+            Some("QuietUninstallString"),
             &key.full_path(),
         )?,
     })

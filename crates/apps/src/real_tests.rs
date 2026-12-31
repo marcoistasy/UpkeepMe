@@ -4,7 +4,8 @@
 //! written anywhere.
 
 use crate::{
-    HiddenStoreReason, PlatformRegistrySource, PlatformStoreSource, scan_registry, scan_store,
+    HiddenStoreReason, PlatformRegistrySource, PlatformSteamSource, PlatformStoreSource,
+    scan_registry, scan_steam, scan_store,
 };
 use std::time::Instant;
 use upkeepme_core::merge::{merge_into_base, merge_registry_entries};
@@ -19,6 +20,29 @@ fn counts(apps: &[upkeepme_core::app::App]) -> (usize, usize, usize, usize, usiz
         apps.iter().filter(|app| app.is_update).count(),
         apps.iter().filter(|app| app.protected).count(),
     )
+}
+
+#[test]
+fn real_steam_counts() {
+    // Read-only. Counts only, never app names.
+    let start = Instant::now();
+    let scanned = scan_steam(&PlatformSteamSource);
+    println!(
+        "real Steam scan took {:?}: apps {} (client {}), problems {}",
+        start.elapsed(),
+        scanned.apps.len(),
+        scanned.apps.iter().filter(|app| app.id == "Steam").count(),
+        scanned.problems.len()
+    );
+    // Steam may or may not be installed on this PC: either
+    // way the scan completes and a not-installed result is
+    // empty with no problem.
+    if scanned.apps.iter().all(|app| app.id != "Steam") {
+        assert!(
+            scanned.apps.is_empty() && scanned.problems.is_empty(),
+            "no Steam client means not installed: no games, no problems"
+        );
+    }
 }
 
 #[test]

@@ -15,6 +15,7 @@ pub mod recycle;
 pub mod registry_apps;
 pub mod registry_raw;
 pub(crate) mod registry_raw_parse;
+pub mod steam;
 pub(crate) mod store_manifest;
 pub mod store_packages;
 
@@ -38,6 +39,9 @@ mod registry_apps_tests;
 mod registry_raw_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
+mod steam_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod store_packages_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
@@ -58,6 +62,7 @@ pub use registry_apps::{
 pub use registry_raw::{
     RawFieldProblem, RawRegistryEntry, list_uninstall_keys, read_raw_uninstall_entry,
 };
+pub use steam::{SteamEnumeration, SteamGameRecord, enumerate_steam, enumerate_steam_games};
 pub use store_packages::{
     ManifestEvidence, RawStorePackage, StoreEnumeration, enumerate_store_packages,
     list_store_package_names, list_store_packages,

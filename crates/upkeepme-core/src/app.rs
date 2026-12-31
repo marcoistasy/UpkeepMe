@@ -58,13 +58,19 @@ impl<T> KnownOrUnknown<T> {
 
 /// Where a size came from: the registry's `EstimatedSize`
 /// (in kilobytes in BCU, converted when read) or a
-/// measurement of the install folder.
+/// measurement of the install folder. A source that
+/// reports its own estimate (Steam's `SizeOnDisk`, or
+/// BCU's fixed estimate for the Steam client, whose
+/// folder must never be measured) is `Estimated`: it is
+/// neither a registry value nor a measurement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SizeSource {
     /// The registry's `EstimatedSize` value.
     Registry,
     /// Measured from the install folder.
     Measured,
+    /// An estimate reported by the source itself.
+    Estimated,
 }
 
 /// A known size, with its source.
@@ -300,6 +306,44 @@ impl App {
             not_registered: false,
             current_user_only: key.hive == RegistryHive::CurrentUser,
             registry_keys: vec![key],
+            package_names: Vec::new(),
+        }
+    }
+
+    /// An app found by any other source (Steam, Scoop,
+    /// Chocolatey, Windows Features), with every other field
+    /// unknown until the scanner fills it in. The ID is the
+    /// source's stable identity (a `Steam App <id>`, a
+    /// `Scoop <name>`, a `Choco <id>` or a
+    /// `WindowsFeature_<name>`), never the display name.
+    pub fn from_source(source: AppSource, id: &str, name: KnownOrUnknown<String>) -> Self {
+        Self {
+            id: id.to_owned(),
+            name,
+            publisher: KnownOrUnknown::unknown("not read yet"),
+            version: KnownOrUnknown::unknown("not read yet"),
+            size: KnownOrUnknown::unknown("not read yet"),
+            install_date: KnownOrUnknown::unknown("not read yet"),
+            install_folder: KnownOrUnknown::unknown("not read yet"),
+            uninstall_command: KnownOrUnknown::unknown("not read yet"),
+            quiet_command: KnownOrUnknown::unknown("not read yet"),
+            modify_command: KnownOrUnknown::unknown("not read yet"),
+            icon_source: KnownOrUnknown::unknown("not read yet"),
+            source,
+            uninstaller_type: UninstallerType::Unknown,
+            architecture: AppArchitecture::Unknown {
+                reason: "not detected yet".to_owned(),
+            },
+            web_link: KnownOrUnknown::unknown("not read yet"),
+            rating_id: None,
+            is_update: false,
+            system_component: false,
+            protected: false,
+            protected_never_unlock: false,
+            external_content_unknown: false,
+            not_registered: false,
+            current_user_only: false,
+            registry_keys: Vec::new(),
             package_names: Vec::new(),
         }
     }
