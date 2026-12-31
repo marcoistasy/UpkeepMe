@@ -92,11 +92,10 @@ fn real_chocolatey_counts() {
 #[test]
 fn real_windows_features_counts() {
     // Read-only. Counts only, never feature names.
-    // This PC has no `wbemcomn.dll`, so the WMI query
-    // is a problem here (proved in the platform real
-    // test); the scan must still complete and report
-    // it, never hang and never pretend there are no
-    // features.
+    // The scan must complete and list the enabled
+    // features, or report one problem for a failed
+    // query; never hang and never pretend there are
+    // no features.
     let start = Instant::now();
     let scanned = scan_features(&PlatformFeatureSource);
     println!(
@@ -106,8 +105,8 @@ fn real_windows_features_counts() {
         scanned.problems.len()
     );
     assert!(
-        scanned.apps.is_empty() || !scanned.problems.is_empty(),
-        "a failed query is a problem, not an empty success"
+        !scanned.apps.is_empty() || !scanned.problems.is_empty(),
+        "an empty result with no problem is not a success"
     );
     if scanned.problems.is_empty() {
         assert!(!scanned.apps.is_empty(), "enabled features list");

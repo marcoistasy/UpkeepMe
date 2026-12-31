@@ -22,14 +22,15 @@ use std::sync::mpsc;
 use std::time::Duration;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    CoUninitialize,
+    CoSetProxyBlanket, CoUninitialize, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 use windows::Win32::System::Variant::{
     VARENUM, VARIANT, VARIANT_0_0, VT_BSTR, VT_I4, VT_I8, VT_UI4, VT_UI8, VariantClear, VariantInit,
 };
+use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemContext, IWbemLocator, WBEM_FLAG_FORWARD_ONLY,
-    WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
+    WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE, WbemLocator,
 };
 use windows::core::{BSTR, HRESULT, PCWSTR};
 
@@ -38,10 +39,11 @@ use windows::core::{BSTR, HRESULT, PCWSTR};
 /// for 40 seconds and then throws.
 pub const FEATURE_QUERY_TIMEOUT: Duration = Duration::from_secs(40);
 
-/// `CLSID_WbemLocator`, not present in the `windows`
-/// 0.62 bindings.
-const WBEM_LOCATOR_CLSID: windows::core::GUID =
-    windows::core::GUID::from_u128(0x540c0e2a_5c40_11d1_a3a3_004093ed6d6f);
+/// The WMI namespace `Win32_OptionalFeature` lives in.
+/// BCU's `ManagementScope()` default in
+/// `ref/bcu/source/KlocTools/IO/WmiQueries.cs` is this
+/// namespace; `ROOT\DEFAULT` holds no such class.
+pub(crate) const WBEM_NAMESPACE: &str = r"ROOT\CIMV2";
 
 /// One optional feature, as read from WMI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,22 +119,25 @@ fn query_features() -> Result<Vec<WindowsFeatureRecord>, PlatformError> {
 
 fn query_features_inner() -> Result<Vec<WindowsFeatureRecord>, PlatformError> {
     // unsafe: CoCreateInstance returns an IWbemLocator
-    // for the WMI namespace connection.
+    // for the WMI namespace connection. `WbemLocator`
+    // is the CLSID from
+    // windows-0.62.2/src/Windows/Win32/System/Wmi/mod.rs
+    // (4590F811-1D3A-11D0-891F-00AA004B2E24).
     let locator: IWbemLocator = unsafe {
         CoCreateInstance(
-            &WBEM_LOCATOR_CLSID,
+            &WbemLocator,
             None::<&windows::core::IUnknown>,
             CLSCTX_INPROC_SERVER,
         )
         .map_err(|err| com_err("create WMI locator", "Windows Features", err))?
     };
-    // unsafe: ConnectServer opens `root\default` for the
+    // unsafe: ConnectServer opens `ROOT\CIMV2` for the
     // current user; the empty user/password strings
     // mean "the current security context".
     let services = unsafe {
         locator
             .ConnectServer(
-                &BSTR::from("ROOT\\DEFAULT"),
+                &BSTR::from(WBEM_NAMESPACE),
                 &BSTR::new(),
                 &BSTR::new(),
                 &BSTR::new(),
@@ -140,7 +145,28 @@ fn query_features_inner() -> Result<Vec<WindowsFeatureRecord>, PlatformError> {
                 &BSTR::new(),
                 None::<&IWbemContext>,
             )
-            .map_err(|err| com_err("connect to WMI", "ROOT\\DEFAULT", err))?
+            .map_err(|err| com_err("connect to WMI", WBEM_NAMESPACE, err))?
+    };
+    // unsafe: CoSetProxyBlanket sets the proxy blanket
+    // on the services object, as Microsoft's WMI
+    // examples do, with Windows NT authentication at
+    // call level and impersonation. `RPC_C_AUTHN_WINNT`,
+    // `RPC_C_AUTHZ_NONE`, `RPC_C_AUTHN_LEVEL_CALL`,
+    // `RPC_C_IMP_LEVEL_IMPERSONATE` and `EOAC_NONE` are
+    // from windows-0.62.2/src/Windows/Win32/System/Rpc/mod.rs
+    // and .../System/Com/mod.rs.
+    unsafe {
+        CoSetProxyBlanket(
+            &services,
+            RPC_C_AUTHN_WINNT,
+            RPC_C_AUTHZ_NONE,
+            PCWSTR::null(),
+            RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+            None,
+            EOAC_NONE,
+        )
+        .map_err(|err| com_err("set WMI proxy blanket", WBEM_NAMESPACE, err))?
     };
     // unsafe: ExecQuery runs the feature query; the
     // forward-only and return-immediately flags match

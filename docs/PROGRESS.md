@@ -121,13 +121,17 @@ with fake-tested sources and platform adapters.
 added for the non-registry sources. A Steam game
 that is also in the registry merges into one app,
 tested. Real scans: this PC has no Steam, Scoop or
-Chocolatey (empty, no problem each), and no
-`wbemcomn.dll` at all (proved by a separate
-read-only probe: the file is absent from both
-System32 and SysWOW64 and the WbemLocator CLSID is
-not registered), so the WMI query reports one
-problem instead of listing; the `InstallState`
-mapping and the scan are fake-tested. Not built
+Chocolatey (empty, no problem each). The first
+Windows Features attempt listed nothing because
+the WbemLocator CLSID was wrong and the namespace
+was `ROOT\DEFAULT`; an independent
+`Get-CimInstance Win32_OptionalFeature` showed 91
+features, 12 enabled, so the "no WMI" reading was
+our bug. Fixed in the outside-review pass below:
+correct CLSID, `ROOT\CIMV2`, `CoSetProxyBlanket`
+with impersonation, and the live query lists 90
+features, 12 enabled (one `InstallState` 3 row is
+skipped, as BCU skips it). Not built
 here: unregistered folders (step 3f), scan
 orchestration, sizes and cache (step 3g).
 

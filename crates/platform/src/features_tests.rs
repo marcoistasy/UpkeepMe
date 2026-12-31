@@ -5,7 +5,7 @@
 //! `real_windows_features_list_completes_within_the_limit`
 //! test below.
 
-use crate::features::{FEATURE_QUERY_TIMEOUT, feature_from_state, list_windows_features};
+use crate::features::{FEATURE_QUERY_TIMEOUT, WBEM_NAMESPACE, feature_from_state, list_windows_features};
 use std::time::Instant;
 
 #[test]
@@ -28,6 +28,18 @@ fn install_state_1_is_enabled_and_2_is_disabled() {
 }
 
 #[test]
+fn wbem_locator_and_namespace_are_the_windows_crate_values() {
+    // `WbemLocator` from
+    // windows-0.62.2/src/Windows/Win32/System/Wmi/mod.rs.
+    assert_eq!(
+        windows::Win32::System::Wmi::WbemLocator,
+        windows::core::GUID::from_u128(0x4590_f811_1d3a_11d0_891f_00aa004b2e24),
+        "4590F811-1D3A-11D0-891F-00AA004B2E24"
+    );
+    assert_eq!(WBEM_NAMESPACE, r"ROOT\CIMV2");
+}
+
+#[test]
 fn any_other_install_state_or_a_missing_name_is_skipped() {
     // BCU drops an entry whose InstallState is neither 1
     // nor 2, and an entry with no feature name.
@@ -41,15 +53,9 @@ fn any_other_install_state_or_a_missing_name_is_skipped() {
 #[test]
 fn real_windows_features_list_completes_within_the_limit() {
     // Read-only. Counts only, never feature names.
-    // This PC has no `wbemcomn.dll` (proved by a
-    // separate read-only probe: the file is absent from
-    // both System32 and SysWOW64 and the WbemLocator
-    // CLSID is not registered), so the query fails
-    // with REGDB_E_CLASSNOTREG here and the apps scan
-    // reports it as one problem. The test proves the
-    // query is bounded and either lists features or
-    // reports a problem; it does not fail on a PC
-    // without WMI.
+    // The test proves the query is bounded and lists
+    // features; a failed query is a problem, not an
+    // empty list, and is reported by the caller.
     let start = Instant::now();
     let result = list_windows_features();
     let elapsed = start.elapsed();
@@ -68,7 +74,10 @@ fn real_windows_features_list_completes_within_the_limit() {
         elapsed <= FEATURE_QUERY_TIMEOUT + std::time::Duration::from_secs(5),
         "the query must not outlast its limit"
     );
-    if let Ok(features) = result {
-        assert!(!features.is_empty(), "a real PC has optional features");
+    match result {
+        Ok(features) => {
+            assert!(!features.is_empty(), "a real PC has optional features")
+        }
+        Err(err) => panic!("the WMI query must list features, not fail: {err}"),
     }
 }
