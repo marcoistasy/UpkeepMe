@@ -676,7 +676,7 @@ fn contains_expanded_path(text: &str, candidate: &str) -> bool {
         let end = start + offset + folded_candidate.len();
         match folded_text[end..].chars().next() {
             None => return true,
-            Some(c) if matches!(c, '\\' | '"' | '\'' | ' ' | '\t' | ',') => return true,
+            Some('\\' | '"' | '\'' | ' ' | '\t' | ',') => return true,
             Some(c) if c.is_alphanumeric() || c == '_' => {
                 // A longer segment name: a different folder.
                 start = end;
