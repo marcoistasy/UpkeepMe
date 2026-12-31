@@ -1200,6 +1200,78 @@ fn real_app_list_can_be_read_without_changing_anything() {
     }
 }
 
+/// Why `safety` cannot resolve one install folder: the
+/// same steps as `owner_spellings` in `program_folder.rs`,
+/// `normalize_folder_path` then `platform::final_path`, and
+/// `Some` whenever no resolved spelling comes back. A
+/// missing folder counts here even though the ownership
+/// check judges it by its written spelling; an existing
+/// but unresolvable one, or a read error, is the form that
+/// refuses every program folder.
+fn install_folder_unreadable(raw: &str) -> Option<String> {
+    let Some(normalized) = crate::program_folder_inventory::normalize_folder_path(raw) else {
+        return Some(format!(
+            "install folder {raw:?} is not a drive-letter path safety can parse"
+        ));
+    };
+    match platform::final_path(&normalized) {
+        Ok(platform::ResolvedPath::NotFound) => Some(format!(
+            "install folder {raw:?} does not exist (final path not found)"
+        )),
+        Ok(platform::ResolvedPath::Resolved(resolved)) => {
+            match crate::lexical::normalize_lexical(&resolved) {
+                Ok(_) => None,
+                Err(reason) => Some(format!(
+                    "install folder {raw:?} resolves to an unusable spelling ({reason:?})"
+                )),
+            }
+        }
+        Ok(platform::ResolvedPath::Unresolvable) => Some(format!(
+            "install folder {raw:?} exists but its final path cannot be resolved"
+        )),
+        Err(err) => Some(format!("install folder {raw:?} could not be read: {err}")),
+    }
+}
+
+#[test]
+fn real_every_registered_install_folder_is_readable() {
+    // Read-only: enumerate the real uninstall entries and
+    // Store packages and report every install folder
+    // `safety` cannot resolve, by name and reason. Such an
+    // entry blocks every program-folder check
+    // (`InstallPathUnresolvable`), so the list is printed
+    // for the user instead of failing the test.
+    let entries = platform::read_uninstall_entries().expect("read real uninstall entries");
+    assert!(
+        !entries.is_empty(),
+        "the real uninstall list must not be empty"
+    );
+    let packages = platform::read_store_packages().expect("read real Store packages");
+    let mut unreadable = Vec::new();
+    for entry in &entries {
+        if let Some(raw) = &entry.install_location
+            && !raw.trim().is_empty()
+            && let Some(reason) = install_folder_unreadable(raw)
+        {
+            unreadable.push(format!("{}: {reason}", entry.key));
+        }
+    }
+    for package in &packages {
+        if let Some(reason) = install_folder_unreadable(&package.package_root_folder) {
+            unreadable.push(format!("Store package {}: {reason}", package.package));
+        }
+    }
+    for line in &unreadable {
+        println!("UNREADABLE INSTALL FOLDER: {line}");
+    }
+    eprintln!(
+        "real install folders: {} unreadable of {} uninstall entries and {} Store packages",
+        unreadable.len(),
+        entries.len(),
+        packages.len()
+    );
+}
+
 #[test]
 fn a_junction_child_refuses_on_content() {
     let fx = Fixture::make();
@@ -1586,7 +1658,13 @@ fn acme_tools_folder_is_owned_by_a_programfiles_variable() {
         &expand,
         &|_| None,
     );
-    assert_eq!(found.as_deref(), Some(folder.as_str()));
+    // The offending path as found after expansion, not the
+    // candidate spelling: the drive-path scan now runs
+    // before the substring fallback.
+    assert_eq!(
+        found.as_deref(),
+        Some(format!(r"{}\Acme Tools\un.exe", fx.pf).as_str())
+    );
 }
 
 #[test]
@@ -1629,4 +1707,55 @@ fn review_reserved_install_location_is_unresolvable_and_refuses() {
         check(&fx, &folder, ProgramFolderClaim::Orphan, &inv),
         Err(ProgramFolderRefusal::InstallPathUnresolvable { .. })
     ));
+}
+
+/// A resolver that only knows paths that exist, as written:
+/// the two short-name folders and the one live DLL. The mixed
+/// spelling `C:\PROGRA~1\Acme Tools`, the deleted file and the
+/// uninstaller itself do not resolve, so only resolving the
+/// longest existing parent and putting the rest back can judge
+/// these three commands.
+fn short_name_resolver(path: &str) -> Option<String> {
+    match path {
+        r"C:\PROGRA~1" => Some(r"C:\Program Files".to_owned()),
+        r"C:\PROGRA~1\ACMETO~1" => Some(r"C:\Program Files\Acme Tools".to_owned()),
+        r"C:\PROGRA~1\ACMETO~1\x.dll" => Some(r"C:\Program Files\Acme Tools\x.dll".to_owned()),
+        _ => None,
+    }
+}
+
+#[test]
+fn short_name_rundll_command_with_suffix_points_inside() {
+    let candidate = r"C:\Program Files\Acme Tools";
+    let found = crate::program_folder::command_points_inside_with(
+        r"rundll32.exe C:\PROGRA~1\ACMETO~1\x.dll,Uninstall",
+        std::slice::from_ref(&candidate.to_owned()),
+        &|text: &str| text.to_owned(),
+        &short_name_resolver,
+    );
+    assert_eq!(found.as_deref(), Some(r"C:\PROGRA~1\ACMETO~1\x.dll"));
+}
+
+#[test]
+fn short_name_command_for_deleted_file_points_inside() {
+    let candidate = r"C:\Program Files\Acme Tools";
+    let found = crate::program_folder::command_points_inside_with(
+        r"C:\PROGRA~1\ACMETO~1\deleted.exe /S",
+        std::slice::from_ref(&candidate.to_owned()),
+        &|text: &str| text.to_owned(),
+        &short_name_resolver,
+    );
+    assert_eq!(found.as_deref(), Some(r"C:\PROGRA~1\ACMETO~1\deleted.exe"));
+}
+
+#[test]
+fn short_name_unquoted_spaced_folder_command_points_inside() {
+    let candidate = r"C:\Program Files\Acme Tools";
+    let found = crate::program_folder::command_points_inside_with(
+        r"C:\PROGRA~1\Acme Tools\un.exe /S",
+        std::slice::from_ref(&candidate.to_owned()),
+        &|text: &str| text.to_owned(),
+        &short_name_resolver,
+    );
+    assert_eq!(found.as_deref(), Some(r"C:\PROGRA~1\Acme Tools\un.exe"));
 }

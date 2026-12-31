@@ -568,9 +568,11 @@ fn icon_points_inside(icon: &str, spellings: &[String]) -> Option<String> {
 }
 
 /// Whether an uninstall command points inside the folder:
-/// any path token inside it, or the folder itself named
-/// anywhere in the command. Returns the offending token as
-/// read, or the candidate spelling for a substring match.
+/// the folder itself named anywhere in the expanded
+/// command, or any drive path in it resolving inside it.
+/// Returns the offending path as found in the expanded
+/// command, or the candidate spelling for a substring
+/// match.
 fn command_points_inside(command: &str, spellings: &[String]) -> Option<String> {
     let resolve = |path: &str| match platform::final_path(path) {
         Ok(platform::ResolvedPath::Resolved(resolved)) => Some(resolved),
@@ -582,43 +584,52 @@ fn command_points_inside(command: &str, spellings: &[String]) -> Option<String> 
 /// [`command_points_inside`] with the environment expansion
 /// and the final-path resolver supplied, so tests can expand
 /// `%ProgramFiles%` to a fake root and resolve an 8.3 short
-/// name without touching the real machine.
+/// name without touching the real machine. `resolve` is an
+/// existence oracle: it returns `Some` only for a path that
+/// exists exactly as written, and `None` for a missing or
+/// unresolvable one.
 pub(crate) fn command_points_inside_with(
     command: &str,
     spellings: &[String],
     expand: &dyn Fn(&str) -> String,
     resolve: &dyn Fn(&str) -> Option<String>,
 ) -> Option<String> {
-    for token in extract_command_tokens(command) {
-        if token_points_inside(&token, spellings, resolve) {
-            return Some(token);
+    let expanded = expand(command);
+    // Drive paths are extracted before slashes are folded:
+    // a switch such as `/S` must stay recognisable as a
+    // switch, not become a path segment `\S`.
+    let backslash_expanded = expanded.replace('/', "\\");
+    for path in extract_drive_paths(&expanded) {
+        if drive_path_points_inside(&path, spellings, resolve) {
+            return Some(path);
         }
     }
-    let expanded = expand(command).replace('/', "\\");
+    // Fallback for a spelling the drive-path scan missed:
+    // the folder itself named anywhere in the expanded text.
     for candidate in spellings {
-        if contains_expanded_path(&expanded, candidate) {
+        if contains_expanded_path(&backslash_expanded, candidate) {
             return Some(candidate.clone());
         }
     }
     None
 }
 
-/// Whether a path token is inside any candidate folder, by
-/// its written spelling or by the final spelling `resolve`
-/// returns for it (which is how a short 8.3 argument is
-/// judged). Unresolvable tokens are judged on what was
-/// written only.
-fn token_points_inside(
-    token: &str,
+/// Whether a drive path is inside any candidate folder, by
+/// its written spelling or by resolving its longest existing
+/// parent folder and putting the rest back (see
+/// [`resolve_longest_existing_parent`]). A path whose
+/// parent does not resolve is judged on what was written
+/// only.
+fn drive_path_points_inside(
+    path: &str,
     spellings: &[String],
     resolve: &dyn Fn(&str) -> Option<String>,
 ) -> bool {
-    let Some(normalized) = normalize_folder_path(token) else {
+    let Some(normalized) = normalize_folder_path(path) else {
         return false;
     };
     let mut candidates = vec![normalized.clone()];
-    if let Some(resolved) = resolve(&normalized)
-        && let Ok(resolved) = normalize_lexical(&resolved)
+    if let Some(resolved) = resolve_longest_existing_parent(&normalized, resolve)
         && !folded_eq(&resolved, &normalized)
     {
         candidates.push(resolved);
@@ -630,35 +641,184 @@ fn token_points_inside(
     })
 }
 
-/// The tokens of an uninstall command: whitespace-delimited
-/// pieces, with quoted strings kept whole and `=` splitting
-/// a switch from its value, so `--dir=<path>` yields the
-/// path as its own token. Quotes are stripped; everything
-/// else is kept as written.
-fn extract_command_tokens(command: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    let mut in_quotes = false;
-    for ch in command.chars() {
-        match ch {
-            '"' => in_quotes = !in_quotes,
-            _ if !in_quotes && ch.is_whitespace() => {
-                if !current.is_empty() {
-                    tokens.push(std::mem::take(&mut current));
-                }
-            }
-            _ if !in_quotes && ch == '=' => {
-                if !current.is_empty() {
-                    tokens.push(std::mem::take(&mut current));
-                }
-            }
-            _ => current.push(ch),
+/// Resolve a path by its longest existing parent: try the
+/// path itself, then drop one trailing segment at a time,
+/// and use the first prefix `resolve` returns for. The
+/// resolved prefix is joined with the segments that were
+/// dropped, so a short name in a parent, a file that no
+/// longer exists, or text after the file name
+/// (`x.dll,Uninstall`) all judge by the folder they sit in.
+/// Returns `None` when no prefix resolves.
+fn resolve_longest_existing_parent(
+    normalized: &str,
+    resolve: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let segments: Vec<&str> = normalized
+        .get(3..)?
+        .split('\\')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    let drive = &normalized[..2];
+    for kept in (0..=segments.len()).rev() {
+        let prefix = if kept == 0 {
+            format!(r"{drive}\")
+        } else {
+            format!(r"{drive}\{}", segments[..kept].join("\\"))
+        };
+        let Some(resolved) = resolve(&prefix) else {
+            continue;
+        };
+        let Ok(resolved) = normalize_lexical(&resolved) else {
+            continue;
+        };
+        let rest = &segments[kept..];
+        return if rest.is_empty() {
+            Some(resolved)
+        } else {
+            Some(format!(
+                "{}\\{}",
+                resolved.trim_end_matches('\\'),
+                rest.join("\\")
+            ))
+        };
+    }
+    None
+}
+
+/// Every drive path in `text` (already environment-expanded
+/// and backslash-only), in order of appearance. A path may
+/// be quoted, may start after `=`, and may name a folder
+/// with spaces without quotes: a space joins the path when
+/// the next word is followed by a separator, so
+/// `C:\PROGRA~1\Acme Tools\un.exe` is one path, while a
+/// space before a switch (` /S`, ` -quiet`) ends it. A
+/// second spelling is also returned when one plain word
+/// follows the path (for example a folder named as the
+/// last argument): judging an extra spelling can only
+/// refuse more, never allow what the first spelling
+/// refused.
+fn extract_drive_paths(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut paths = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if !is_drive_start(&chars, i) {
+            i += 1;
+            continue;
         }
+        let (path, next) = consume_drive_path(&chars, i);
+        if path.len() >= 3 {
+            paths.push(path.clone());
+        }
+        if let Some(extended) = extension_variant(&chars, &path, next) {
+            paths.push(extended);
+        }
+        i = next.max(i + 1);
     }
-    if !current.is_empty() {
-        tokens.push(current);
+    paths
+}
+
+/// Whether `chars[i..]` starts a drive path: a letter, a
+/// colon and a separator, at a token boundary, so `http:`
+/// and `p:` inside a word do not start one.
+fn is_drive_start(chars: &[char], i: usize) -> bool {
+    i + 2 < chars.len()
+        && chars[i].is_ascii_alphabetic()
+        && chars[i + 1] == ':'
+        && (chars[i + 2] == '\\' || chars[i + 2] == '/')
+        && (i == 0
+            || matches!(
+                chars[i - 1],
+                c if c.is_whitespace() || matches!(c, '"' | '\'' | '=' | '(' | '[' | ';' | '&' | '|' | ',')
+            ))
+}
+
+/// Consume the drive path starting at `i`, returning the
+/// path and the index just past it.
+fn consume_drive_path(chars: &[char], i: usize) -> (String, usize) {
+    if chars[..i].iter().filter(|&&c| c == '"').count() % 2 == 1 {
+        let mut j = i + 3;
+        while j < chars.len() && chars[j] != '"' {
+            j += 1;
+        }
+        return (chars[i..j].iter().collect(), j);
     }
-    tokens
+    let mut j = i + 3;
+    loop {
+        while j < chars.len()
+            && !chars[j].is_whitespace()
+            && !matches!(
+                chars[j],
+                '"' | '\'' | ',' | '=' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+            )
+        {
+            j += 1;
+        }
+        if j >= chars.len() || !chars[j].is_whitespace() {
+            break;
+        }
+        let mut k = j;
+        while k < chars.len() && chars[k].is_whitespace() {
+            k += 1;
+        }
+        if k >= chars.len()
+            || matches!(
+                chars[k],
+                '/' | '-' | '"' | '=' | ',' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+            )
+        {
+            break;
+        }
+        let mut word_end = k;
+        while word_end < chars.len()
+            && !chars[word_end].is_whitespace()
+            && !matches!(chars[word_end], '"' | '\\' | '/' | ',' | '=')
+        {
+            word_end += 1;
+        }
+        if word_end < chars.len() && (chars[word_end] == '\\' || chars[word_end] == '/') {
+            j = word_end;
+            continue;
+        }
+        break;
+    }
+    (chars[i..j].iter().collect(), j)
+}
+
+/// The path plus one plain word after whitespace, when that
+/// word does not start a switch or a new token: a final
+/// segment with a space in it, judged as well as the
+/// spelling without it.
+fn extension_variant(chars: &[char], path: &str, next: usize) -> Option<String> {
+    if next >= chars.len() || !chars[next].is_whitespace() {
+        return None;
+    }
+    let mut k = next;
+    while k < chars.len() && chars[k].is_whitespace() {
+        k += 1;
+    }
+    if k >= chars.len()
+        || matches!(
+            chars[k],
+            '/' | '-' | '"' | '=' | ',' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+        )
+    {
+        return None;
+    }
+    let mut word_end = k;
+    while word_end < chars.len()
+        && !chars[word_end].is_whitespace()
+        && !matches!(chars[word_end], '"' | '\\' | '/' | ',' | '=')
+    {
+        word_end += 1;
+    }
+    if word_end == k {
+        return None;
+    }
+    Some(format!(
+        "{path} {}",
+        chars[k..word_end].iter().collect::<String>()
+    ))
 }
 
 /// Whether already-expanded, backslash-only `text` names

@@ -2,8 +2,10 @@
 
 ## Current phase
 
-Phase 2: Safety. Phase 1 is approved, including the screenshots in
-`docs/screens`. Phase 0 done and approved. Steps 2a (file wrappers
+Phase 3: Finding apps, step 3a. Phase 2 is approved by the user
+(see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
+including the screenshots in `docs/screens`. Phase 0 done and
+approved. Steps 2a (file wrappers
 in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7),
 2c (exclusions, rule 10), 2d (the removal door, rules 1, 6, 8,
 9, 11 and 12), 2e (the operation log, rule 13) and 2f (the
@@ -20,6 +22,63 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Step 3a, commit 1: short names in uninstall commands
+
+`command_points_inside` in `crates/safety/src/program_folder.rs`
+judged an uninstall command by its tokens' written spelling
+or by resolving the whole token, so short 8.3 names, deleted
+files and unquoted spaced folders did not protect
+`C:\Program Files\Acme Tools`. It now scans the expanded
+command for every drive path (quoted, after `=`, or unquoted
+with spaces in intermediate segments, stopping before a `/S`
+switch), resolves the longest existing prefix with the
+final-path resolver and puts the dropped segments back,
+and falls back to the substring search only if that misses.
+
+Tests first: three tests using a fake resolver that only
+knows `C:\PROGRA~1`, `C:\PROGRA~1\ACMETO~1` and
+`C:\PROGRA~1\ACMETO~1\x.dll` all failed before the fix
+(returned `None`), passed after it, and all three failed
+again when the parent-resolution step was turned off, then
+passed when it was restored. One existing expectation
+changed with the reordering: the `%ProgramFiles%` test now
+expects the offending path as found after expansion
+instead of the candidate spelling.
+
+New read-only test
+`real_every_registered_install_folder_is_readable` prints
+every real entry whose install folder has no resolved
+final spelling, by name and reason, and does not fail on
+them. On this PC it printed five (193 uninstall entries,
+139 Store packages):
+
+- `HKEY_CURRENT_USER\...\Uninstall\Microsoft EdgeWebView`
+  and the same key under `WOW6432Node`:
+  `C:\Users\marcoistasy\AppData\Local\Microsoft\EdgeWebView\Application`
+  does not exist.
+- Store package `aimgr_0.20.66.0_arm64__8wekyb3d8bbwe`:
+  `C:\Program Files\Microsoft Office\root\vfs\ProgramFilesCommonx64\Microsoft Shared\Office16\AI`
+  does not exist.
+- Store package
+  `Microsoft.Office.ActionsServer_16.0.20729.20116_neutral__8wekyb3d8bbwe`:
+  `...\Office16\ActionsServer` does not exist.
+- Store package
+  `Microsoft.OfficePushNotificationUtility_16.0.20729.20116_neutral__8wekyb3d8bbwe`:
+  `...\Office16` does not exist.
+
+Discrepancy with the step text, proved by the test itself:
+none of the five is in a form that blocks every program
+folder under the current `owner_spellings` (a folder that
+does not exist is judged by its written spelling; only a
+parse failure, an existing-but-unresolvable folder or a
+read error refuses). No entry of those blocking forms was
+found in this run. If a blocking entry appears, this test
+prints it with its reason; do not weaken `owner_spellings`
+to make the list empty.
+
+Phase 2 approval: the user has approved Phase 2, recorded
+in `docs/PHASE2-REVIEW.md` Part 6.
 
 ## Phase 2 review
 
@@ -1009,8 +1068,8 @@ Setup fixes after Phase 0:
 
 ## Open problems
 
-- Phase 1 is approved; Phase 2 (Safety) is current. Do not build
-  ahead of Phase 2.
+- Phase 1 and Phase 2 are approved; Phase 3, step 3a, is
+  current. Do not build ahead of the current step.
 - Step 4c differences from the plan are listed under "Previous
   step" above (demo script instead of a worker thread, no-op
   leftover decisions, fixed failure wording, Recycle Bin figure

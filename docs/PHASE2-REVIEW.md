@@ -533,3 +533,19 @@ unused-dependency manifest warnings), and `cargo test
 `upkeepme-core` tests, 0 failed. The app was not run with
 real destructive operations; the real-machine tests are
 read-only.
+
+## Part 6: approval
+
+The user has approved Phase 2 (Safety), including this
+review, the second outside review and its fixes. Phase 3
+(step 3a) starts from here. The one follow-up found in
+step 3a — uninstall commands naming a protected folder
+through short names, a deleted file or an unquoted spaced
+folder — is fixed in the first step-3a commit, and the
+read-only `real_every_registered_install_folder_is_readable`
+test reports the five real install folders with no
+resolved spelling (see `docs/PROGRESS.md`, Step 3a commit 1).
+The elevated-helper open problem recorded in
+`docs/PROGRESS.md` (step 2f) still stands: the
+program-folder permission must not be wired to the helper
+until the helper reads the invoking user's inventory.
