@@ -9,7 +9,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 
 | Feature | Reference file | Phase | Status |
 |---|---|---|---|
-| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | not started |
+| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | not started (app record and registry scanner over traits with fakes built and tested in step 3a, commit 2; no real registry reading yet) |
 | Store apps | `StoreAppHelper/AppManager.cs`, `UninstallTools/Factory/StoreAppFactory.cs` | 3 | not started |
 | Steam games | `UninstallTools/Factory/SteamFactory.cs` | 3 | not started |
 | Scoop and Chocolatey | `UninstallTools/Factory/ScoopFactory.cs`, `UninstallTools/Factory/ChocolateyFactory.cs` | 3 | not started |
@@ -28,6 +28,19 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 | Export of the app list to CSV and JSON | `BulkCrapUninstaller/Forms/Wizards/` | 9 | not started |
 | Optional restore point before a run | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 1, 9 | screen built in demo, real work not started |
 | Context menu: install folder, registry key, copy name or command, modify, search the web | `BulkCrapUninstaller/Forms/Windows/` | 9 | not started |
+
+The app record (`ApplicationUninstallerEntry.cs`,
+`UninstallerType.cs`) is built and tested in step 3a,
+commit 2: `upkeepme_core::app::App` with stable IDs from
+registry keys or package names, `KnownOrUnknown` fields
+with reasons, size source (registry or measured), all
+registry keys and package names kept, and the 14
+`UninstallerType` values in order. `apps` defines
+per-entry traits for registry, Store packages, Windows
+Features, files and the clock, each with a test-only
+fake, and `scan_registry` returning apps plus problems.
+No scanner reads the real machine yet and demo data is
+unchanged.
 
 ## From Mole
 

@@ -1,0 +1,304 @@
+use crate::fakes::{
+    FakeClock, FakeFeatureSource, FakeFileSystem, FakeRegistrySource, FakeStoreSource,
+};
+use crate::{
+    Clock, FileSystemSource, RegistryEntry, ScanProblem, ScanResult, StorePackageSource,
+    WindowsFeature, WindowsFeatureSource, scan_registry,
+};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use upkeepme_core::app::{KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView, SizeSource};
+
+fn key(hive: RegistryHive, view: RegistryView, subkey: &str) -> RegistryKeyRef {
+    RegistryKeyRef {
+        hive,
+        view,
+        subkey: subkey.to_owned(),
+    }
+}
+
+fn entry(
+    key: RegistryKeyRef,
+    display_name: Option<&str>,
+    estimated_size: Option<&str>,
+    install_date: Option<&str>,
+) -> RegistryEntry {
+    RegistryEntry {
+        key,
+        display_name: display_name.map(str::to_owned),
+        publisher: Some("Acme".to_owned()),
+        display_version: Some("1.2.3".to_owned()),
+        estimated_size: estimated_size.map(str::to_owned),
+        install_date: install_date.map(str::to_owned),
+        install_location: Some(r"C:\Program Files\Acme".to_owned()),
+        display_icon: Some(r"C:\Program Files\Acme\app.ico".to_owned()),
+        uninstall_string: Some(r"C:\Program Files\Acme\un.exe".to_owned()),
+        quiet_uninstall_string: None,
+        modify_path: None,
+        about_url: Some("https://example.invalid/acme".to_owned()),
+        system_component: Some(false),
+        is_update: Some(false),
+        protected: Some(false),
+    }
+}
+
+fn scan(entries: Vec<RegistryEntry>) -> ScanResult {
+    scan_registry(&FakeRegistrySource::with_entries(entries))
+}
+
+#[test]
+fn one_bad_registry_entry_does_not_lose_the_others() {
+    let good = key(RegistryHive::LocalMachine, RegistryView::View64, "{GOOD}");
+    let bad = key(RegistryHive::LocalMachine, RegistryView::View64, "{BAD}");
+    let source = FakeRegistrySource::with_entries(vec![
+        entry(
+            good.clone(),
+            Some("Good App"),
+            Some("1024"),
+            Some("20250114"),
+        ),
+        entry(bad.clone(), Some("Bad App"), None, None),
+    ])
+    .failing_key(&bad);
+    let result = scan_registry(&source);
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(
+        result.apps[0].name,
+        KnownOrUnknown::known("Good App".to_owned())
+    );
+    assert_eq!(result.problems.len(), 1);
+    assert_eq!(result.problems[0].source, "registry");
+    assert_eq!(result.problems[0].target, bad.full_path());
+}
+
+#[test]
+fn a_failed_key_list_is_one_problem_not_an_empty_success() {
+    let source = FakeRegistrySource::new().keys_error("the uninstall root could not be opened");
+    let result = scan_registry(&source);
+    assert!(result.apps.is_empty());
+    assert_eq!(result.problems.len(), 1);
+    assert!(result.problems[0].reason.contains("could not be opened"));
+}
+
+#[test]
+fn estimated_size_is_kilobytes_from_the_registry_and_bad_values_are_unknown() {
+    let result = scan(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{SIZE}"),
+        Some("Sized"),
+        Some("1024"),
+        None,
+    )]);
+    let size = result.apps[0].size.as_known().expect("size must be known");
+    assert_eq!(size.bytes, 1024 * 1024);
+    assert_eq!(size.source, SizeSource::Registry);
+
+    let result = scan(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{BAD}"),
+        Some("Bad Size"),
+        Some("not a number"),
+        None,
+    )]);
+    assert!(
+        !result.apps[0].size.is_known(),
+        "a bad size is unknown, not zero"
+    );
+    let reason = match &result.apps[0].size {
+        KnownOrUnknown::Unknown { reason } => reason.clone(),
+        KnownOrUnknown::Known(_) => panic!("bad size must be unknown"),
+    };
+    assert!(reason.contains("not a number"), "reason: {reason}");
+
+    let result = scan(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{NONE}"),
+        Some("No Size"),
+        None,
+        None,
+    )]);
+    assert!(!result.apps[0].size.is_known());
+}
+
+#[test]
+fn install_dates_read_yyyymmdd_then_yyyymmdd_swapped() {
+    // 14 January 2025, 00:00 UTC: 1,736,812,800 seconds
+    // since the epoch (1,735,689,600 for 1 January 2025,
+    // plus 13 days).
+    for raw in ["20250114", "20251401"] {
+        let result = scan(vec![entry(
+            key(RegistryHive::LocalMachine, RegistryView::View64, "{DATE}"),
+            Some("Dated"),
+            None,
+            Some(raw),
+        )]);
+        let when = result.apps[0]
+            .install_date
+            .as_known()
+            .expect("date must be known");
+        assert_eq!(
+            when.duration_since(UNIX_EPOCH)
+                .expect("date is after the epoch"),
+            Duration::from_secs(1_736_812_800),
+            "raw date {raw}"
+        );
+    }
+    let result = scan(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{DATE}"),
+        Some("Undated"),
+        None,
+        Some("14/01/2025"),
+    )]);
+    assert!(
+        !result.apps[0].install_date.is_known(),
+        "a bad date is unknown, not the epoch"
+    );
+}
+
+#[test]
+fn a_missing_display_name_falls_back_to_the_registry_key_name() {
+    // BCU's DisplayName getter: RegistryKeyName when no raw name.
+    let result = scan(vec![entry(
+        key(
+            RegistryHive::LocalMachine,
+            RegistryView::View64,
+            "{FALLBACK}",
+        ),
+        None,
+        None,
+        None,
+    )]);
+    assert_eq!(
+        result.apps[0].name,
+        KnownOrUnknown::known("{FALLBACK}".to_owned())
+    );
+}
+
+#[test]
+fn two_apps_with_the_same_name_keep_their_own_stable_ids() {
+    let result = scan(vec![
+        entry(
+            key(RegistryHive::LocalMachine, RegistryView::View64, "{ONE}"),
+            Some("Same Name"),
+            None,
+            None,
+        ),
+        entry(
+            key(RegistryHive::CurrentUser, RegistryView::View32, "{TWO}"),
+            Some("Same Name"),
+            None,
+            None,
+        ),
+    ]);
+    assert_eq!(result.apps.len(), 2);
+    assert_ne!(result.apps[0].id, result.apps[1].id);
+    assert!(result.apps[0].id.contains("{ONE}"));
+    assert!(result.apps[1].id.contains("{TWO}"));
+    assert!(!result.apps[0].current_user_only);
+    assert!(result.apps[1].current_user_only);
+    assert_eq!(
+        result.apps[0].architecture,
+        upkeepme_core::app::AppArchitecture::X64
+    );
+    assert_eq!(
+        result.apps[1].architecture,
+        upkeepme_core::app::AppArchitecture::X86
+    );
+}
+
+#[test]
+fn text_fields_keep_their_values_and_blanks_become_unknown() {
+    let mut raw = entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{TEXT}"),
+        Some("Acme"),
+        None,
+        None,
+    );
+    raw.publisher = Some("   ".to_owned());
+    raw.quiet_uninstall_string = Some(r"C:\Program Files\Acme\un.exe /S".to_owned());
+    let result = scan(vec![raw]);
+    assert_eq!(result.apps[0].publisher.as_known(), None);
+    assert!(!result.apps[0].publisher.is_known());
+    assert_eq!(
+        result.apps[0].quiet_command,
+        KnownOrUnknown::known(r"C:\Program Files\Acme\un.exe /S".to_owned())
+    );
+    assert_eq!(
+        result.apps[0].install_folder,
+        KnownOrUnknown::known(r"C:\Program Files\Acme".to_owned())
+    );
+}
+
+#[test]
+fn the_store_fake_returns_a_package_and_reports_a_failing_one() {
+    let source = FakeStoreSource::with_packages(vec![crate::StorePackage {
+        package_name: "Acme.App_1.0.0.0_x64__publisher".to_owned(),
+        display_name: Some("Acme".to_owned()),
+        publisher: Some("Acme".to_owned()),
+        display_version: Some("1.0.0.0".to_owned()),
+        install_location: Some(r"C:\Program Files\WindowsApps\Acme.App".to_owned()),
+        uninstall_command: None,
+    }])
+    .failing_package("Broken.App_1.0.0.0_x64__publisher");
+    let package = source
+        .read_package("Acme.App_1.0.0.0_x64__publisher")
+        .expect("package must read");
+    assert_eq!(package.display_name.as_deref(), Some("Acme"));
+    let err = source
+        .read_package("Broken.App_1.0.0.0_x64__publisher")
+        .expect_err("failing package must report a problem");
+    assert_eq!(err.source, "store");
+}
+
+#[test]
+fn the_feature_fake_returns_an_installed_feature() {
+    let source = FakeFeatureSource::with_features(vec![WindowsFeature {
+        feature_name: "AcmeFeature".to_owned(),
+        display_name: Some("Acme Feature".to_owned()),
+        installed: true,
+        version: Some("2.0".to_owned()),
+    }]);
+    let feature = source
+        .read_feature("AcmeFeature")
+        .expect("feature must read");
+    assert!(feature.installed);
+    assert_eq!(feature.version.as_deref(), Some("2.0"));
+}
+
+#[test]
+fn the_file_fake_answers_existence_and_measured_size() {
+    let source = FakeFileSystem::new()
+        .existing(r"C:\Program Files\Acme")
+        .size_of(r"C:\Program Files\Acme", 42_000);
+    assert!(
+        source
+            .exists(r"C:\Program Files\Acme")
+            .expect("exists must answer")
+    );
+    assert!(
+        !source
+            .exists(r"C:\Program Files\Other")
+            .expect("missing must answer")
+    );
+    assert_eq!(
+        source
+            .directory_size(r"C:\Program Files\Acme")
+            .expect("size must answer"),
+        42_000
+    );
+    assert!(source.directory_size(r"C:\Program Files\Other").is_err());
+}
+
+#[test]
+fn the_clock_fake_returns_the_fixed_time_it_was_made_with() {
+    let fixed = SystemTime::UNIX_EPOCH + Duration::from_secs(1_736_803_200);
+    assert_eq!(FakeClock::at(fixed).now(), fixed);
+}
+
+#[test]
+fn scan_problem_carries_source_target_and_reason() {
+    let problem = ScanProblem::new(
+        "registry",
+        r"HKEY_LOCAL_MACHINE\...\Uninstall\{X}",
+        "read failed",
+    );
+    assert_eq!(problem.source, "registry");
+    assert_eq!(problem.target, r"HKEY_LOCAL_MACHINE\...\Uninstall\{X}");
+    assert_eq!(problem.reason, "read failed");
+}

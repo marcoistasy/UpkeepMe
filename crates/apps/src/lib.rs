@@ -1,1 +1,288 @@
-//! Discovery, merging, uninstall commands, the queue, leftovers and startup.
+//! Discovery, merging, uninstall commands, the queue,
+//! leftovers and startup.
+//!
+//! This step (Phase 3, step 3a, commit 2) defines the
+//! record and the outside-world traits only: no real
+//! registry, file, package or feature reading, and no
+//! demo data moved. Each trait is per-entry, so one bad
+//! entry becomes a [`ScanProblem`] and the other entries
+//! are still returned.
+
+use std::time::{Duration, SystemTime};
+use upkeepme_core::app::{
+    App, AppArchitecture, KnownOrUnknown, RegistryHive, RegistryKeyRef, SizeSource, SizeValue,
+    UninstallerType,
+};
+
+#[cfg(test)]
+pub(crate) mod fakes;
+#[cfg(test)]
+mod scanner_tests;
+
+/// One problem found while scanning: which source, which
+/// entry, and why. A failed read is reported here and as
+/// `Unknown` on the app, never as an empty list or a zero.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanProblem {
+    /// The source that failed: `"registry"`, `"store"`,
+    /// `"features"`, `"files"`.
+    pub source: &'static str,
+    /// The entry that failed, by key, package or name.
+    pub target: String,
+    pub reason: String,
+}
+
+impl ScanProblem {
+    pub fn new(source: &'static str, target: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            source,
+            target: target.into(),
+            reason: reason.into(),
+        }
+    }
+}
+
+/// What a scanner found: the apps it could read, plus a
+/// list of problems for the ones it could not. Problems
+/// are not failure of the whole scan: one bad entry
+/// never loses the others.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ScanResult {
+    pub apps: Vec<App>,
+    pub problems: Vec<ScanProblem>,
+}
+
+/// One uninstall registry entry, as read. Values that
+/// were absent are `None`; `estimated_size` and
+/// `install_date` keep their raw registry spellings
+/// (BCU reads the size with `Convert.ToInt64`, so strings
+/// occur, and the date is an eight-character `YYYYMMDD`,
+/// sometimes `YYYYDDMM`) so a malformed value becomes
+/// `Unknown` with a reason instead of being dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegistryEntry {
+    pub key: RegistryKeyRef,
+    pub display_name: Option<String>,
+    pub publisher: Option<String>,
+    pub display_version: Option<String>,
+    pub estimated_size: Option<String>,
+    pub install_date: Option<String>,
+    pub install_location: Option<String>,
+    pub display_icon: Option<String>,
+    pub uninstall_string: Option<String>,
+    pub quiet_uninstall_string: Option<String>,
+    pub modify_path: Option<String>,
+    pub about_url: Option<String>,
+    pub system_component: Option<bool>,
+    pub is_update: Option<bool>,
+    pub protected: Option<bool>,
+}
+
+/// The uninstall registry, read one entry at a time.
+pub trait RegistrySource: Send + Sync {
+    /// Every uninstall key in all four roots.
+    fn uninstall_keys(&self) -> Result<Vec<RegistryKeyRef>, ScanProblem>;
+    /// One entry by key. A read error is a problem for
+    /// this entry only.
+    fn read_entry(&self, key: &RegistryKeyRef) -> Result<RegistryEntry, ScanProblem>;
+}
+
+/// One Store package, as read. The full package name is
+/// its stable identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StorePackage {
+    pub package_name: String,
+    pub display_name: Option<String>,
+    pub publisher: Option<String>,
+    pub display_version: Option<String>,
+    pub install_location: Option<String>,
+    pub uninstall_command: Option<String>,
+}
+
+/// Store packages, read one at a time.
+pub trait StorePackageSource: Send + Sync {
+    fn package_names(&self) -> Result<Vec<String>, ScanProblem>;
+    fn read_package(&self, package_name: &str) -> Result<StorePackage, ScanProblem>;
+}
+
+/// One Windows Feature, as read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowsFeature {
+    pub feature_name: String,
+    pub display_name: Option<String>,
+    pub installed: bool,
+    pub version: Option<String>,
+}
+
+/// Windows Features, read one at a time.
+pub trait WindowsFeatureSource: Send + Sync {
+    fn feature_names(&self) -> Result<Vec<String>, ScanProblem>;
+    fn read_feature(&self, feature_name: &str) -> Result<WindowsFeature, ScanProblem>;
+}
+
+/// File system reads used by discovery: existence and
+/// measured folder sizes. Real implementations go
+/// through `platform`; tests use a fake.
+pub trait FileSystemSource: Send + Sync {
+    fn exists(&self, path: &str) -> Result<bool, ScanProblem>;
+    /// The measured size of a folder, in bytes.
+    fn directory_size(&self, path: &str) -> Result<u64, ScanProblem>;
+}
+
+/// The clock, behind a trait so tests can fix the time.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> SystemTime;
+}
+
+/// Scan the uninstall registry through `source`: every
+/// entry that reads becomes an app, every entry that
+/// does not becomes a problem, and a failed key list is
+/// one problem rather than an empty success.
+pub fn scan_registry(source: &dyn RegistrySource) -> ScanResult {
+    let mut result = ScanResult::default();
+    let keys = match source.uninstall_keys() {
+        Ok(keys) => keys,
+        Err(problem) => {
+            result.problems.push(problem);
+            return result;
+        }
+    };
+    for key in keys {
+        match source.read_entry(&key) {
+            Ok(entry) => result.apps.push(app_from_registry_entry(entry)),
+            Err(problem) => result.problems.push(problem),
+        }
+    }
+    result
+}
+
+fn app_from_registry_entry(entry: RegistryEntry) -> App {
+    let key = entry.key.clone();
+    // BCU's DisplayName falls back to the registry key name
+    // when no name was read.
+    let name = match entry.display_name.as_deref() {
+        Some(name) if !name.trim().is_empty() => KnownOrUnknown::known(name.trim().to_owned()),
+        _ => KnownOrUnknown::known(key.subkey.clone()),
+    };
+    let mut app = App::from_registry_key(key, name);
+    app.publisher = text(entry.publisher);
+    app.version = text(entry.display_version);
+    app.size = size_from_registry(entry.estimated_size);
+    app.install_date = date_from_registry(entry.install_date);
+    app.install_folder = text(entry.install_location);
+    app.uninstall_command = text(entry.uninstall_string);
+    app.quiet_command = text(entry.quiet_uninstall_string);
+    app.modify_command = text(entry.modify_path);
+    app.icon_source = text(entry.display_icon);
+    app.web_link = text(entry.about_url);
+    app.system_component = entry.system_component.unwrap_or(false);
+    app.is_update = entry.is_update.unwrap_or(false);
+    app.protected = entry.protected.unwrap_or(false);
+    // Uninstaller type detection is a later step: stay
+    // Unknown rather than guessing from the strings.
+    app.uninstaller_type = UninstallerType::Unknown;
+    app.architecture = match entry.key.view {
+        upkeepme_core::app::RegistryView::View64 => AppArchitecture::X64,
+        upkeepme_core::app::RegistryView::View32 => AppArchitecture::X86,
+    };
+    app.current_user_only = entry.key.hive == RegistryHive::CurrentUser;
+    app
+}
+
+/// A plain text value: trimmed, and `Unknown` with a
+/// reason when absent or blank.
+fn text(value: Option<String>) -> KnownOrUnknown<String> {
+    match value {
+        Some(value) if !value.trim().is_empty() => KnownOrUnknown::known(value.trim().to_owned()),
+        _ => KnownOrUnknown::unknown("value is missing or blank"),
+    }
+}
+
+/// The registry `EstimatedSize`, in kilobytes: a number
+/// as a string is accepted, as BCU accepts it; a
+/// non-number, a negative or an overflow is `Unknown`,
+/// never zero.
+fn size_from_registry(raw: Option<String>) -> KnownOrUnknown<SizeValue> {
+    let Some(raw) = raw else {
+        return KnownOrUnknown::unknown("EstimatedSize value is missing");
+    };
+    let Ok(kilobytes) = raw.trim().parse::<u64>() else {
+        return KnownOrUnknown::unknown(format!("EstimatedSize value {raw:?} is not a number"));
+    };
+    match kilobytes.checked_mul(1024) {
+        Some(bytes) => KnownOrUnknown::known(SizeValue {
+            bytes,
+            source: SizeSource::Registry,
+        }),
+        None => KnownOrUnknown::unknown(format!(
+            "EstimatedSize value {raw:?} is too large to convert from kilobytes"
+        )),
+    }
+}
+
+/// The registry `InstallDate`: eight digits, `YYYYMMDD`,
+/// with BCU's fallback to `YYYYDDMM` when the first
+/// reading is not a real date. Anything else is
+/// `Unknown`, never the epoch.
+fn date_from_registry(raw: Option<String>) -> KnownOrUnknown<SystemTime> {
+    let Some(raw) = raw else {
+        return KnownOrUnknown::unknown("InstallDate value is missing");
+    };
+    let bytes = raw.as_bytes();
+    if raw.len() != 8 || !bytes.iter().all(|byte| byte.is_ascii_digit()) {
+        return KnownOrUnknown::unknown(format!(
+            "InstallDate value {raw:?} is not an eight-digit date"
+        ));
+    }
+    let digits = |start: usize| raw[start..start + 2].parse::<u32>().unwrap_or(0);
+    let year = raw[..4].parse::<i64>().unwrap_or(0);
+    let first = digits(4);
+    let second = digits(6);
+    for (month, day) in [(first, second), (second, first)] {
+        if valid_date(year, month, day) {
+            let seconds = days_from_civil(year, month, day) * 86_400;
+            let when = if seconds >= 0 {
+                SystemTime::UNIX_EPOCH + Duration::from_secs(seconds as u64)
+            } else {
+                SystemTime::UNIX_EPOCH - Duration::from_secs((-seconds) as u64)
+            };
+            return KnownOrUnknown::known(when);
+        }
+    }
+    KnownOrUnknown::unknown(format!("InstallDate value {raw:?} is not a YYYYMMDD date"))
+}
+
+fn valid_date(year: i64, month: u32, day: u32) -> bool {
+    (1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month)
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// Days from 1970-01-01 to a civil date, using the
+/// Howard Hinnant `days_from_civil` algorithm.
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let adjusted_year = if month <= 2 { year - 1 } else { year };
+    let era = if adjusted_year >= 0 {
+        adjusted_year
+    } else {
+        adjusted_year - 399
+    } / 400;
+    let year_of_era = adjusted_year - era * 400;
+    let month_prime = ((month + 9) % 12) as i64;
+    let day_of_year = (153 * month_prime + 2) / 5 + day as i64 - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}

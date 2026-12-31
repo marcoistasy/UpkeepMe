@@ -23,6 +23,55 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Step 3a, commit 2: the app record
+
+Reference behaviour listed before coding, from
+`ApplicationUninstallerEntry.cs` and `UninstallerType.cs`
+(BCU, Apache-2.0): `DisplayName` falls back to
+`RegistryKeyName` when blank; `DisplayNameTrimmed` /
+`PublisherTrimmed`, `QuietUninstallPossible` and
+`UninstallPossible` are derived, not stored; `EstimatedSize`
+is a `FileSize` and `InstallDate` is a `DateTime` whose
+`MinValue` means unknown; `Is64Bit` is `MachineType`
+(Unknown, X86, X64, Ia64, ARM64); `UninstallerType` has
+14 values in the order ported; `GetCacheId` uses a
+rating id or name-plus-location, which this step
+deliberately does not use as the stable ID. Registry
+evidence from `RegistryFactory.cs`: `EstimatedSize` is
+kilobytes via `Convert.ToInt64` (strings occur, bad
+values become empty), `InstallDate` is an eight-digit
+`YYYYMMDD` with a `YYYYDDMM` fallback, and
+`SystemComponent` defaults to false. Special cases:
+hidden `*_hidden` uninstall value names and unquoted
+values are read in later steps, not here.
+
+What landed. `crates/upkeepme-core/src/app.rs`: the
+`App` record with a stable ID (registry key full path or
+full package name), name, publisher, version, size,
+install date, install folder, uninstall / quiet / modify
+commands, icon source, source, uninstaller type,
+32/64-bit architecture and web link; flags `is_update`,
+`system_component`, `protected`, `not_registered` and
+`current_user_only`; and `registry_keys` plus
+`package_names` keeping every identity found. Size,
+date and the other text fields are `KnownOrUnknown<T>`,
+unknown with a reason, and size records `SizeSource`
+(Registry or Measured). `crates/apps`: per-entry traits
+for registry, Store packages, Windows Features, files
+and the clock, each with a test-only fake, plus
+`scan_registry`, which returns the apps it read and a
+`ScanProblem` per entry that failed, parsing
+`EstimatedSize` in kilobytes and `InstallDate` as
+above (bad values become `Unknown`, one bad entry never
+loses the others). Nothing was moved out of demo code;
+no real reading exists yet.
+
+Tests first: 11 core tests (compile failure before the
+types, then green) and 12 `apps` scanner tests (compile
+failure before the traits, then green after fixing a
+real `days_from_civil` era factor and a non-deterministic
+fake registry order, both caught by the tests).
+
 ## Step 3a, commit 1: short names in uninstall commands
 
 `command_points_inside` in `crates/safety/src/program_folder.rs`
