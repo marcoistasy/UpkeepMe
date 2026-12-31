@@ -192,6 +192,12 @@ pub fn read_raw_uninstall_entry(key: &UninstallKey) -> Result<RawRegistryEntry, 
     Ok(built)
 }
 
+/// A value reader for [`build_entry_from_reader`]: an
+/// absent value answers `Ok(None)` and an unreadable
+/// one answers `Err`.
+type ValueReader<'a> =
+    dyn for<'x> Fn(Option<&'x str>) -> Result<Option<RawValue>, PlatformError> + 'a;
+
 /// Build one raw entry from a value reader: one unreadable
 /// value makes only that field `None`, records a problem
 /// and the entry still comes back. `read` answers `Ok(None)`
@@ -200,7 +206,7 @@ pub fn read_raw_uninstall_entry(key: &UninstallKey) -> Result<RawRegistryEntry, 
 pub(crate) fn build_entry_from_reader(
     key: UninstallKey,
     value_names: Vec<String>,
-    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+    read: &ValueReader<'_>,
 ) -> RawRegistryEntry {
     let mut problems: Vec<RawFieldProblem> = Vec::new();
     let display_name = string_value_from(read, Some("DisplayName"), &mut problems);
@@ -289,7 +295,7 @@ fn record_problem(problems: &mut Vec<RawFieldProblem>, field: &str, err: Platfor
 }
 
 fn string_value_from(
-    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+    read: &ValueReader<'_>,
     name: Option<&str>,
     problems: &mut Vec<RawFieldProblem>,
 ) -> Option<String> {
@@ -304,7 +310,7 @@ fn string_value_from(
 }
 
 fn flag_value_from(
-    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+    read: &ValueReader<'_>,
     name: &str,
     problems: &mut Vec<RawFieldProblem>,
 ) -> FlagRead {
@@ -324,7 +330,7 @@ fn flag_value_from(
 /// unreadable value records a problem and the search
 /// goes on.
 fn fuzzy_string_value_from(
-    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
+    read: &ValueReader<'_>,
     wanted: &str,
     value_names: &[String],
     problems: &mut Vec<RawFieldProblem>,
@@ -346,10 +352,7 @@ fn fuzzy_string_value_from(
     first_nonempty_text(&candidates)
 }
 
-fn about_url_from(
-    read: &dyn Fn(Option<&str>) -> Result<Option<RawValue>, PlatformError>,
-    problems: &mut Vec<RawFieldProblem>,
-) -> Option<String> {
+fn about_url_from(read: &ValueReader<'_>, problems: &mut Vec<RawFieldProblem>) -> Option<String> {
     // BCU's GetAboutUrl: the first of URLInfoAbout,
     // URLUpdateInfo and HelpLink that is non-empty and
     // contains a dot.

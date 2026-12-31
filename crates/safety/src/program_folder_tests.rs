@@ -1775,10 +1775,7 @@ fn short_name_unquoted_three_word_folder_command_points_inside() {
         &|text: &str| text.to_owned(),
         &resolve,
     );
-    assert_eq!(
-        found.as_deref(),
-        Some(r"C:\PROGRA~1\Acme Tools Pro\un.exe")
-    );
+    assert_eq!(found.as_deref(), Some(r"C:\PROGRA~1\Acme Tools Pro\un.exe"));
 }
 
 #[test]

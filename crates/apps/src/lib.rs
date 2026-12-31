@@ -23,6 +23,8 @@ pub use registry_source::PlatformRegistrySource;
 #[cfg(test)]
 pub(crate) mod fakes;
 #[cfg(test)]
+mod real_tests;
+#[cfg(test)]
 mod registry_source_tests;
 #[cfg(test)]
 mod scanner_tests;
