@@ -13,6 +13,8 @@ pub mod file_identity;
 pub mod final_path;
 pub mod recycle;
 pub mod registry_apps;
+pub mod registry_raw;
+pub(crate) mod registry_raw_parse;
 
 mod paths;
 mod win32;
@@ -31,6 +33,9 @@ mod final_path_tests;
 mod registry_apps_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
+mod registry_raw_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod test_support;
 
 pub use delete_entry::delete_entry;
@@ -45,6 +50,7 @@ pub use registry_apps::{
     UninstallKey, UninstallRootCount, read_store_packages, read_uninstall_entries,
     uninstall_entry_state, uninstall_root_counts,
 };
+pub use registry_raw::{RawRegistryEntry, list_uninstall_keys, read_raw_uninstall_entry};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};

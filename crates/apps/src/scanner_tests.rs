@@ -38,6 +38,7 @@ fn entry(
         system_component: Some(false),
         is_update: Some(false),
         protected: Some(false),
+        uninstaller_type: upkeepme_core::app::UninstallerType::Unknown,
     }
 }
 
@@ -289,6 +290,138 @@ fn the_file_fake_answers_existence_and_measured_size() {
 fn the_clock_fake_returns_the_fixed_time_it_was_made_with() {
     let fixed = SystemTime::UNIX_EPOCH + Duration::from_secs(1_736_803_200);
     assert_eq!(FakeClock::at(fixed).now(), fixed);
+}
+
+#[test]
+fn an_entry_with_no_name_no_publisher_and_no_command_is_dropped() {
+    let mut raw = entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{EMPTY}"),
+        None,
+        None,
+        None,
+    );
+    raw.publisher = None;
+    raw.uninstall_string = None;
+    raw.quiet_uninstall_string = None;
+    let result = scan(vec![raw]);
+    assert!(result.apps.is_empty(), "a bare key is dropped");
+    assert!(result.problems.is_empty(), "dropping is not a problem");
+
+    // A name alone keeps the entry, even with no command.
+    let raw = entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{NAME}"),
+        Some("Named Only"),
+        None,
+        None,
+    );
+    assert_eq!(scan(vec![raw]).apps.len(), 1);
+}
+
+#[test]
+fn an_entry_with_no_name_but_a_publisher_or_command_is_labelled() {
+    let mut raw = entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{PUB}"),
+        None,
+        None,
+        None,
+    );
+    raw.uninstall_string = None;
+    let result = scan(vec![raw]);
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(
+        result.apps[0].name,
+        KnownOrUnknown::known("{PUB}".to_owned())
+    );
+
+    let mut raw = entry(
+        key(RegistryHive::CurrentUser, RegistryView::View32, "{CMD}"),
+        None,
+        None,
+        None,
+    );
+    raw.publisher = None;
+    let result = scan(vec![raw]);
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(
+        result.apps[0].name,
+        KnownOrUnknown::known("{CMD}".to_owned())
+    );
+}
+
+#[test]
+fn a_negative_size_wraps_as_an_unsigned_dword_kilobyte_count() {
+    // A DWORD above the signed range reads back negative in
+    // the references (Mole adds 2^32); text spellings of such
+    // a value must read as the unsigned size, not as unknown
+    // and never as zero.
+    let result = scan(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{NEG}"),
+        Some("Large"),
+        Some("-2147483648"),
+        None,
+    )]);
+    let size = result.apps[0].size.as_known().expect("size must be known");
+    assert_eq!(size.bytes, 2_147_483_648 * 1024);
+
+    let result = scan(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{NEG1}"),
+        Some("Largest"),
+        Some("-1"),
+        None,
+    )]);
+    let size = result.apps[0].size.as_known().expect("size must be known");
+    assert_eq!(size.bytes, 4_294_967_295 * 1024);
+
+    // Below the signed DWORD range there is nothing to wrap.
+    let result = scan(vec![entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{TOOBIG}"),
+        Some("Too Negative"),
+        Some("-2147483649"),
+        None,
+    )]);
+    assert!(!result.apps[0].size.is_known());
+}
+
+#[test]
+fn an_impossible_date_is_unknown_in_both_orders() {
+    for raw in ["20251340", "20250230", "20250001"] {
+        let result = scan(vec![entry(
+            key(
+                RegistryHive::LocalMachine,
+                RegistryView::View64,
+                "{BADDATE}",
+            ),
+            Some("Undated"),
+            None,
+            Some(raw),
+        )]);
+        assert!(
+            !result.apps[0].install_date.is_known(),
+            "raw date {raw} must be unknown"
+        );
+    }
+}
+
+#[test]
+fn flags_and_uninstaller_type_from_the_entry_are_kept() {
+    let mut raw = entry(
+        key(RegistryHive::LocalMachine, RegistryView::View64, "{FLAGS}"),
+        Some("Flagged"),
+        None,
+        None,
+    );
+    raw.system_component = Some(true);
+    raw.is_update = Some(true);
+    raw.protected = Some(true);
+    raw.uninstaller_type = upkeepme_core::app::UninstallerType::Msiexec;
+    let result = scan(vec![raw]);
+    assert!(result.apps[0].system_component);
+    assert!(result.apps[0].is_update);
+    assert!(result.apps[0].protected);
+    assert_eq!(
+        result.apps[0].uninstaller_type,
+        upkeepme_core::app::UninstallerType::Msiexec
+    );
 }
 
 #[test]

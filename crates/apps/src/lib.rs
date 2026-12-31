@@ -1,12 +1,15 @@
 //! Discovery, merging, uninstall commands, the queue,
 //! leftovers and startup.
 //!
-//! This step (Phase 3, step 3a, commit 2) defines the
-//! record and the outside-world traits only: no real
-//! registry, file, package or feature reading, and no
-//! demo data moved. Each trait is per-entry, so one bad
-//! entry becomes a [`ScanProblem`] and the other entries
-//! are still returned.
+//! Step 3a defined the record and the outside-world
+//! traits; step 3b reads the uninstall registry through
+//! them: [`PlatformRegistrySource`] adapts `platform`'s raw
+//! entry reader, which handles hidden values, flags as
+//! numbers or text, updates and protected names. Each
+//! trait is per-entry, so one bad entry becomes a
+//! [`ScanProblem`] and the other entries are still
+//! returned. Store packages, Windows Features and files
+//! still have only fakes.
 
 use std::time::{Duration, SystemTime};
 use upkeepme_core::app::{
@@ -14,8 +17,13 @@ use upkeepme_core::app::{
     UninstallerType,
 };
 
+pub mod registry_source;
+pub use registry_source::PlatformRegistrySource;
+
 #[cfg(test)]
 pub(crate) mod fakes;
+#[cfg(test)]
+mod registry_source_tests;
 #[cfg(test)]
 mod scanner_tests;
 
@@ -76,6 +84,7 @@ pub struct RegistryEntry {
     pub system_component: Option<bool>,
     pub is_update: Option<bool>,
     pub protected: Option<bool>,
+    pub uninstaller_type: UninstallerType,
 }
 
 /// The uninstall registry, read one entry at a time.
@@ -149,14 +158,32 @@ pub fn scan_registry(source: &dyn RegistrySource) -> ScanResult {
     };
     for key in keys {
         match source.read_entry(&key) {
-            Ok(entry) => result.apps.push(app_from_registry_entry(entry)),
+            Ok(entry) => {
+                if let Some(app) = app_from_registry_entry(entry) {
+                    result.apps.push(app);
+                }
+            }
             Err(problem) => result.problems.push(problem),
         }
     }
     result
 }
 
-fn app_from_registry_entry(entry: RegistryEntry) -> App {
+/// A bare key: no name, no publisher and no command. BCU
+/// drops it; a key with a publisher or a command but no
+/// name is kept and labelled with its key name instead.
+fn is_bare_entry(entry: &RegistryEntry) -> bool {
+    let blank = |value: &Option<String>| value.as_deref().is_none_or(|text| text.trim().is_empty());
+    blank(&entry.display_name)
+        && blank(&entry.publisher)
+        && blank(&entry.uninstall_string)
+        && blank(&entry.quiet_uninstall_string)
+}
+
+fn app_from_registry_entry(entry: RegistryEntry) -> Option<App> {
+    if is_bare_entry(&entry) {
+        return None;
+    }
     let key = entry.key.clone();
     // BCU's DisplayName falls back to the registry key name
     // when no name was read.
@@ -178,15 +205,13 @@ fn app_from_registry_entry(entry: RegistryEntry) -> App {
     app.system_component = entry.system_component.unwrap_or(false);
     app.is_update = entry.is_update.unwrap_or(false);
     app.protected = entry.protected.unwrap_or(false);
-    // Uninstaller type detection is a later step: stay
-    // Unknown rather than guessing from the strings.
-    app.uninstaller_type = UninstallerType::Unknown;
+    app.uninstaller_type = entry.uninstaller_type;
     app.architecture = match entry.key.view {
         upkeepme_core::app::RegistryView::View64 => AppArchitecture::X64,
         upkeepme_core::app::RegistryView::View32 => AppArchitecture::X86,
     };
     app.current_user_only = entry.key.hive == RegistryHive::CurrentUser;
-    app
+    Some(app)
 }
 
 /// A plain text value: trimmed, and `Unknown` with a
@@ -199,15 +224,28 @@ fn text(value: Option<String>) -> KnownOrUnknown<String> {
 }
 
 /// The registry `EstimatedSize`, in kilobytes: a number
-/// as a string is accepted, as BCU accepts it; a
-/// non-number, a negative or an overflow is `Unknown`,
-/// never zero.
+/// as a string is accepted, as BCU accepts it. A value
+/// above the signed DWORD range reads back negative (in
+/// the references, a signed `int` or a text spelling of
+/// one), so a negative number in the signed range wraps
+/// by 2^32, as Mole's `Get-EstimatedSizeKB` does. A
+/// non-number, a more negative value or an overflow is
+/// `Unknown`, never zero.
 fn size_from_registry(raw: Option<String>) -> KnownOrUnknown<SizeValue> {
     let Some(raw) = raw else {
         return KnownOrUnknown::unknown("EstimatedSize value is missing");
     };
-    let Ok(kilobytes) = raw.trim().parse::<u64>() else {
+    let Ok(signed) = raw.trim().parse::<i64>() else {
         return KnownOrUnknown::unknown(format!("EstimatedSize value {raw:?} is not a number"));
+    };
+    let kilobytes = if signed >= 0 {
+        signed as u64
+    } else if signed >= i32::MIN as i64 {
+        (signed as i32 as u32) as u64
+    } else {
+        return KnownOrUnknown::unknown(format!(
+            "EstimatedSize value {raw:?} is negative and does not fit a DWORD"
+        ));
     };
     match kilobytes.checked_mul(1024) {
         Some(bytes) => KnownOrUnknown::known(SizeValue {

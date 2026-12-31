@@ -137,7 +137,7 @@ pub enum UninstallEntryState {
 
 /// A registry handle closed on drop, so every `unsafe` open
 /// below has a matching close on every return path.
-struct OwnedKey(HKEY);
+pub(crate) struct OwnedKey(pub(crate) HKEY);
 
 impl Drop for OwnedKey {
     fn drop(&mut self) {
@@ -158,7 +158,7 @@ pub(crate) fn view_flags(view: RegistryView) -> windows::Win32::System::Registry
     }
 }
 
-fn hive_root(hive: RegistryHive) -> HKEY {
+pub(crate) fn hive_root(hive: RegistryHive) -> HKEY {
     match hive {
         RegistryHive::LocalMachine => HKEY_LOCAL_MACHINE,
         RegistryHive::CurrentUser => HKEY_CURRENT_USER,
@@ -187,7 +187,7 @@ pub(crate) fn uninstall_subpath(view: RegistryView, subkey: &str) -> String {
 /// Open `subpath` under `hive` with `flags`. Returns `Ok(None)`
 /// only when the key is not found; every other failure is an
 /// error carrying the target and the Windows code.
-fn open_key(
+pub(crate) fn open_key(
     hive: RegistryHive,
     subpath: &str,
     flags: windows::Win32::System::Registry::REG_SAM_FLAGS,
@@ -289,7 +289,7 @@ fn read_string_value(
 /// The subkey names under `key`, in enumeration order. A
 /// failure to enumerate is an error: a partial list must
 /// never be read as complete.
-fn subkey_names(key: &OwnedKey, target: &str) -> Result<Vec<String>, PlatformError> {
+pub(crate) fn subkey_names(key: &OwnedKey, target: &str) -> Result<Vec<String>, PlatformError> {
     let mut names = Vec::new();
     let mut index: u32 = 0;
     loop {

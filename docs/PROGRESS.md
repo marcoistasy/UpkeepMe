@@ -2,7 +2,8 @@
 
 ## Current phase
 
-Phase 3: Finding apps, step 3a. Phase 2 is approved by the user
+Phase 3: Finding apps, step 3b done (registry apps); step 3c
+(merging duplicates) is next and not started. Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
 approved. Steps 2a (file wrappers
@@ -22,6 +23,83 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Step 3b: registry apps
+
+Reference behaviour listed before coding. BCU
+`RegistryFactory.cs` (Apache-2.0): four roots (HKLM/HKCU x
+direct/WOW6432Node); `GetKeyFuzzy` reads a hidden variant
+only when the normal value is absent, first non-empty name
+with the prefix; `GetUninstallString` falls back to the
+quiet command; `EstimatedSize` via `Convert.ToInt64` (strings
+occur, bad values empty); `InstallDate` eight digits
+`YYYYMMDD` then `YYYYDDMM`; update = non-empty
+`ParentKeyName`, `ReleaseType` containing Update/Hotfix, or
+a default value longer than 6 starting with ordinal `KB`
+with digits first and last; `SystemComponent`/`NoRemove`/
+`WindowsInstaller` via `Convert.ToInt32`; type =
+`WindowsInstaller`, then an `Inno Setup:` value name, then
+a `Steam App ` subkey, then the command; an entry with no
+`DisplayName`, no publisher and no uninstall is dropped,
+otherwise a missing name becomes empty and falls back to
+the key name. Mole `bin/uninstall.ps1` (GPL-3.0):
+`Test-UninstallEntryFlag` parses a number or text; a DWORD
+`EstimatedSize` above the signed range reads back negative
+and wraps by 2^32; `Test-UninstallEntryIsUpdate` also
+accepts `^KB\d{6,}`; `ConvertFrom-UninstallEntry` hides
+nameless, command-less, system-component, `NoRemove`,
+update and `$script:ProtectedApps` entries (12 `-like`
+patterns, case-insensitive). Mole's NSIS/Inno detection
+opens the uninstaller file, which this step does not do.
+
+What landed. `crates/platform/src/registry_raw.rs` (plus
+pure derivations in `registry_raw_parse.rs`) reads one
+entry at a time through the same helpers as
+`registry_apps.rs`: plain `Uninstall` path plus view flag,
+shared `open_key`/`subkey_names`/`uninstall_subpath`.
+`list_uninstall_keys` and `read_raw_uninstall_entry` return
+a typed `RawRegistryEntry`: string/DWORD/QWORD values kept
+apart, hidden uninstall and quiet values, quiet fallback,
+about URL (first of `URLInfoAbout`/`URLUpdateInfo`/
+`HelpLink` containing a dot), flags as number or text
+(`true`/`false` text accepted too; other text is false, as
+in Mole), update and protected derivations. Protected
+means `NoRemove`, a protected name, a system component or
+an update: Mole hides all of them, we keep and mark them.
+`read_uninstall_entries` / `UninstallEntryRecord` are
+unchanged, so `safety` still receives the same inventory
+and still refuses on any error; here one bad entry is an
+error for that entry only. `crates/apps`: `RegistryEntry`
+carries the uninstaller type, `scan_registry` drops a
+bare key (no name, no publisher, no command) and labels a
+nameless entry with its key, `size_from_registry` wraps a
+negative signed-range value by 2^32, and
+`PlatformRegistrySource` adapts the raw reader to the
+`RegistrySource` trait.
+
+Judgements, recorded. NSIS is detected only by a
+`Nullsoft` marker in the command itself; the file scan
+BCU and Mole use is deferred, and the uninstaller file is
+never opened here. The `KB` update rule follows BCU's
+ordinal first/last-digit check, not Mole's six-digit
+regex. A blank (not just absent) normal uninstall value
+falls back to the quiet command.
+
+Tests first: 7 `platform` tests (compile failure before
+the module, then green) covering the full 12-pattern
+protected list, wildcard matching, flag spellings, update
+rules, registry-only type detection and hidden-name
+matching, plus a read-only `real_registry_scan` test; 6
+new `apps` tests for dropping, labelling, negative size,
+impossible dates and flag/type passthrough. Real scan on
+this PC: HKLM 64-bit 55, HKLM 32-bit 107, HKCU 64-bit
+14, HKCU 32-bit 14 (190 keys, 190 read, 0 problems, 0
+updates, 103 system components, 109 protected). Verified:
+`scripts/ci.ps1` passes completely (62 app, 18 apps, 47
+platform, 184 safety, 23 upkeepme-core tests) and the app
+starts with `--demo`. Not built here: duplicate merging
+(step 3c), size measurement above 10 GB, and file-based
+Inno/NSIS detection.
 
 ## Step 3a, commit 2: the app record
 

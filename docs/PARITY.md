@@ -9,7 +9,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 
 | Feature | Reference file | Phase | Status |
 |---|---|---|---|
-| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | not started (app record and registry scanner over traits with fakes built and tested in step 3a, commit 2; no real registry reading yet) |
+| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | built (step 3b: all four roots through the plain `Uninstall` path plus view flag, hidden values, flags as numbers or text, negative-size wrap, updates, 12 protected names and registry-only type detection; real scan tested, duplicate merging is step 3c) |
 | Store apps | `StoreAppHelper/AppManager.cs`, `UninstallTools/Factory/StoreAppFactory.cs` | 3 | not started |
 | Steam games | `UninstallTools/Factory/SteamFactory.cs` | 3 | not started |
 | Scoop and Chocolatey | `UninstallTools/Factory/ScoopFactory.cs`, `UninstallTools/Factory/ChocolateyFactory.cs` | 3 | not started |
@@ -39,8 +39,14 @@ registry keys and package names kept, and the 14
 per-entry traits for registry, Store packages, Windows
 Features, files and the clock, each with a test-only
 fake, and `scan_registry` returning apps plus problems.
-No scanner reads the real machine yet and demo data is
-unchanged.
+Step 3b added the real registry read:
+`platform::read_raw_uninstall_entry` (hidden values,
+flags as numbers or text, update/protected derivation,
+registry-only uninstaller type) behind
+`apps::PlatformRegistrySource`, with a read-only `real_`
+test printing counts per location (55/107/14/14 on this
+PC). Demo data is still unchanged, and duplicate merging
+is step 3c, not built yet.
 
 ## From Mole
 
