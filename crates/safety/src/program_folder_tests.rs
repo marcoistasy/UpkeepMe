@@ -11,12 +11,13 @@
 //! wrappers.
 
 use crate::exclusions::ExclusionState;
+use crate::op_log::{LogAction, read_log};
 use crate::program_folder::{
     InventorySource, ProgramFolderClaim, ProgramFolderRefusal, RegisteredApp, UninstallEntryState,
     check_program_folder_for_test,
 };
 use crate::program_folder_content::ContentRefusal;
-use crate::program_folder_recycle::{ProgramFolderError, recycle_program_folder};
+use crate::program_folder_recycle::{ProgramFolderError, record_error, recycle_program_folder};
 use crate::removal::{OwnerCheck, OwnerGuard, RemovalError, RemovalKind, RemovalOutcome};
 use crate::test_support::TempTree;
 use crate::{RefusalReason, SystemLocations};
@@ -662,6 +663,171 @@ fn a_virtual_disk_inside_refuses_on_content() {
             ..
         })
     ));
+}
+
+#[test]
+fn record_error_always_logs_the_permission_path_for_every_error_type() {
+    // Every error type must record the permission's own path,
+    // never an empty path and never a path embedded in the
+    // error itself (an entry's path, a child entry's path).
+    let tree = TempTree::new();
+    let log_path = tree.path("ops.log");
+    let ctx = crate::test_support::context_with_log(&log_path);
+    let permission_path = tree.path(r"Program Files\Vendor\App");
+    let embedded = r"C:\Embedded\Other";
+    let errors: Vec<(ProgramFolderError, LogAction)> = vec![
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::Path(RefusalReason::ProtectedTree)),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::NotInsideProgramFiles {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::SharedOrSystemFolder {
+                path: embedded.to_owned(),
+                segment: "Microsoft".to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::SteamLibrary {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::NotADirectory {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::IsLink {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::ContentNotFree {
+                path: embedded.to_owned(),
+                reason: ContentRefusal::GameFolder {
+                    name: "saves".to_owned(),
+                },
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::UninstallEntryStillPresent {
+                key: "K".to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::UninstallEntryUnreadable {
+                key: "K".to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::InventoryUnreadable {
+                entry: "E".to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::InstallPathUnresolvable {
+                entry: "E".to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::OwnedByAnother {
+                entry: "E".to_owned(),
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::IconPointsInside {
+                entry: "E".to_owned(),
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::CommandPointsInside {
+                entry: "E".to_owned(),
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::InventoryChanged {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Refused(ProgramFolderRefusal::IdentityUnavailable {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Removal(RemovalError::Refused(RefusalReason::Excluded)),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Removal(RemovalError::Changed {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Removal(RemovalError::OwnerRunning {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Removal(RemovalError::Cancelled {
+                path: embedded.to_owned(),
+            }),
+            LogAction::Skipped,
+        ),
+        (
+            ProgramFolderError::Removal(RemovalError::Platform(PlatformError::with_code(
+                "recycle", embedded, 5,
+            ))),
+            LogAction::Failed,
+        ),
+        (
+            ProgramFolderError::Removal(RemovalError::PartialFailure {
+                removed: 0,
+                total: 1,
+                bytes_removed: None,
+                stopped_at: embedded.to_owned(),
+                cause: Box::new(RemovalError::Refused(RefusalReason::ProtectedTree)),
+            }),
+            LogAction::Failed,
+        ),
+    ];
+    for (err, _) in &errors {
+        record_error(&ctx, &permission_path, err);
+    }
+    let read = read_log(Path::new(&log_path)).expect("read back every error record");
+    assert_eq!(read.records.len(), errors.len());
+    for (record, (_, expected_action)) in read.records.iter().zip(errors.iter()) {
+        assert_eq!(
+            record.path, permission_path,
+            "record for {expected_action:?} must carry the permission path"
+        );
+        assert_eq!(record.action, *expected_action);
+    }
 }
 
 #[test]

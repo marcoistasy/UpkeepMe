@@ -95,6 +95,7 @@ pub fn recycle_program_folder(
     owner: OwnerGuard<'_>,
     cancel: &dyn CancelSignal,
 ) -> Result<RemovalOutcome, ProgramFolderError> {
+    let permission_path = permission.path().to_owned();
     let result = recycle_program_folder_inner(ctx, permission, owner, cancel);
     match result {
         Ok(mut outcome) => {
@@ -109,7 +110,7 @@ pub fn recycle_program_folder(
             Ok(outcome)
         }
         Err(err) => {
-            record_error(ctx, &err);
+            record_error(ctx, &permission_path, &err);
             Err(err)
         }
     }
@@ -225,9 +226,13 @@ fn check_program_folder_entry(
 
 /// Log a failed program-folder recycle as a skip when it is
 /// a refusal, owner block, cancellation or identity
-/// change, and as a failure otherwise. The record's size
+/// change, and as a failure otherwise. The record always
+/// carries the permission's own `path`, never an empty path
+/// and never a path embedded in the error: every error
+/// type, including the ones that carry no path at all,
+/// identifies the folder that was kept. The record's size
 /// stays unknown, as in the standard door's error path.
-fn record_error(ctx: &RemovalContext, err: &ProgramFolderError) {
+pub(crate) fn record_error(ctx: &RemovalContext, path: &str, err: &ProgramFolderError) {
     let action = match err {
         ProgramFolderError::Refused(_) => LogAction::Skipped,
         ProgramFolderError::Removal(RemovalError::Refused(_))
@@ -236,21 +241,5 @@ fn record_error(ctx: &RemovalContext, err: &ProgramFolderError) {
         | ProgramFolderError::Removal(RemovalError::Changed { .. }) => LogAction::Skipped,
         _ => LogAction::Failed,
     };
-    let path: String = match err {
-        ProgramFolderError::Refused(ProgramFolderRefusal::NotInsideProgramFiles { path })
-        | ProgramFolderError::Refused(ProgramFolderRefusal::SharedOrSystemFolder {
-            path, ..
-        })
-        | ProgramFolderError::Refused(ProgramFolderRefusal::SteamLibrary { path })
-        | ProgramFolderError::Refused(ProgramFolderRefusal::NotADirectory { path })
-        | ProgramFolderError::Refused(ProgramFolderRefusal::IsLink { path })
-        | ProgramFolderError::Refused(ProgramFolderRefusal::ContentNotFree { path, .. })
-        | ProgramFolderError::Refused(ProgramFolderRefusal::InventoryChanged { path })
-        | ProgramFolderError::Refused(ProgramFolderRefusal::IdentityUnavailable { path })
-        | ProgramFolderError::Removal(RemovalError::Changed { path })
-        | ProgramFolderError::Removal(RemovalError::OwnerRunning { path })
-        | ProgramFolderError::Removal(RemovalError::Cancelled { path }) => path.clone(),
-        _ => String::new(),
-    };
-    ctx.record_operation(action, &path, None, 0, 0, err.to_string());
+    ctx.record_operation(action, path, None, 0, 0, err.to_string());
 }
