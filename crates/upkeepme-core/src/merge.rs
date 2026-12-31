@@ -42,6 +42,26 @@
 //! [`rating_id`] uses it before the registry key name.
 //! The uninstaller directory used by the
 //! orphan rules is derived from the uninstall command.
+//!
+//! How [`merge_pair`] treats every field of [`App`]
+//! (the two merge functions only choose which entry is
+//! the kept one; the field rules below are all here):
+//!
+//! | Field | Treatment |
+//! |---|---|
+//! | `id` | The kept entry's; never changed by `merge_pair`. |
+//! | `name`, `publisher`, `version`, `size`, `install_date`, `install_folder`, `icon_source`, `web_link` | Filled only when the kept entry is `Unknown` and the donor is known. |
+//! | `uninstall_command`, `quiet_command`, `modify_command`, `uninstaller_type` | Move as one set, only when the kept entry has no uninstall command at all. |
+//! | `source` | The kept entry's; never changed. |
+//! | `architecture` | Replaced only when the kept entry is `Unknown` and the donor is not. |
+//! | `rating_id` | Taken from the donor only when the kept entry has none. |
+//! | `is_update`, `system_component` | If exactly one entry is an unregistered folder, the other entry's flags are kept. If both are hidden, both flags are ORed. Otherwise both flags survive only if both entries had them (AND), so a visible entry clears them. |
+//! | `protected` | OR: set if either entry had it. |
+//! | `protected_never_unlock` | OR: set if either entry had it, so a locked Store package stays locked. |
+//! | `external_content_unknown` | OR: stays "cannot tell" if either entry was unknown (see the note in `merge_pair`). |
+//! | `not_registered` | AND: set only when both entries are folders. |
+//! | `current_user_only` | AND: set only when both entries are current-user only. |
+//! | `registry_keys`, `package_names` | Union, de-duplicated, kept entry first. |
 
 use crate::app::{App, AppArchitecture, KnownOrUnknown};
 use crate::sift4::simplest_distance;
@@ -608,6 +628,17 @@ fn merge_pair(base: &mut App, donor: &App) {
     base.is_update = is_update;
     base.system_component = system_component;
     base.protected |= donor.protected;
+    // Both Store-only flags are ORs, like `protected`.
+    // `protected_never_unlock` must survive any merge
+    // or a locked Store package could be unlocked
+    // through a duplicate. `external_content_unknown`
+    // also stays when either entry was unknown: the
+    // other entry's `false` is not evidence about this
+    // package's manifest, and most non-Store entries
+    // are `false` by construction, so AND would erase
+    // the "cannot tell" mark whenever anything merged.
+    base.protected_never_unlock |= donor.protected_never_unlock;
+    base.external_content_unknown |= donor.external_content_unknown;
     base.not_registered = base.not_registered && donor.not_registered;
     base.current_user_only = base.current_user_only && donor.current_user_only;
     for key in &donor.registry_keys {

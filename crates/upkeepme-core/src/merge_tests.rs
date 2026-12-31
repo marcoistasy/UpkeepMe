@@ -1691,8 +1691,9 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
     for _ in 0..2000 {
         let size = 2 + rng.below(8);
         let mut entries: Vec<App> = Vec::new();
-        // (subkey, folder, system_component, is_update)
-        let mut owners: Vec<(String, Option<String>, bool, bool)> = Vec::new();
+        // (subkey, folder, system_component, is_update,
+        // protected_never_unlock, external_content_unknown)
+        let mut owners: Vec<(String, Option<String>, bool, bool, bool, bool)> = Vec::new();
         for _ in 0..size {
             counter += 1;
             let subkey = format!("{{R{counter}}}");
@@ -1762,7 +1763,16 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
             entry.system_component = rng.chance(15);
             entry.is_update = rng.chance(15);
             entry.protected = rng.chance(20);
-            owners.push((subkey, folder, entry.system_component, entry.is_update));
+            entry.protected_never_unlock = rng.chance(20);
+            entry.external_content_unknown = rng.chance(20);
+            owners.push((
+                subkey,
+                folder,
+                entry.system_component,
+                entry.is_update,
+                entry.protected_never_unlock,
+                entry.external_content_unknown,
+            ));
             entries.push(entry);
         }
 
@@ -1890,35 +1900,50 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
             // cleared. Unregistered folders in the second
             // list never change this: they only fill in.
             if !merged.registry_keys.is_empty() {
-                let contributors: Vec<&(String, Option<String>, bool, bool)> = merged
-                    .registry_keys
-                    .iter()
-                    .filter_map(|key| owners.iter().find(|(subkey, ..)| subkey == &key.subkey))
-                    .collect();
+                let contributors: Vec<&(String, Option<String>, bool, bool, bool, bool)> =
+                    merged
+                        .registry_keys
+                        .iter()
+                        .filter_map(|key| {
+                            owners.iter().find(|(subkey, ..)| subkey == &key.subkey)
+                        })
+                        .collect();
                 if contributors.len() == merged.registry_keys.len() {
+                    // Both Store-only flags are ORs: any
+                    // contributor's flag survives the merge.
+                    assert_eq!(
+                        merged.protected_never_unlock,
+                        contributors.iter().any(|(_, _, _, _, never, _)| *never),
+                        "never-unlock must survive from any contributor: {merged:?}"
+                    );
+                    assert_eq!(
+                        merged.external_content_unknown,
+                        contributors.iter().any(|(_, _, _, _, _, unknown)| *unknown),
+                        "external_content_unknown must survive from any contributor: {merged:?}"
+                    );
                     if contributors
                         .iter()
-                        .all(|(_, _, system, update)| *system || *update)
+                        .all(|(_, _, system, update, ..)| *system || *update)
                     {
                         assert_eq!(
                             merged.system_component,
-                            contributors.iter().any(|(_, _, system, _)| *system),
+                            contributors.iter().any(|(_, _, system, _, _, _)| *system),
                             "both hidden: system flag must be kept: {merged:?}"
                         );
                         assert_eq!(
                             merged.is_update,
-                            contributors.iter().any(|(_, _, _, update)| *update),
+                            contributors.iter().any(|(_, _, _, update, _, _)| *update),
                             "both hidden: update flag must be kept: {merged:?}"
                         );
                     } else {
                         assert_eq!(
                             merged.system_component,
-                            contributors.iter().all(|(_, _, system, _)| *system),
+                            contributors.iter().all(|(_, _, system, _, _, _)| *system),
                             "a visible contributor clears the system flag: {merged:?}"
                         );
                         assert_eq!(
                             merged.is_update,
-                            contributors.iter().all(|(_, _, _, update)| *update),
+                            contributors.iter().all(|(_, _, _, update, _, _)| *update),
                             "a visible contributor clears the update flag: {merged:?}"
                         );
                     }
@@ -1964,6 +1989,35 @@ fn randomised_merging_never_panics_and_keeps_its_invariants() {
             }
         }
     }
+}
+
+#[test]
+fn protected_never_unlock_and_external_content_unknown_survive_a_merge_from_either_side() {
+    // Decision, recorded in `merge.rs`: both flags are
+    // kept when either entry had them (OR), like
+    // `protected`. A never-unlock Store package must
+    // stay locked when it merges, and a manifest that
+    // could not be read stays "cannot tell" when it
+    // merges with an entry whose manifest was read
+    // fine: the other entry's `false` is not evidence
+    // about this package's manifest.
+    let mut base = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
+    let mut donor = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
+    donor.protected_never_unlock = true;
+    donor.external_content_unknown = true;
+    let merged = merge_into_base(vec![base], vec![donor]);
+    assert_eq!(merged.len(), 1);
+    assert!(merged[0].protected_never_unlock, "donor's never-unlock flag survives");
+    assert!(merged[0].external_content_unknown, "donor's cannot-tell flag survives");
+
+    let mut base = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
+    let mut donor = package("Acme.App_1.0.0.0_x64__abc", "Acme", Some(r"C:\Apps\Acme"));
+    base.protected_never_unlock = true;
+    base.external_content_unknown = true;
+    let merged = merge_into_base(vec![base], vec![donor]);
+    assert_eq!(merged.len(), 1);
+    assert!(merged[0].protected_never_unlock, "base's never-unlock flag survives");
+    assert!(merged[0].external_content_unknown, "base's cannot-tell flag survives");
 }
 
 #[test]
