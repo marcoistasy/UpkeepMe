@@ -52,6 +52,35 @@ and other users' Store packages in the real inventory (see
 the open problem below). Phase 2 is not declared complete
 in this session; the user has not approved the review.
 
+## Second outside review (Phase 2, program folders and registry)
+
+Eleven problems found by an outside review are fixed, one
+commit per item, each with its failing test written first
+(see `docs/PHASE2-REVIEW.md`, Part 5, for the PowerShell
+evidence, the Mole comparison and the mutation results).
+In short: the 32-bit uninstall view now opens the plain
+`Uninstall` path with the view flag, as Mole's fingerprint
+does; uninstall state checks open through the same subpath
+helper as enumeration; Store packages are read from
+`PackageRootFolder` (every AppModel subkey on this PC has
+it, none has `InstallLocation`) and a package with no
+readable folder refuses, naming the package; the real
+app-list test now checks entry counts per root and that
+Store packages have folders; uninstall commands are
+searched anywhere after variable expansion and slash
+normalisation, with a real terminator rule and 8.3
+resolution; `steamapps` is a game-folder name; program-folder
+recycle errors always log the permission's path; ownership,
+fingerprint and identity are re-proved after the walk,
+immediately before recycling; the program-folder recycle
+takes a replaceable recycle call with no fallback; and the
+log reader counts an invalid UTF-8 line as one damaged line
+and starts a new record on a new line when the log has no
+trailing break. `scripts/ci.ps1` passes completely (62
+app, 40 platform, 180 safety, 12 `upkeepme-core` tests).
+Phase 2 is still not declared complete and Phase 3 has not
+started; the user has not approved the review.
+
 ## Step 2a fix, before step 2b
 
 Reworked the wrappers against Mole's `lib/core/file_ops.ps1` and

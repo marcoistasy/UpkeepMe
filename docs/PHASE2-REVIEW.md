@@ -55,7 +55,7 @@ tests; all other tests predate the review.
 | 11 | In use | `safety::removal_walk::ensure_owner_may_remove` | `owner_running_or_unknown_blocks_removal_until_it_is_clear` (`Some(true)` and `None`) | Same test (deletes once the owner proves `Some(false)`); `review_recycle_of_a_file_blocks_on_running_or_unknown_owner` (no-owner recycle Ok) |
 | 12 | No fallback | `safety::removal_impl::remove_recycle_inner` (recycle call, no delete branch), `platform::recycle::recycle` | `a_failed_recycle_call_keeps_the_item_and_never_deletes_it_instead`; `a_failed_recycle_keeps_the_item_and_never_deletes_it_instead` | `recycle_plain_file_returns_its_recycled_path_with_same_contents` |
 | 13 | Log everything | `safety::op_log_write::OperationLog::append`, logging in `safety::removal_walk::{finish_recycle, remove_validated_tree}` | `a_log_that_cannot_be_written_never_fails_the_removal_and_tells_the_caller` (record lost, `log_written: false`, removal succeeds) | `delete_logs_one_removed_record_with_the_file_size` |
-| — | Program-folder exception (rule 3, first exception) | `safety::program_folder::check_with_source`, `safety::program_folder_recycle::recycle_program_folder` | `a_vendor_folder_holding_another_app_is_refused`; `the_program_files_root_is_refused` | `a_normal_leftover_is_allowed_when_its_entry_is_gone`; `a_normal_orphan_is_allowed` |
+| — | Program-folder exception (rule 3, first exception) | `safety::program_folder::check_with_source`, `safety::program_folder_recycle::recycle_program_folder` | `a_vendor_folder_holding_another_app_is_refused`; `the_program_files_root_is_refused` | `a_normal_leftover_is_allowed_when_its_entry_is_gone`; `a_normal_orphan_is_allowed` | Second outside review (Part 5): the recycle also re-proves ownership, fingerprint and identity after the walk (`recycle_keeps_a_folder_when_an_app_is_registered_during_the_walk`), and its recycle call is replaceable like the standard door's (`a_failed_recycle_call_keeps_the_program_folder_and_logs_failed`). |
 
 ### Phase 2 "Done when" rows
 
@@ -370,3 +370,166 @@ proof that the ancestor chain is still bound at removal time.
 - **Paths on a network share.** Refused before any filesystem
   call (`NetworkPath`), so there is nothing to test on a real
   share; no network was used.
+
+## Part 5: second outside review, fixed
+
+**Correction to "Problems found" above.** The four fixes in
+Part 4 were not the whole story. An outside review found
+eleven further problems in the program-folder and registry
+code; every one is fixed in the commits below, each with a
+failing test written first. Phase 2 is still not declared
+complete in this session: the user has not approved the
+review.
+
+### What this PC actually showed (read-only PowerShell, before any code)
+
+- **Value names on five subkeys** of
+  `HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages`
+  (138 subkeys in total): each carried 7–8 value names —
+  `CapabilityCount`, `DisplayName`, `OSMaxVersionTested`,
+  `OSMinVersion`, `PackageID`, `PackageRootFolder`,
+  `PackageSid` (plus `SupportedUsers` on most) — and **none
+  carried `InstallLocation`**. Every one carried
+  `PackageRootFolder`.
+- **Uninstall entries, Registry32 view:**
+  `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` =
+  **107** subkeys, and
+  `SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`
+  = **107**. In the default 64-bit view the same roots hold
+  56 and 107 subkeys. So the `WOW6432Node` path, read
+  through the 32-bit view, returns the same set Mole's plain
+  path returns — the two names must not be combined with the
+  32-bit flag (see fix 2).
+- **Store packages:** across all 138 subkeys,
+  `PackageRootFolder` was present 138 times and
+  `InstallLocation` 0 times. `Get-AppxPackage` (current
+  user) returned 138 packages; 130 of the registry
+  `PackageRootFolder` values matched a `Get-AppxPackage`
+  `InstallLocation`. The other 8 are registrations whose
+  folder is not installed for the current user (for example
+  Office virtual-folder registrations and PowerToys
+  context-menu registrations), some with folders that do
+  not exist. No harmless case was proved, so a package
+  with no readable folder refuses and names the package
+  (fix 3).
+
+### Fixes, in commit order
+
+1. `0fa84a9` — The 32-bit uninstall view opens the plain
+   `Uninstall` path with `KEY_WOW64_32KEY`, as Mole's
+   `Get-UninstallInventoryFingerprint` does, instead of
+   pairing the flag with a `WOW6432Node` path.
+   Test: `registry_apps_tests::both_views_open_the_plain_uninstall_path_with_only_their_flag`.
+2. `ff754a0` — `uninstall_entry_state` opens through the
+   same `uninstall_subpath` helper as enumeration, so a
+   leftover check opens the key that was read.
+   Test: `an_uninstall_key_opens_the_same_subpath_it_was_read_from`.
+3. `2d38813` — `read_store_packages` reads
+   `PackageRootFolder` (field renamed from `install_location`);
+   a missing or blank folder refuses, naming the package.
+   Test: `a_store_package_without_a_folder_refuses_and_names_the_package`.
+4. `beca1a7` — `real_app_list_can_be_read_without_changing_anything`
+   now checks that every uninstall root that exists returns
+   exactly as many entries as it has subkeys (new
+   `platform::uninstall_root_counts`, opened the same way as
+   the entry list), and that every Store package has a
+   folder.
+5. `234c525` — `contains_path` was replaced by a search
+   over the whole uninstall command: `%VAR%` expansion,
+   `/` to `\`, the folder anywhere in the text, followed
+   only by `\`, a quote, a space, a tab, a comma or the
+   end (a longer segment such as `Acme Tools2` is a
+   different folder; anything else refuses). Path tokens
+   are also extracted respecting quotes and `=` splits, and
+   their final spelling is resolved, so a short 8.3
+   argument is caught. Tests:
+   `acme_tools_folder_is_owned_by_unquoted_and_argument_commands`,
+   `acme_tools_folder_is_owned_by_a_programfiles_variable`,
+   `acme_tools_folder_is_owned_by_a_short_8_3_path_argument`.
+6. `7e27a41` — `steamapps` added to `GAME_FOLDER_NAMES`
+   (9 names, as Mole). Test:
+   `a_vendor_folder_containing_steam_steamapps_refuses_on_content`.
+7. `92e3aba` — `record_error` in
+   `program_folder_recycle.rs` now always logs the
+   permission's own path, for every error type. Test:
+   `record_error_always_logs_the_permission_path_for_every_error_type`
+   (22 error values, read back through `read_log`).
+8. `4f38a7c` — After the folder walk, the recycle repeats
+   the full ownership check, compares the fingerprint and
+   re-proves identity, immediately before recycling.
+   Test: `recycle_keeps_a_folder_when_an_app_is_registered_during_the_walk`
+   (the fake inventory registers the app only on the
+   after-walk read; before the fix the folder recycled).
+9. `0128bb4` — The program-folder recycle takes a
+   replaceable recycle call, as `remove_recycle_inner`
+   does; production passes `platform::recycle`, and a
+   failing stub proves the folder is kept and logged as
+   `failed`. Test:
+   `a_failed_recycle_call_keeps_the_program_folder_and_logs_failed`.
+10. `6273768` — `read_log` decodes each line separately,
+    so an invalid UTF-8 line counts as one damaged line
+    without losing the rest of the file; an append to a
+    log that does not end in a line break starts on a new
+    line. Tests:
+    `reader_counts_invalid_utf8_line_as_one_damaged_line_without_losing_the_rest`,
+    `append_starts_new_record_on_new_line_when_log_does_not_end_in_line_break`
+    (the old `reader_rejects_invalid_utf8_and_missing_file`
+    now expects the damaged-line count; the missing-file
+    error assertion is unchanged).
+11. `5ad6c4b` — clippy `redundant_guards` lint in
+    `contains_expanded_path`, found by the final CI run.
+
+### Mole comparison for the program-folder files
+
+Compared item by item against `ref/mole/bin/uninstall.ps1`
+(`Test-MoleInstallFolder`, `Test-MoleInstallContentFree`,
+`Get-MoleInstallOwners`, `Get-NormalizedFolderPath`):
+
+| List / limit | Mole | Rust | Verdict |
+|---|---|---|---|
+| Container names | 8 | 8, identical | Match |
+| Shared-folder names | 9 | 10: same 9 plus `ModifiableWindowsApps` | Stricter, documented |
+| Not-an-app names | 17 | 17, identical | Match |
+| Game-folder names | 9 | 8 before, 9 after fix 6, identical | Match after fix |
+| Game-record names | 2 | 2, identical | Match |
+| Virtual-disk extensions | 4 | 4, identical | Match |
+| Content entry limit | 4,096 | 4,096 | Match |
+| Content folder limit | 257 | 257 | Match |
+| Content time limit | 2,000 ms | 2,000 ms | Match |
+| Steam segment / library rule | `steamapps\common\<game>`; `steamapps` child or `libraryfolder.vdf` | Same | Match |
+| `Get-NormalizedFolderPath` | Expand, quotes, `/`, no empty/`.`/`..` | Same, plus reserved-device-name refusal | Stricter |
+| Install-folder roots | 10 env roots refused, plus below `SystemRoot` | Program Files only, strictly inside, in both spellings; SystemRoot refused by the shared path check at recycle | Stricter, different mechanism |
+| Owner roots | 4 uninstall roots + `Get-AppxPackage` `InstallLocation` | 4 uninstall roots (fix 1) + AppModel `PackageRootFolder` (fix 3), which matches `Get-AppxPackage` folders for installed packages | Equivalent inventory, registry form |
+
+### Mutation results, items 1–8
+
+Each fix was broken on purpose after committing, the named
+test was run (it failed), and the code was restored with
+`git checkout -- <file>` (the test then passed again).
+
+| Item | Break made | Test that failed |
+|---|---|---|
+| 1 Value names | Read `InstallLocation` instead of `PackageRootFolder` (the original code) | Real-PC evidence: `InstallLocation` present 0/138, `PackageRootFolder` 138/138; after fix 4 the real test asserts every package has a folder |
+| 2 32-bit root | `uninstall_root_path(View32)` back to the `WOW6432Node` path | `both_views_open_the_plain_uninstall_path_with_only_their_flag` |
+| 3 Store folder | Helper accepted a missing/blank folder as an empty string | `a_store_package_without_a_folder_refuses_and_names_the_package` |
+| 4 Same key | `uninstall_subpath` dropped the leaf subkey | `an_uninstall_key_opens_the_same_subpath_it_was_read_from` |
+| 5 Real list | `uninstall_root_counts` reported one extra subkey per root | `real_app_list_can_be_read_without_changing_anything` |
+| 6 Commands | First-token-only extraction and start-only substring search (the old behaviour) | `acme_tools_folder_is_owned_by_unquoted_and_argument_commands`, `acme_tools_folder_is_owned_by_a_short_8_3_path_argument` |
+| 7 Steam | `steamapps` removed from `GAME_FOLDER_NAMES` | `a_vendor_folder_containing_steam_steamapps_refuses_on_content` |
+| 8 Log path | `record_error` logged an empty path again | `record_error_always_logs_the_permission_path_for_every_error_type` |
+
+Items 9–11 were proved by their failing-first tests (the
+folder recycled, the log record was lost, and the records
+glued together, respectively) before the fix, not by
+post-commit mutation.
+
+### Verification
+
+`scripts/ci.ps1` passes completely after the final lint
+fix: `cargo fmt --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` (only the pre-existing
+unused-dependency manifest warnings), and `cargo test
+--workspace`: 62 app, 40 platform, 180 safety and 12
+`upkeepme-core` tests, 0 failed. The app was not run with
+real destructive operations; the real-machine tests are
+read-only.

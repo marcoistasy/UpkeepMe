@@ -112,3 +112,27 @@ device name refusal, an owner re-proof before each entry,
 a testable no-fallback seam for recycle, a strengthened
 one-door scan and attack tests for junctions, swaps,
 locks, the log and large trees.
+
+A second outside review of the program-folder and registry
+code (Part 5 of `docs/PHASE2-REVIEW.md`) was then fixed:
+32-bit uninstall roots open the plain `Uninstall` path with
+the view flag (Mole's fingerprint opening), state checks
+share the enumeration subpath, Store packages read
+`PackageRootFolder` and refuse with the package named when
+no folder is readable, the real-list test checks counts
+per root and Store folders, uninstall commands are matched
+anywhere after variable expansion and slash normalisation
+with a terminator rule and 8.3 resolution, `steamapps`
+refuses on content, program-folder errors log the
+permission's path, ownership/fingerprint/identity are
+re-proved after the walk, the program-folder recycle has a
+replaceable recycle call with no fallback, and the log
+reader counts invalid UTF-8 lines as damaged instead of
+losing the file. The program-folder name lists and limits
+were re-compared with Mole item by item: containers 8/8,
+shared 9 vs 10 (extra `ModifiableWindowsApps`), not-an-app
+17/17, game folders 9/9 after the fix, records 2/2,
+virtual disks 4/4, limits 4096/257/2000 ms. `scripts/ci.ps1`
+passes completely (62 app, 40 platform, 180 safety, 12
+`upkeepme-core` tests). Phase 2 is not yet declared
+complete; Phase 3 has not started.
