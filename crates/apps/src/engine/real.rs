@@ -55,15 +55,33 @@ impl ScanInputs {
     }
 }
 
-fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
-    let used: Vec<RegisteredAppLocation> = apps
+fn location(app: &App) -> RegisteredAppLocation {
+    RegisteredAppLocation {
+        install_folder: app.install_folder.as_known().cloned(),
+        uninstall_command: app.uninstall_command.as_known().cloned(),
+        icon_source: app.icon_source.as_known().cloned(),
+    }
+}
+
+/// The folders to look in. Store packages have no say: they
+/// share `WindowsApps`, which Windows locks and which holds
+/// only packages, so it is never a place for other apps.
+pub(crate) fn folders_to_scan(
+    stock: &[String],
+    apps: &[App],
+    drives: &[platform::LogicalDrive],
+) -> Vec<String> {
+    let owners: Vec<RegisteredAppLocation> = apps
         .iter()
-        .map(|app| RegisteredAppLocation {
-            install_folder: app.install_folder.as_known().cloned(),
-            uninstall_command: app.uninstall_command.as_known().cloned(),
-            icon_source: app.icon_source.as_known().cloned(),
-        })
+        .filter(|app| app.package_names.is_empty())
+        .map(location)
         .collect();
+    directories_to_scan(stock, &owners, drives)
+}
+
+fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
+    // Every app's own folder is skipped, Store packages too.
+    let used: Vec<RegisteredAppLocation> = apps.iter().map(location).collect();
     let (drives, problem) = match platform::logical_drives() {
         Ok(drives) => (drives, None),
         Err(err) => (
@@ -71,7 +89,7 @@ fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
             Some(ScanProblem::new("folder", err.target, err.operation)),
         ),
     };
-    let roots = directories_to_scan(&stock_roots_from_env(&env), &used, &drives);
+    let roots = folders_to_scan(&stock_roots_from_env(&env), apps, &drives);
     let mut result = scan_directories(&roots, &used, cancelled);
     result.problems.extend(problem);
     result

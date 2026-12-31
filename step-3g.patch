@@ -1,78 +1,111 @@
-diff --git a/crates/apps/src/engine_icons_tests.rs b/crates/apps/src/engine_icons_tests.rs
-index 187c52e..51b2ac2 100644
---- a/crates/apps/src/engine_icons_tests.rs
-+++ b/crates/apps/src/engine_icons_tests.rs
-@@ -127,17 +127,22 @@ fn the_registered_icon_wins_and_the_main_program_is_the_fallback() {
-             image.rgba[(24 * 48 + 24) * 4 + 2]
-         })
+diff --git a/crates/apps/src/engine/mod.rs b/crates/apps/src/engine/mod.rs
+index 7fa57c1..80b5c56 100644
+--- a/crates/apps/src/engine/mod.rs
++++ b/crates/apps/src/engine/mod.rs
+@@ -22,7 +22,7 @@ pub mod cache;
+ mod coordinator;
+ pub mod icons;
+ mod list;
+-mod real;
++pub(crate) mod real;
+ pub mod sizes;
+ 
+ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+diff --git a/crates/apps/src/engine/real.rs b/crates/apps/src/engine/real.rs
+index b55f162..8c76dcb 100644
+--- a/crates/apps/src/engine/real.rs
++++ b/crates/apps/src/engine/real.rs
+@@ -55,15 +55,33 @@ impl ScanInputs {
+     }
+ }
+ 
+-fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
+-    let used: Vec<RegisteredAppLocation> = apps
++fn location(app: &App) -> RegisteredAppLocation {
++    RegisteredAppLocation {
++        install_folder: app.install_folder.as_known().cloned(),
++        uninstall_command: app.uninstall_command.as_known().cloned(),
++        icon_source: app.icon_source.as_known().cloned(),
++    }
++}
++
++/// The folders to look in. Store packages have no say: they
++/// share `WindowsApps`, which Windows locks and which holds
++/// only packages, so it is never a place for other apps.
++pub(crate) fn folders_to_scan(
++    stock: &[String],
++    apps: &[App],
++    drives: &[platform::LogicalDrive],
++) -> Vec<String> {
++    let owners: Vec<RegisteredAppLocation> = apps
+         .iter()
+-        .map(|app| RegisteredAppLocation {
+-            install_folder: app.install_folder.as_known().cloned(),
+-            uninstall_command: app.uninstall_command.as_known().cloned(),
+-            icon_source: app.icon_source.as_known().cloned(),
+-        })
++        .filter(|app| app.package_names.is_empty())
++        .map(location)
+         .collect();
++    directories_to_scan(stock, &owners, drives)
++}
++
++fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
++    // Every app's own folder is skipped, Store packages too.
++    let used: Vec<RegisteredAppLocation> = apps.iter().map(location).collect();
+     let (drives, problem) = match platform::logical_drives() {
+         Ok(drives) => (drives, None),
+         Err(err) => (
+@@ -71,7 +89,7 @@ fn scan_folders(apps: &[App], cancelled: &dyn Fn() -> bool) -> ScanResult {
+             Some(ScanProblem::new("folder", err.target, err.operation)),
+         ),
      };
--    assert_eq!(
--        blue(job(Some(&registered), Some(&install), "Acme")),
--        Some(200)
--    );
--    assert_eq!(
-+    // Windows may round a colour by one when it scales an
-+    // icon, so near enough is right.
-+    let is_near = |found: Option<u8>, expected: u8| {
-+        assert!(
-+            found.is_some_and(|found| found.abs_diff(expected) <= 3),
-+            "{found:?} is not near {expected}"
-+        );
+-    let roots = directories_to_scan(&stock_roots_from_env(&env), &used, &drives);
++    let roots = folders_to_scan(&stock_roots_from_env(&env), apps, &drives);
+     let mut result = scan_directories(&roots, &used, cancelled);
+     result.problems.extend(problem);
+     result
+diff --git a/crates/apps/src/engine_sizes_tests.rs b/crates/apps/src/engine_sizes_tests.rs
+index 31a893d..b8ae26c 100644
+--- a/crates/apps/src/engine_sizes_tests.rs
++++ b/crates/apps/src/engine_sizes_tests.rs
+@@ -8,6 +8,7 @@ use upkeepme_core::app::{
+     SizeValue,
+ };
+ 
++use crate::engine::real::folders_to_scan;
+ use crate::engine::sizes::{
+     DiskMeasurer, FolderMeasurer, MEASURE_LIMIT, OUTLIER_BYTES, SystemFolders, plan_sizes,
+     settle_size,
+@@ -274,6 +275,31 @@ fn a_link_inside_is_not_followed_and_a_linked_folder_is_refused() {
+     assert!(folder.measure("Outer").is_err());
+ }
+ 
++#[test]
++fn the_folder_store_packages_share_is_never_searched_for_apps() {
++    let folder = Folder::new("roots");
++    let in_folder = |name: &str| {
++        folder.file(&format!(r"{name}\a.bin"), 1);
++        folder.0.join(name).to_string_lossy().into_owned()
 +    };
-+    is_near(blue(job(Some(&registered), Some(&install), "Acme")), 200);
-+    // A wrong number falls back to the first icon.
-+    is_near(
-         blue(job(Some(&format!("{registered},7")), None, "Acme")),
--        Some(200),
--        "a wrong number falls back to the first icon"
-+        200,
-     );
-     let missing = folder.0.join("gone.ico").to_string_lossy().into_owned();
--    assert_eq!(blue(job(Some(&missing), Some(&install), "Acme")), Some(90));
-+    is_near(blue(job(Some(&missing), Some(&install), "Acme")), 90);
-     assert_eq!(blue(job(Some(&missing), None, "Acme")), None);
- }
- 
-diff --git a/crates/platform/src/icon_tests.rs b/crates/platform/src/icon_tests.rs
-index 57a3303..fd4cae0 100644
---- a/crates/platform/src/icon_tests.rs
-+++ b/crates/platform/src/icon_tests.rs
-@@ -73,6 +73,19 @@ fn bmp(width: u32, height: u32, [red, green, blue]: [u8; 3]) -> Vec<u8> {
-     out
- }
- 
-+/// Windows may round a colour by one when it scales or
-+/// converts a picture, so near enough is right.
-+fn assert_near(found: &[u8], expected: [u8; 4]) {
-+    assert!(
-+        found.len() == 4
-+            && found
-+                .iter()
-+                .zip(expected)
-+                .all(|(found, expected)| found.abs_diff(expected) <= 3),
-+        "{found:?} is not near {expected:?}"
++    let package = |name: &str| {
++        let mut app = App::from_package(name, KnownOrUnknown::known(name.to_owned()));
++        app.install_folder = KnownOrUnknown::known(in_folder(&format!(r"WindowsApps\{name}")));
++        app
++    };
++    let apps = [
++        package("One"),
++        package("Two"),
++        app("a", Some(&in_folder(r"Tools\A")), None),
++        app("b", Some(&in_folder(r"Tools\B")), None),
++    ];
++    // A parent shared by two ordinary apps still counts.
++    assert_eq!(
++        folders_to_scan(&[], &apps, &[]),
++        [folder.0.join("Tools").to_string_lossy().into_owned()]
 +    );
 +}
 +
  #[test]
- fn blue_and_red_are_swapped_and_real_alpha_is_kept() {
-     assert_eq!(
-@@ -106,7 +119,7 @@ fn an_ico_file_gives_its_pixels() {
-     let image = extract_icon(&path, 0, 32).expect("the icon must load");
-     assert_eq!((image.width, image.height), (32, 32));
-     assert_eq!(image.rgba.len(), 32 * 32 * 4);
--    assert_eq!(&image.rgba[..4], &[200, 10, 20, 255]);
-+    assert_near(&image.rgba[..4], [200, 10, 20, 255]);
- }
- 
- #[test]
-@@ -116,7 +129,7 @@ fn a_picture_file_is_scaled_and_converted() {
-     let image = load_image(&path, 48).expect("the picture must load");
-     assert_eq!((image.width, image.height), (48, 24));
-     let middle = (12 * 48 + 24) * 4;
--    assert_eq!(&image.rgba[middle..middle + 4], &[10, 150, 250, 255]);
-+    assert_near(&image.rgba[middle..middle + 4], [10, 150, 250, 255]);
- }
- 
- #[test]
- 
+ fn a_steam_library_a_file_and_a_missing_folder_are_refused() {
+     let folder = Folder::new("refuse");

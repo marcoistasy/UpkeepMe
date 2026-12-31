@@ -164,6 +164,18 @@ fn display_icon_prefers_the_logo_then_the_scale_100_variant() {
         display_icon_path(&other, r"Images\Logo.png"),
         Some(other.join(r"Images\Logo.scale-100.png"))
     );
+    // Only larger sizes, by name and by folder.
+    let large = PathBuf::from(tree.dir("Large.App"));
+    tree.file("Large.App\\Images\\Logo.scale-400.png", "png");
+    assert_eq!(
+        display_icon_path(&large, r"Images\Logo.png"),
+        Some(large.join(r"Images\Logo.scale-400.png"))
+    );
+    tree.file("Large.App\\Images\\scale-200\\Logo.png", "png");
+    assert_eq!(
+        display_icon_path(&large, r"Images\Logo.png"),
+        Some(large.join(r"Images\scale-200\Logo.png"))
+    );
 }
 
 #[test]

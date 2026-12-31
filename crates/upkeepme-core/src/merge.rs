@@ -128,8 +128,16 @@ fn rating_id(app: &App) -> Option<&str> {
 /// continues it with a separator, so a switch such as
 /// `/S` ends the path.
 pub fn uninstaller_directory(command: Option<&str>) -> Option<String> {
-    let command = command?.trim();
-    let file: String = if let Some(rest) = command.strip_prefix('"') {
+    let file = uninstaller_file(command?);
+    let cut = file.rfind(['\\', '/'])?;
+    (cut > 0).then(|| file[..cut].to_owned())
+}
+
+/// The program `command` starts, without its switches. Read
+/// as [`uninstaller_directory`] describes.
+pub fn uninstaller_file(command: &str) -> String {
+    let command = command.trim();
+    if let Some(rest) = command.strip_prefix('"') {
         rest.split('"').next().unwrap_or("").to_owned()
     } else {
         let mut words = command.split_whitespace();
@@ -146,11 +154,7 @@ pub fn uninstaller_directory(command: Option<&str>) -> Option<String> {
             }
         }
         file
-    };
-    let cut = file.rfind(['\\', '/'])?;
-    (cut > 0)
-        .then(|| file[..cut].to_owned())
-        .filter(|d| !d.is_empty())
+    }
 }
 
 fn is_drive_start_word(word: &str) -> bool {

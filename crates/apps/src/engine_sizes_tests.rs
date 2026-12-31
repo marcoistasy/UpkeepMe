@@ -8,6 +8,7 @@ use upkeepme_core::app::{
     SizeValue,
 };
 
+use crate::engine::real::folders_to_scan;
 use crate::engine::sizes::{
     DiskMeasurer, FolderMeasurer, MEASURE_LIMIT, OUTLIER_BYTES, SystemFolders, plan_sizes,
     settle_size,
@@ -272,6 +273,31 @@ fn a_link_inside_is_not_followed_and_a_linked_folder_is_refused() {
     }
     assert_eq!(folder.measure("App"), Ok(10));
     assert!(folder.measure("Outer").is_err());
+}
+
+#[test]
+fn the_folder_store_packages_share_is_never_searched_for_apps() {
+    let folder = Folder::new("roots");
+    let in_folder = |name: &str| {
+        folder.file(&format!(r"{name}\a.bin"), 1);
+        folder.0.join(name).to_string_lossy().into_owned()
+    };
+    let package = |name: &str| {
+        let mut app = App::from_package(name, KnownOrUnknown::known(name.to_owned()));
+        app.install_folder = KnownOrUnknown::known(in_folder(&format!(r"WindowsApps\{name}")));
+        app
+    };
+    let apps = [
+        package("One"),
+        package("Two"),
+        app("a", Some(&in_folder(r"Tools\A")), None),
+        app("b", Some(&in_folder(r"Tools\B")), None),
+    ];
+    // A parent shared by two ordinary apps still counts.
+    assert_eq!(
+        folders_to_scan(&[], &apps, &[]),
+        [folder.0.join("Tools").to_string_lossy().into_owned()]
+    );
 }
 
 #[test]

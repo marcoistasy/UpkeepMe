@@ -492,8 +492,29 @@ fn real_scan_time_to_the_first_rows_with_and_without_a_saved_list() {
             updates.len(),
             problems(&updates).len(),
         );
+        let with_icon: HashSet<&str> = updates
+            .iter()
+            .flat_map(|update| &update.icons)
+            .map(|(id, _)| id.as_str())
+            .collect();
         for (source, state) in &updates.last().expect("updates").sources {
-            println!("  {source:?}: {state:?}");
+            let visible: Vec<_> = apps
+                .iter()
+                .filter(|app| app.source == *source && !app.system_component && !app.is_update)
+                .collect();
+            println!(
+                "  {source:?}: {state:?}; visible in the list {}, with a size {}, with an icon {}",
+                visible.len(),
+                visible.iter().filter(|app| app.size.is_known()).count(),
+                visible
+                    .iter()
+                    .filter(|app| with_icon.contains(app.id.as_str()))
+                    .count(),
+            );
+        }
+        for problem in problems(&updates) {
+            // Without its target, which may name an app.
+            println!("  problem in {}: {}", problem.source, problem.reason);
         }
         let ids: HashSet<&str> = apps.iter().map(|app| app.id.as_str()).collect();
         assert_eq!(ids.len(), apps.len(), "every ID is unique");

@@ -22,7 +22,7 @@ pub mod cache;
 mod coordinator;
 pub mod icons;
 mod list;
-mod real;
+pub(crate) mod real;
 pub mod sizes;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

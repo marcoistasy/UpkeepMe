@@ -103,7 +103,8 @@ pub fn ms_resource_candidates(raw: &str, short_name: &str) -> Vec<String> {
 
 /// The logo file BCU would show: the logo itself, then
 /// its `scale-100` variant, then the `en-us` variant.
-/// `None` when none of the files exist.
+/// BCU stops there, but many packages ship only a larger
+/// size, so those are tried last. `None` when none exist.
 pub fn display_icon_path(install_dir: &Path, logo: &str) -> Option<PathBuf> {
     let candidate = install_dir.join(logo);
     if candidate.is_file() {
@@ -118,5 +119,18 @@ pub fn display_icon_path(install_dir: &Path, logo: &str) -> Option<PathBuf> {
     if localized.is_file() {
         return Some(localized);
     }
-    None
+    // Sharp enough first: `Logo.scale-200.png`, or the same
+    // name in a `scale-200` folder.
+    ["200", "150", "125", "400", "100"]
+        .iter()
+        .flat_map(|scale| {
+            let beside = candidate.with_extension(format!("scale-{scale}.png"));
+            let folder = candidate
+                .parent()
+                .zip(candidate.file_name())
+                .map(|(parent, name)| parent.join(format!("scale-{scale}")).join(name));
+            [Some(beside), folder]
+        })
+        .flatten()
+        .find(|path| path.is_file())
 }

@@ -1,5 +1,9 @@
-//! App icons, loaded in the background: the registered icon
-//! first, then the main program in the install folder.
+//! App icons, loaded in the background, in BCU's order: the
+//! registered icon, an icon file with a well-known name, the
+//! two likeliest programs, then the uninstaller itself.
+//! (`BasicIconGetter.cs`, `KnownNameIconGetter.cs` and
+//! `FileIconGetter.cs` in
+//! `ref/bcu/source/UninstallTools/Factory/InfoAdders/`.)
 //!
 //! The main program is chosen as BCU's `SortListExecutables`
 //! in `ref/bcu/source/UninstallTools/Factory/InfoAdders/AppExecutablesSearcher.cs`
@@ -12,7 +16,7 @@
 use std::path::Path;
 
 use upkeepme_core::app::App;
-use upkeepme_core::merge::strip_string_from_version_number;
+use upkeepme_core::merge::{strip_string_from_version_number, uninstaller_file};
 use upkeepme_core::sift4::simplest_distance;
 
 use crate::directory::{expand_icon_variables, scan_directory};
@@ -25,6 +29,16 @@ pub use platform::IconImage;
 /// sharp on a screen scaled to 200%.
 pub const ICON_SIDE: u32 = 48;
 
+/// BCU's `KnownNameIconGetter.IconNames`.
+const KNOWN_ICONS: [&str; 6] = [
+    "DisplayIcon.ico",
+    "Icon.ico",
+    "app.ico",
+    "appicon.ico",
+    "application.ico",
+    "logo.ico",
+];
+
 /// What is needed to find one app's icon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IconJob {
@@ -32,6 +46,7 @@ pub struct IconJob {
     pub name: String,
     pub icon_source: Option<String>,
     pub install_folder: Option<String>,
+    pub uninstall_command: Option<String>,
 }
 
 impl IconJob {
@@ -42,8 +57,12 @@ impl IconJob {
             name: app.name.as_known().cloned().unwrap_or_default(),
             icon_source: app.icon_source.as_known().cloned(),
             install_folder: app.install_folder.as_known().cloned(),
+            uninstall_command: app.uninstall_command.as_known().cloned(),
         };
-        (job.icon_source.is_some() || job.install_folder.is_some()).then_some(job)
+        (job.icon_source.is_some()
+            || job.install_folder.is_some()
+            || job.uninstall_command.is_some())
+        .then_some(job)
     }
 }
 
@@ -57,18 +76,65 @@ pub struct DiskIconLoader;
 
 impl IconLoader for DiskIconLoader {
     fn load(&self, job: &IconJob) -> Option<IconImage> {
-        job.icon_source
+        let lookup = |name: &str| std::env::var(name).ok();
+        let registered = job
+            .icon_source
             .as_deref()
-            .and_then(|raw| {
-                parse_icon_source(raw, &|name| std::env::var(name).ok())
-                    .and_then(|(path, index)| load_from(&path, index))
-            })
+            .and_then(|raw| parse_icon_source(raw, &lookup))
+            .filter(|(path, _)| !is_windows_installer(path))
+            .and_then(|(path, index)| load_from(&path, index));
+        if registered.is_some() {
+            return registered;
+        }
+        let folder = job
+            .install_folder
+            .as_deref()
+            .map(|folder| folder.trim_matches(['"', ' ']).to_owned())
+            .filter(|folder| !folder.is_empty());
+        let uninstaller = job
+            .uninstall_command
+            .as_deref()
+            .and_then(|command| own_uninstaller(command, &lookup));
+        let beside = uninstaller
+            .as_deref()
+            .and_then(|path| Path::new(path).parent()?.to_str())
+            .map(str::to_owned);
+        folder
+            .iter()
+            .chain(&beside)
+            .flat_map(|folder| KNOWN_ICONS.map(|name| format!(r"{folder}\{name}")))
+            .find_map(|path| load_from(&path, 0))
             .or_else(|| {
-                let folder = job.install_folder.as_deref()?.trim_matches(['"', ' ']);
-                let program = main_program(folder, &job.name)?;
-                load_from(&program, 0)
+                main_programs(folder.as_deref()?, &job.name)
+                    .iter()
+                    .take(2)
+                    .find_map(|path| load_from(path, 0))
             })
+            .or_else(|| load_from(&uninstaller?, 0))
     }
+}
+
+/// The app's own uninstaller. `None` for a program that
+/// belongs to Windows: `msiexec.exe` or `rundll32.exe` would
+/// give every such app the same meaningless icon.
+pub(crate) fn own_uninstaller(
+    command: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let command = expand_icon_variables(command, lookup);
+    let path = uninstaller_file(&command).replace('/', "\\");
+    let windows = lookup("SystemRoot")?.to_lowercase();
+    let inside = path
+        .to_lowercase()
+        .strip_prefix(windows.trim_end_matches('\\'))
+        .is_some_and(|rest| rest.starts_with('\\'));
+    (is_on_local_drive(&path) && !inside && !is_windows_installer(&path)).then_some(path)
+}
+
+fn is_windows_installer(path: &str) -> bool {
+    let path = path.to_lowercase();
+    let name = path.rsplit('\\').next().unwrap_or("");
+    name == "msiexec.exe" || name == "msiexec"
 }
 
 fn load_from(path: &str, index: i32) -> Option<IconImage> {
@@ -119,28 +185,32 @@ pub(crate) fn parse_icon_source(
     (!path.is_empty()).then_some((path, index))
 }
 
-/// The program in `folder` that best matches the app's name.
-pub(crate) fn main_program(folder: &str, app_name: &str) -> Option<String> {
+/// The programs in `folder`, the best match for the app's
+/// name first.
+pub(crate) fn main_programs(folder: &str, app_name: &str) -> Vec<String> {
     if !is_on_local_drive(folder) {
-        return None;
+        return Vec::new();
     }
     // The same listing as the folder scan: no links followed,
     // and `bin` folders included.
-    let found = scan_directory(Path::new(folder), &mut ScanResult::default()).ok()?;
+    let Ok(found) = scan_directory(Path::new(folder), &mut ScanResult::default()) else {
+        return Vec::new();
+    };
     let wanted = strip_string_from_version_number(app_name);
-    found
+    let mut programs: Vec<(usize, String)> = found
         .executables
         .iter()
         .filter_map(|path| {
             let name = path.file_name()?.to_str()?;
             Some((
                 simplest_distance(name, &wanted) + penalty(name, &wanted),
-                path,
+                path.to_str()?.to_owned(),
             ))
         })
-        // The first of equals wins, as in BCU's stable sort.
-        .min_by_key(|(score, _)| *score)
-        .map(|(_, path)| path.to_string_lossy().into_owned())
+        .collect();
+    // A stable sort, as in BCU: the first of equals wins.
+    programs.sort_by_key(|(score, _)| *score);
+    programs.into_iter().map(|(_, path)| path).collect()
 }
 
 /// BCU's `GetPenaltyPoints`.

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use crate::engine::icons::{
-    DiskIconLoader, IconJob, IconLoader, main_program, parse_icon_source, penalty,
+    DiskIconLoader, IconJob, IconLoader, main_programs, own_uninstaller, parse_icon_source, penalty,
 };
 
 struct Folder(PathBuf);
@@ -58,6 +58,7 @@ fn job(icon: Option<&str>, folder: Option<&str>, name: &str) -> IconJob {
         name: name.to_owned(),
         icon_source: icon.map(str::to_owned),
         install_folder: folder.map(str::to_owned),
+        uninstall_command: None,
     }
 }
 
@@ -106,11 +107,13 @@ fn the_main_program_is_the_closest_name_and_not_the_uninstaller() {
     for name in ["Uninstall.exe", "acme-helper-service.exe", "Acme.exe"] {
         folder.file(name, b"MZ");
     }
-    let found = main_program(&folder.path(), "Acme 3.1").expect("a program");
-    assert!(found.ends_with(r"\Acme.exe"), "{found}");
+    let found = main_programs(&folder.path(), "Acme 3.1");
+    assert_eq!(found.len(), 3);
+    assert!(found[0].ends_with(r"\Acme.exe"), "{found:?}");
+    assert!(found[2].ends_with(r"\Uninstall.exe"), "{found:?}");
     let empty = Folder::new("none");
-    assert_eq!(main_program(&empty.path(), "Acme"), None);
-    assert_eq!(main_program(r"\\nas\share\Acme", "Acme"), None);
+    assert!(main_programs(&empty.path(), "Acme").is_empty());
+    assert!(main_programs(r"\\nas\share\Acme", "Acme").is_empty());
 }
 
 #[test]
@@ -144,6 +147,63 @@ fn the_registered_icon_wins_and_the_main_program_is_the_fallback() {
     let missing = folder.0.join("gone.ico").to_string_lossy().into_owned();
     is_near(blue(job(Some(&missing), Some(&install), "Acme")), 90);
     assert_eq!(blue(job(Some(&missing), None, "Acme")), None);
+}
+
+#[test]
+fn every_fallback_is_tried_in_bcu_order() {
+    let folder = Folder::new("order");
+    let command = format!("\"{}\" /S", folder.file(r"Setup\un.exe", &ico(40)));
+    folder.file(r"App\Acme.exe", b"MZ, but no icon");
+    let mut wanted = job(None, Some(&format!(r"{}\App", folder.path())), "Acme");
+    let blue = |job: &IconJob| {
+        let found = DiskIconLoader.load(job).expect("an icon");
+        // Rounded to tens, because scaling may shift a colour.
+        (u32::from(found.rgba[(24 * 48 + 24) * 4 + 2]) + 5) / 10 * 10
+    };
+    assert_eq!(DiskIconLoader.load(&wanted), None);
+    // Each better choice is added and must win.
+    wanted.uninstall_command = Some(command);
+    assert_eq!(blue(&wanted), 40, "the uninstaller itself");
+    folder.file(r"App\AcmeHelperTool.exe", &ico(80));
+    assert_eq!(blue(&wanted), 80, "the second program");
+    folder.file(r"Setup\logo.ico", &ico(120));
+    assert_eq!(blue(&wanted), 120, "a known name by the uninstaller");
+    folder.file(r"App\app.ico", &ico(160));
+    assert_eq!(blue(&wanted), 160, "a known name in the app's folder");
+    wanted.icon_source = Some(folder.file("own.ico", &ico(200)));
+    assert_eq!(blue(&wanted), 200, "the registered icon");
+}
+
+#[test]
+fn a_program_of_windows_is_never_the_apps_uninstaller() {
+    let lookup = |name: &str| match name {
+        "SystemRoot" => Some(r"C:\Windows".to_owned()),
+        "ProgramFiles" => Some(r"C:\Program Files".to_owned()),
+        _ => None,
+    };
+    for command in [
+        "MsiExec.exe /X{ABC}",
+        r"C:\Windows\System32\msiexec.exe /X{ABC}",
+        r"%SystemRoot%\System32\rundll32.exe x.dll,Uninstall",
+        r"D:\Copy\msiexec.exe /X{ABC}",
+        r"\\nas\share\un.exe /S",
+        "un.exe",
+        "",
+    ] {
+        assert_eq!(own_uninstaller(command, &lookup), None, "{command}");
+    }
+    for (command, path) in [
+        (
+            r"%ProgramFiles%\A B\un.exe /S",
+            r"C:\Program Files\A B\un.exe",
+        ),
+        (
+            r#""C:\Windows Tools\un.exe" /S"#,
+            r"C:\Windows Tools\un.exe",
+        ),
+    ] {
+        assert_eq!(own_uninstaller(command, &lookup).as_deref(), Some(path));
+    }
 }
 
 #[test]
