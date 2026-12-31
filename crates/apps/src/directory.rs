@@ -243,7 +243,33 @@ pub fn scan_directories(
             }
         }
     }
+    drop_repeated(&mut result);
     result
+}
+
+/// A vendor folder that several apps share is a root of its own
+/// and may also be inside another root, so what it holds is seen
+/// twice. The entry that knows its vendor is kept.
+fn drop_repeated(result: &mut ScanResult) {
+    let mut kept: Vec<App> = Vec::new();
+    for app in result.apps.drain(..) {
+        match kept
+            .iter_mut()
+            .find(|other| other.id.eq_ignore_ascii_case(&app.id))
+        {
+            Some(other) if !other.publisher.is_known() => *other = app,
+            Some(_) => {}
+            None => kept.push(app),
+        }
+    }
+    result.apps = kept;
+    let mut problems: Vec<ScanProblem> = Vec::new();
+    for problem in result.problems.drain(..) {
+        if !problems.contains(&problem) {
+            problems.push(problem);
+        }
+    }
+    result.problems = problems;
 }
 
 /// First-level folder counts for one real scan, with

@@ -517,7 +517,18 @@ fn real_scan_time_to_the_first_rows_with_and_without_a_saved_list() {
         }
         for problem in problems(&updates) {
             // Without its target, which may name an app.
-            println!("  problem in {}: {}", problem.source, problem.reason);
+            let about = match problem.target.as_str() {
+                target if target.starts_with("HKEY") => "a registry entry".to_owned(),
+                target if target.get(1..3) == Some(r":\") => match std::fs::read_dir(target) {
+                    Ok(_) => "a folder".to_owned(),
+                    Err(err) => format!("a folder, {}", err.kind()),
+                },
+                _ => "something else".to_owned(),
+            };
+            println!(
+                "  problem in {}: {}: {about}",
+                problem.source, problem.reason
+            );
         }
         let ids: HashSet<&str> = apps.iter().map(|app| app.id.as_str()).collect();
         assert_eq!(ids.len(), apps.len(), "every ID is unique");
@@ -553,7 +564,11 @@ fn missing_icons(
                     .and_then(|kind| kind.to_str())
                     .unwrap_or("no extension");
                 match std::fs::File::open(path) {
-                    Ok(_) => format!("file opens but gives none ({kind})"),
+                    Ok(mut file) => {
+                        let mut start = [0u8; 4];
+                        let _ = std::io::Read::read(&mut file, &mut start);
+                        format!("file opens but gives none ({kind}, starts {start:02x?})")
+                    }
                     Err(err) => format!("file cannot be opened ({kind}, {})", err.kind()),
                 }
             }

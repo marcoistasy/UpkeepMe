@@ -355,6 +355,16 @@ Fixed from it:
    (`platform::msi_product_icon`). The real scan test now says
    why an icon is missing, without names.
 
+6. **Icons stored as PNG** (`platform::icon_frames`). On a
+   second PC, 18 icon files opened but
+   `PrivateExtractIconsW` gave nothing. COM is now started
+   first, and if that function still gives nothing, the
+   icon's own frames are read. A program is opened as data
+   only; none of its code runs.
+7. **Folders listed twice.** A vendor folder shared by
+   several apps is a root of its own and was also searched
+   as part of Program Files. Second PC: one repeated ID.
+
 After fixes 1 to 4, on the user's PC (debug build): first
 rows 0.11 s, or 0.02 s with a saved list; whole scan 1.6 s;
 Store 48, Windows Features 12, no folder listed as "Not

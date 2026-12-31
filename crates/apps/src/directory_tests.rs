@@ -542,3 +542,19 @@ fn unregistered_apps_merge_last_into_a_registered_app() {
     assert!(!merged[0].not_registered, "the registered app wins");
     assert_eq!(merged[0].source, upkeepme_core::app::AppSource::Registry);
 }
+
+#[test]
+fn a_root_inside_another_root_does_not_list_its_folders_twice() {
+    let tree = TempTree::new();
+    tree.exe(r"Programs\Vendor\Product\product.exe");
+    let roots = [tree.path("Programs"), tree.path(r"Programs\Vendor")];
+    for roots in [roots.clone(), [roots[1].clone(), roots[0].clone()]] {
+        let result = scan_directories(&roots, &[], &never_cancel());
+        assert_eq!(names(&result), ["Product"]);
+        assert_eq!(
+            result.apps[0].publisher.as_known().map(String::as_str),
+            Some("Vendor"),
+            "the one that knows its vendor is kept"
+        );
+    }
+}

@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDIBits, GetObjectW, HBITMAP, HDC,
 };
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppRGBA, IWICImagingFactory,
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppRGBA, IWICBitmapDecoder, IWICImagingFactory,
     WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
     WICDecodeMetadataCacheOnDemand,
 };
@@ -47,7 +47,22 @@ pub struct IconImage {
 /// resource number, as in a `DisplayIcon` value. `None` when
 /// the file has no such icon or cannot be read: a missing
 /// icon is normal and is not an error.
+///
+/// Windows' own function is asked first. It gives nothing for
+/// some icons that Windows shows elsewhere, so those are read
+/// by [`crate::icon_frames`].
 pub fn extract_icon(path: &str, index: i32, size: u32) -> Option<IconImage> {
+    if size == 0 || path.is_empty() || path.contains('\0') {
+        return None;
+    }
+    // Reading a PNG inside an icon needs COM.
+    with_com(|| {
+        extract_with_windows(path, index, size)
+            .or_else(|| crate::icon_frames::frame_icon(path, index, size))
+    })
+}
+
+fn extract_with_windows(path: &str, index: i32, size: u32) -> Option<IconImage> {
     // The API takes a fixed 260-unit buffer that includes the
     // closing NUL, so a longer path has no icon here.
     let units: Vec<u16> = path.encode_utf16().collect();
@@ -73,7 +88,7 @@ pub fn extract_icon(path: &str, index: i32, size: u32) -> Option<IconImage> {
 }
 
 /// The pixels behind an icon handle.
-fn icon_pixels(icon: HICON) -> Option<IconImage> {
+pub(crate) fn icon_pixels(icon: HICON) -> Option<IconImage> {
     let mut info = ICONINFO::default();
     // unsafe: `icon` is a live handle and `info` outlives the
     // call. Windows creates the two bitmaps for us to free.
@@ -188,17 +203,42 @@ pub fn load_image(path: &str, size: u32) -> Option<IconImage> {
     if size == 0 || path.is_empty() || path.contains('\0') {
         return None;
     }
+    with_com(|| decode_image(path, size).ok().flatten())
+}
+
+pub(crate) fn with_com<T>(work: impl FnOnce() -> Option<T>) -> Option<T> {
     // unsafe: sets up COM for this thread. An error means the
     // thread already uses another COM mode, which works too,
     // but then it must not be undone here.
     let started = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let image = decode_image(path, size).ok().flatten();
+    let result = work();
     if started {
-        // unsafe: balances the successful call above. Every COM
-        // object was released when `decode_image` returned.
+        // unsafe: balances the successful call above. `work`
+        // released its COM objects when it returned.
         unsafe { CoUninitialize() };
     }
-    image
+    result
+}
+
+/// A picture already in memory. COM must be set up.
+pub(crate) fn decode_bytes(bytes: &[u8], size: u32) -> Option<IconImage> {
+    let decode = || -> windows::core::Result<Option<IconImage>> {
+        // unsafe: ordinary COM calls. The stream reads `bytes`,
+        // which outlives everything made here.
+        unsafe {
+            let factory: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let stream = factory.CreateStream()?;
+            stream.InitializeFromMemory(bytes)?;
+            let decoder = factory.CreateDecoderFromStream(
+                &stream,
+                std::ptr::null(),
+                WICDecodeMetadataCacheOnDemand,
+            )?;
+            scaled(&factory, &decoder, size)
+        }
+    };
+    decode().ok().flatten()
 }
 
 fn decode_image(path: &str, size: u32) -> windows::core::Result<Option<IconImage>> {
@@ -215,6 +255,23 @@ fn decode_image(path: &str, size: u32) -> windows::core::Result<Option<IconImage
             GENERIC_READ,
             WICDecodeMetadataCacheOnDemand,
         )?;
+        scaled(&factory, &decoder, size)
+    }
+}
+
+/// The first picture in `decoder`, scaled to fit.
+///
+/// # Safety
+///
+/// COM must be set up on this thread.
+unsafe fn scaled(
+    factory: &IWICImagingFactory,
+    decoder: &IWICBitmapDecoder,
+    size: u32,
+) -> windows::core::Result<Option<IconImage>> {
+    // unsafe: ordinary COM calls. CopyPixels is told the exact
+    // size of `rgba`.
+    unsafe {
         let frame = decoder.GetFrame(0)?;
         let (mut source_width, mut source_height) = (0u32, 0u32);
         frame.GetSize(&mut source_width, &mut source_height)?;
