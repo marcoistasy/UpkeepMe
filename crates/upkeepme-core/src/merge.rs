@@ -328,9 +328,10 @@ pub fn strip_string_from_version_number(input: &str) -> String {
         }
         if input.ends_with(')')
             && let Some(open) = input.rfind('(')
-            && input[..open].chars().count() > 4
+            // `(` is ASCII, so `open` is a char boundary.
+            && input.get(..open).is_some_and(|prefix| prefix.chars().count() > 4)
         {
-            input = input[..open].trim_end().to_owned();
+            input = input.get(..open).unwrap_or_default().trim_end().to_owned();
         }
         input = extended_trim_end_any(
             &input,
@@ -338,7 +339,13 @@ pub fn strip_string_from_version_number(input: &str) -> String {
                 "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_",
             ],
         );
-        if input.len() >= 2 && input[input.len() - 2..].eq_ignore_ascii_case(" v") {
+        // `get` returns `None` when the cut would split a
+        // multi-byte character, instead of panicking.
+        if input.len() >= 2
+            && input
+                .get(input.len() - 2..)
+                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(" v"))
+        {
             input.truncate(input.len() - 2);
         }
         input = extended_trim_end_any(&input, &["Application", "Helper", " v", " CE"]);
@@ -360,14 +367,22 @@ fn extended_trim_end_any(input: &str, trimmers: &[&str]) -> String {
     loop {
         let mut cut = false;
         for trimmer in trimmers {
-            if result.len() >= trimmer.len()
-                && result[result.len() - trimmer.len()..].eq_ignore_ascii_case(trimmer)
-            {
+            // Every trimmer is ASCII, but the cut must still
+            // be checked with `get`: a byte offset into a
+            // multi-byte character panics on slicing.
+            let Some(suffix) = (result.len() >= trimmer.len()).then(|| {
+                result.get(result.len() - trimmer.len()..)
+            }) else {
+                continue;
+            };
+            if suffix.is_some_and(|suffix| suffix.eq_ignore_ascii_case(trimmer)) {
                 let cut_num = result.len() - trimmer.len();
                 if cut_num == 0 {
                     return String::new();
                 }
-                result = result[..cut_num]
+                result = result
+                    .get(..cut_num)
+                    .unwrap_or_default()
                     .trim()
                     .trim_matches(|c| matches!(c, ',' | '.' | ' '))
                     .to_owned();

@@ -26,7 +26,12 @@ pub(crate) fn text_of(raw: &RawValue) -> String {
 /// Whether `value_name` is a hidden variant of `wanted`:
 /// it starts with `wanted`, case-insensitively.
 pub(crate) fn fuzzy_name_match(value_name: &str, wanted: &str) -> bool {
-    value_name.len() >= wanted.len() && value_name[..wanted.len()].eq_ignore_ascii_case(wanted)
+    // `get` returns `None` when `wanted.len()` would split a
+    // multi-byte character in `value_name`, instead of
+    // panicking on a byte slice.
+    value_name
+        .get(..wanted.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(wanted))
 }
 
 /// The first candidate whose text spelling is non-empty.

@@ -100,6 +100,86 @@ fn strip_string_from_version_number_removes_trailing_versions() {
 }
 
 #[test]
+fn strip_string_from_version_number_handles_non_english_names() {
+    // Regression: the version stripping cut strings at byte
+    // positions, panicking inside a multi-byte character.
+    assert_eq!(strip_string_from_version_number("Café"), "Café");
+    assert_eq!(strip_string_from_version_number("Café 1.0"), "Café");
+    assert_eq!(strip_string_from_version_number("Café CE"), "Café");
+    assert_eq!(strip_string_from_version_number("Café Helper"), "Café");
+    assert_eq!(strip_string_from_version_number("Яндекс"), "Яндекс");
+    assert_eq!(strip_string_from_version_number("Яндекс 2"), "Яндекс");
+    assert_eq!(
+        strip_string_from_version_number("日本語アプリ"),
+        "日本語アプリ"
+    );
+    assert_eq!(
+        strip_string_from_version_number("日本語アプリ 3.1"),
+        "日本語アプリ"
+    );
+    assert_eq!(strip_string_from_version_number("Notepad™"), "Notepad™");
+    assert_eq!(
+        strip_string_from_version_number("Notepad™ 5.0"),
+        "Notepad™"
+    );
+    assert_eq!(strip_string_from_version_number("Zoé 2.0"), "Zoé");
+    assert_eq!(strip_string_from_version_number("Zoé v"), "Zoé");
+    // A two-byte suffix check must not split a three-byte
+    // character at the end of the name either.
+    assert_eq!(strip_string_from_version_number("Zoé日"), "Zoé日");
+}
+
+#[test]
+fn a_full_merge_with_non_english_names_works() {
+    let first = app(
+        RegistryView::View64,
+        "{CAFE}",
+        Some("Café"),
+        Some("Zoé"),
+        Some("1.0"),
+        Some(r"C:\Apps\Café"),
+        Some(r"C:\Apps\Café\un.exe"),
+    );
+    let second = app(
+        RegistryView::View32,
+        "{CAFE32}",
+        Some("Café"),
+        Some("Zoé"),
+        Some("1.0"),
+        Some(r"C:\Apps\Café"),
+        Some(r"C:\Apps\Café\un.exe"),
+    );
+    let merged = merge_registry_entries(vec![first, second]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].registry_keys.len(), 2);
+    assert_eq!(merged[0].name.as_known().map(String::as_str), Some("Café"));
+    assert_eq!(merged[0].publisher.as_known().map(String::as_str), Some("Zoé"));
+
+    // And through the BCU scoring path, where trimmed names
+    // are computed from non-English display names.
+    let base = app(
+        RegistryView::View64,
+        "{ZOE}",
+        Some("Zoë Editor"),
+        Some("Яндекс Софт"),
+        Some("2.0"),
+        None,
+        None,
+    );
+    let incoming = app(
+        RegistryView::View64,
+        "{ZOE2}",
+        Some("Zoë Editor 2.0"),
+        Some("Яндекс Софт"),
+        Some("2.0"),
+        None,
+        None,
+    );
+    assert!(are_related(&base, &incoming));
+    assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 1);
+}
+
+#[test]
 fn paths_equal_ignores_case_and_trimming_but_not_empty() {
     assert!(paths_equal(Some(r"C:\Apps\Acme"), Some(r"c:\apps\acme\")));
     assert!(paths_equal(

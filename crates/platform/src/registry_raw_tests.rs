@@ -116,6 +116,28 @@ fn an_update_is_parent_release_type_or_a_kb_default() {
 }
 
 #[test]
+fn fuzzy_name_match_never_panics_inside_a_multi_byte_character() {
+    // Regression: `value_name[..wanted.len()]` panicked when
+    // `wanted.len()` split a multi-byte character.
+    assert!(!fuzzy_name_match(
+        "ABCDEFGHIJKLé日xyz",
+        "UninstallString"
+    ));
+    assert!(!fuzzy_name_match("Café", "UninstallString"));
+    assert!(!fuzzy_name_match("日本語アプリ", "UninstallString"));
+    assert!(!fuzzy_name_match("Zoé", "QuietUninstallString"));
+    assert!(fuzzy_name_match(
+        "UninstallString_Café",
+        "UninstallString"
+    ));
+    assert!(fuzzy_name_match(
+        "UninstallString_日本語",
+        "UninstallString"
+    ));
+    assert!(fuzzy_name_match("UninstallString_Яндекс", "UninstallString"));
+}
+
+#[test]
 fn the_uninstaller_type_comes_from_the_registry_only() {
     // WindowsInstaller first, as in BCU's GetUninstallerType.
     assert_eq!(
