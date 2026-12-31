@@ -35,7 +35,7 @@ use crate::registry_apps::{
 #[allow(unused_imports)]
 pub(crate) use crate::registry_raw_parse::{
     PROTECTED_APPS, detect_uninstaller_type, first_nonempty_text, fuzzy_name_match,
-    is_protected_app_name, is_update, parse_flag, text_of, wildcard_match,
+    is_protected, is_protected_app_name, is_update, parse_flag, text_of, wildcard_match,
 };
 use upkeepme_core::app::UninstallerType;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS};
@@ -89,9 +89,9 @@ pub struct RawRegistryEntry {
     pub windows_installer: bool,
     pub is_update: bool,
     pub protected_by_name: bool,
-    /// `no_remove`, a protected name, a system component or
-    /// an update: kept and marked protected, where Mole
-    /// hides all of them.
+    /// `no_remove` or a protected name only. System
+    /// components and updates keep their own flags and are
+    /// not protected by that alone.
     pub protected: bool,
     pub uninstaller_type: UninstallerType,
     /// Every value name on the key, as enumerated.
@@ -198,7 +198,7 @@ pub fn read_raw_uninstall_entry(key: &UninstallKey) -> Result<RawRegistryEntry, 
         windows_installer,
         is_update,
         protected_by_name,
-        protected: no_remove || protected_by_name || system_component || is_update,
+        protected: is_protected(no_remove, protected_by_name),
         uninstaller_type,
         value_names,
     })

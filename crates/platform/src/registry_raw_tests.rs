@@ -6,8 +6,8 @@
 use crate::registry_apps::{RegistryHive, RegistryView};
 use crate::registry_raw::{
     PROTECTED_APPS, RawValue, detect_uninstaller_type, first_nonempty_text, fuzzy_name_match,
-    is_protected_app_name, is_update, list_uninstall_keys, parse_flag, read_raw_uninstall_entry,
-    wildcard_match,
+    is_protected, is_protected_app_name, is_update, list_uninstall_keys, parse_flag,
+    read_raw_uninstall_entry, wildcard_match,
 };
 use upkeepme_core::app::UninstallerType;
 
@@ -135,6 +135,16 @@ fn fuzzy_name_match_never_panics_inside_a_multi_byte_character() {
         "UninstallString"
     ));
     assert!(fuzzy_name_match("UninstallString_Яндекс", "UninstallString"));
+}
+
+#[test]
+fn protected_means_no_remove_or_a_protected_name_only() {
+    // System components and updates keep their own flags;
+    // they are not protected by that alone.
+    assert!(is_protected(true, false));
+    assert!(is_protected(false, true));
+    assert!(is_protected(true, true));
+    assert!(!is_protected(false, false));
 }
 
 #[test]

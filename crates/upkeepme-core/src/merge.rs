@@ -18,8 +18,11 @@
 //!
 //! Merging fills missing details only and never overwrites
 //! a known one; every registry key and package name from
-//! both entries is kept, and a merged entry is protected
-//! if either one was. Both merge functions sort their
+//! both entries is kept, a merged entry is protected
+//! if either one was, and it is a system component or
+//! update only if both entries were. A visible entry
+//! merging with a system component or update is always
+//! the one kept, whatever its richness. Both merge functions sort their
 //! input by a canonical key (id, name, folder) and return
 //! their result in that order, so the result does not
 //! depend on the order entries were read in. Unregistered
@@ -444,11 +447,17 @@ fn fill<T: Clone>(target: &mut KnownOrUnknown<T>, donor: &KnownOrUnknown<T>) {
     }
 }
 
+/// Whether an entry is hidden in Mole's sense: a system
+/// component or an update.
+fn is_hidden(app: &App) -> bool {
+    app.system_component || app.is_update
+}
+
 /// Merge `donor` into `base`, filling missing details
 /// only. Never overwrites a known value; keeps every
-/// registry key and package name from both; protected,
-/// update and system-component flags are set if either
-/// entry had them.
+/// registry key and package name from both; protected is
+/// set if either entry had it, but a system component or
+/// update only if both entries had it.
 fn merge_pair(base: &mut App, donor: &App) {
     fill(&mut base.name, &donor.name);
     fill(&mut base.publisher, &donor.publisher);
@@ -471,8 +480,8 @@ fn merge_pair(base: &mut App, donor: &App) {
     {
         base.architecture = donor.architecture.clone();
     }
-    base.is_update |= donor.is_update;
-    base.system_component |= donor.system_component;
+    base.is_update &= donor.is_update;
+    base.system_component &= donor.system_component;
     base.protected |= donor.protected;
     base.not_registered = base.not_registered && donor.not_registered;
     base.current_user_only = base.current_user_only && donor.current_user_only;
@@ -513,7 +522,17 @@ pub fn merge_registry_entries(entries: Vec<App>) -> Vec<App> {
             .iter()
             .position(|kept| registry_entries_match(kept, &entry))
         {
-            if richness(&entry) > richness(&kept[position]) {
+            if is_hidden(&kept[position]) != is_hidden(&entry) {
+                // A visible entry merging with a system
+                // component or update is always kept,
+                // whatever its richness.
+                if is_hidden(&kept[position]) {
+                    let old = std::mem::replace(&mut kept[position], entry);
+                    merge_pair(&mut kept[position], &old);
+                } else {
+                    merge_pair(&mut kept[position], &entry);
+                }
+            } else if richness(&entry) > richness(&kept[position]) {
                 let old = std::mem::replace(&mut kept[position], entry);
                 merge_pair(&mut kept[position], &old);
             } else {
@@ -550,7 +569,12 @@ pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
             }
         }
         if let Some((index, _)) = best {
-            merge_pair(&mut base[index], &entry);
+            if is_hidden(&base[index]) && !is_hidden(&entry) {
+                let old = std::mem::replace(&mut base[index], entry);
+                merge_pair(&mut base[index], &old);
+            } else {
+                merge_pair(&mut base[index], &entry);
+            }
         } else {
             to_add.push(entry);
         }

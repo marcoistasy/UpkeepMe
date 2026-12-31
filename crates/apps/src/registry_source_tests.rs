@@ -28,7 +28,7 @@ fn a_raw_record_maps_every_field_and_converts_the_key() {
         release_type: None,
         default_value: None,
         system_component: true,
-        no_remove: false,
+        no_remove: true,
         windows_installer: true,
         is_update: false,
         protected_by_name: false,

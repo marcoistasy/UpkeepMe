@@ -493,6 +493,90 @@ fn a_merged_entry_is_protected_if_either_one_was() {
 }
 
 #[test]
+fn a_visible_installer_entry_keeps_its_place_over_a_hidden_msi_entry() {
+    // The hidden entry is richer (folder plus size), so a
+    // richness-only choice would keep it. A visible entry
+    // merging with a system component or update is always
+    // the one kept, in both input orders; the result is a
+    // system component or update only if both were, and is
+    // protected if either one was.
+    let make_visible = || {
+        let mut entry = app(
+            RegistryView::View64,
+            "{VISIBLE}",
+            Some("Acme"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme"),
+            Some(r"C:\Apps\Acme\setup.exe"),
+        );
+        entry.uninstaller_type = UninstallerType::Unknown;
+        entry
+    };
+    let make_hidden = || {
+        let mut entry = app(
+            RegistryView::View32,
+            "{HIDDEN}",
+            Some("Acme"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme"),
+            Some(r"MsiExec.exe /X{ABC123}"),
+        );
+        entry.uninstaller_type = UninstallerType::Msiexec;
+        entry.system_component = true;
+        entry.protected = true;
+        with_size(&mut entry, 4096);
+        entry
+    };
+    for merged in [
+        merge_registry_entries(vec![make_visible(), make_hidden()]),
+        merge_registry_entries(vec![make_hidden(), make_visible()]),
+    ] {
+        assert_eq!(merged.len(), 1);
+        let merged = &merged[0];
+        assert!(
+            merged.id.contains("{VISIBLE}"),
+            "visible entry must be kept, got {}",
+            merged.id
+        );
+        assert!(!merged.system_component);
+        assert!(!merged.is_update);
+        assert!(merged.protected, "protected if either one was");
+        assert_eq!(merged.registry_keys.len(), 2);
+    }
+}
+
+#[test]
+fn system_and_update_flags_survive_only_when_both_entries_had_them() {
+    let make = |subkey: &str, system: bool, update: bool| {
+        let mut entry = app(
+            RegistryView::View64,
+            subkey,
+            Some("Acme"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme"),
+            None,
+        );
+        entry.system_component = system;
+        entry.is_update = update;
+        entry
+    };
+    let both_system = merge_registry_entries(vec![make("{A}", true, false), make("{B}", true, false)]);
+    assert!(both_system[0].system_component && !both_system[0].is_update);
+    let both_update = merge_registry_entries(vec![make("{A}", false, true), make("{B}", false, true)]);
+    assert!(both_update[0].is_update && !both_update[0].system_component);
+    // Mixed: one system component, one update.
+    let mixed = merge_registry_entries(vec![make("{A}", true, false), make("{B}", false, true)]);
+    assert!(!mixed[0].system_component && !mixed[0].is_update);
+    // Visible with an update.
+    let visible_and_update =
+        merge_registry_entries(vec![make("{A}", false, false), make("{B}", false, true)]);
+    assert!(!visible_and_update[0].system_component && !visible_and_update[0].is_update);
+}
+
+#[test]
 fn empty_folders_and_empty_commands_do_not_make_entries_equal() {
     let first = app(
         RegistryView::View64,

@@ -106,6 +106,13 @@ pub(crate) const PROTECTED_APPS: &[&str] = &[
     "Intel*Driver*",
 ];
 
+/// Protected means only `NoRemove` or a protected name.
+/// System components and updates keep their own flags;
+/// they are not protected by that alone.
+pub(crate) fn is_protected(no_remove: bool, protected_by_name: bool) -> bool {
+    no_remove || protected_by_name
+}
+
 pub(crate) fn is_protected_app_name(name: &str) -> bool {
     PROTECTED_APPS
         .iter()
