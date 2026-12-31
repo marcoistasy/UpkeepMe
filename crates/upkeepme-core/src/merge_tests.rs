@@ -1360,6 +1360,239 @@ fn shuffled_input_gives_the_same_result() {
     assert_eq!(merge_into_base(base_shuffled, incoming_shuffled), expected);
 }
 
+/// A tiny xorshift PRNG for the randomised merge test, so
+/// no new dependency is needed.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut value = self.0;
+        value ^= value >> 12;
+        value ^= value << 25;
+        value ^= value >> 27;
+        self.0 = value;
+        value.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        (self.next() % bound as u64) as usize
+    }
+
+    fn chance(&mut self, percent: u64) -> bool {
+        self.next() % 100 < percent
+    }
+
+    fn pick<'a, T>(&mut self, choices: &'a [T]) -> &'a T {
+        &choices[self.below(choices.len())]
+    }
+}
+
+#[test]
+fn randomised_merging_never_panics_and_keeps_its_invariants() {
+    // 2,000 lists of entries with mixed scripts, missing
+    // fields, hidden entries and shared folders. Every
+    // generated entry carries a `set{n}` marker in each
+    // command field, so a merged command set that mixed
+    // two entries is visible.
+    let names = [
+        "Café",
+        "Café 2.0",
+        "Яндекс",
+        "Яндекс 3.1",
+        "日本語アプリ",
+        "日本語アプリ 1.0",
+        "Notepad™",
+        "Zoé",
+        "Zoé 2.0",
+        "Acme Tools",
+        "Acme Tools Pro",
+        "Beta",
+        "Gamma 1.2",
+    ];
+    let publishers = ["Acme Corp", "Zoé", "Яндекс Софт", "Contoso"];
+    let versions = ["1.0", "2.0", "1.0.0", "3.1"];
+    let shared_folders = [
+        r"C:\Apps\Café",
+        r"C:\Apps\Яндекс",
+        r"C:\Apps\日本語アプリ",
+        r"C:\Apps\Acme Tools",
+        r"C:\Program Files\Acme Tools Pro",
+        r"C:\Apps\Beta",
+    ];
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let mut counter: u64 = 0;
+    for _ in 0..2000 {
+        let size = 2 + rng.below(8);
+        let mut entries: Vec<App> = Vec::new();
+        let mut owners: Vec<(String, Option<String>)> = Vec::new();
+        for _ in 0..size {
+            counter += 1;
+            let subkey = format!("{{R{counter}}}");
+            let mut entry = app(
+                if rng.chance(50) {
+                    RegistryView::View64
+                } else {
+                    RegistryView::View32
+                },
+                &subkey,
+                if rng.chance(15) {
+                    None
+                } else {
+                    Some(rng.pick(&names))
+                },
+                if rng.chance(20) {
+                    None
+                } else {
+                    Some(rng.pick(&publishers))
+                },
+                if rng.chance(20) {
+                    None
+                } else {
+                    Some(rng.pick(&versions))
+                },
+                None,
+                None,
+            );
+            let folder: Option<String> = if rng.chance(20) {
+                None
+            } else if rng.chance(60) {
+                Some((*rng.pick(&shared_folders)).to_owned())
+            } else {
+                Some(format!(r"C:\Apps\Unique{counter}"))
+            };
+            if let Some(folder) = &folder {
+                entry.install_folder = known(folder.clone());
+            }
+            owners.push((subkey, folder));
+            // One command set per entry, marked with its
+            // own number in every field that is present.
+            let marker = format!("set{counter}");
+            if rng.chance(70) {
+                entry.uninstall_command = known(format!(r"C:\Apps\{marker}\un.exe").to_owned());
+                if rng.chance(70) {
+                    entry.quiet_command =
+                        known(format!(r"C:\Apps\{marker}\un.exe /quiet").to_owned());
+                }
+                if rng.chance(70) {
+                    entry.modify_command =
+                        known(format!(r"C:\Apps\{marker}\un.exe /change").to_owned());
+                }
+                entry.uninstaller_type = match rng.below(4) {
+                    0 => UninstallerType::Msiexec,
+                    1 => UninstallerType::Nsis,
+                    2 => UninstallerType::InnoSetup,
+                    _ => UninstallerType::Unknown,
+                };
+            }
+            if rng.chance(30) {
+                entry.size = known(SizeValue {
+                    bytes: 1024 * counter,
+                    source: SizeSource::Registry,
+                });
+            }
+            entry.system_component = rng.chance(15);
+            entry.is_update = rng.chance(15);
+            entry.protected = rng.chance(20);
+            entries.push(entry);
+        }
+
+        let expected = merge_registry_entries(entries.clone());
+        // Shuffling (reversed and PRNG-shuffled) must
+        // give the same result.
+        let mut reversed = entries.clone();
+        reversed.reverse();
+        assert_eq!(merge_registry_entries(reversed), expected);
+        let mut shuffled = entries.clone();
+        for index in (1..shuffled.len()).rev() {
+            shuffled.swap(index, rng.below(index + 1));
+        }
+        assert_eq!(merge_registry_entries(shuffled), expected);
+        // Split into two lists for the between-lists
+        // merge too, shuffled independently.
+        let (mut base, mut incoming): (Vec<App>, Vec<App>) = (Vec::new(), Vec::new());
+        for (index, entry) in entries.iter().cloned().enumerate() {
+            if index % 2 == 0 {
+                base.push(entry);
+            } else {
+                incoming.push(entry);
+            }
+        }
+        let expected_between = merge_into_base(base.clone(), incoming.clone());
+        let mut base_shuffled = base.clone();
+        base_shuffled.reverse();
+        let mut incoming_shuffled = incoming.clone();
+        incoming_shuffled.reverse();
+        assert_eq!(
+            merge_into_base(base_shuffled, incoming_shuffled),
+            expected_between
+        );
+
+        for merged in expected.iter().chain(&expected_between) {
+            // No registry key is lost or duplicated.
+            let mut keys: Vec<String> = merged
+                .registry_keys
+                .iter()
+                .map(|key| key.subkey.clone())
+                .collect();
+            keys.sort();
+            keys.dedup();
+            assert_eq!(
+                keys.len(),
+                merged.registry_keys.len(),
+                "duplicate registry keys in a merged app"
+            );
+            // Two different known folders never end up in
+            // one app: every contributing entry had the
+            // same folder or none.
+            let mut folders: Vec<String> = merged
+                .registry_keys
+                .iter()
+                .filter_map(|key| {
+                    owners
+                        .iter()
+                        .find(|(subkey, _)| subkey == &key.subkey)
+                        .and_then(|(_, folder)| folder.clone())
+                })
+                .collect();
+            folders.sort();
+            folders.dedup();
+            assert!(
+                folders.len() <= 1,
+                "merged app {merged:?} holds folders {folders:?}"
+            );
+            // A command set never mixes two entries.
+            let mut markers: Vec<String> = Vec::new();
+            for field in [
+                &merged.uninstall_command,
+                &merged.quiet_command,
+                &merged.modify_command,
+            ] {
+                if let Some(text) = field.as_known() {
+                    for word in text.split(['\\', ' ', '/']) {
+                        if word.starts_with("set") {
+                            markers.push(word.to_owned());
+                        }
+                    }
+                }
+            }
+            markers.sort();
+            markers.dedup();
+            assert!(
+                markers.len() <= 1,
+                "merged app mixes command sets {markers:?}: {merged:?}"
+            );
+        }
+        let mut all_keys: Vec<String> = expected
+            .iter()
+            .flat_map(|app| app.registry_keys.iter().map(|key| key.subkey.clone()))
+            .collect();
+        let mut input_keys: Vec<String> = owners.iter().map(|(subkey, _)| subkey.clone()).collect();
+        all_keys.sort();
+        input_keys.sort();
+        assert_eq!(all_keys, input_keys, "no registry key is lost");
+    }
+}
+
 #[test]
 fn empty_lists_merge_to_empty() {
     assert!(merge_registry_entries(Vec::new()).is_empty());
