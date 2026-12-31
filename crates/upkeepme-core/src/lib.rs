@@ -5,3 +5,9 @@ pub mod demo;
 pub mod demo_care;
 pub mod demo_clean;
 pub mod demo_storage;
+pub mod merge;
+#[cfg(test)]
+mod merge_tests;
+pub mod sift4;
+#[cfg(test)]
+mod sift4_tests;

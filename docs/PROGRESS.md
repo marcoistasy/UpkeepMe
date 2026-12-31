@@ -2,8 +2,9 @@
 
 ## Current phase
 
-Phase 3: Finding apps, step 3b done (registry apps); step 3c
-(merging duplicates) is next and not started. Phase 2 is approved by the user
+Phase 3: Finding apps, step 3c done (merging duplicates);
+step 3d (Store, Steam, Scoop, Chocolatey and Windows
+Features) is next and not started. Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
 approved. Steps 2a (file wrappers
@@ -23,6 +24,73 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Step 3c: merging duplicates
+
+Reference behaviour listed before coding. BCU
+`ApplicationEntryTools.AreEntriesRelated` (Apache-2.0):
+100 short-circuits for equal install locations, equal
+uninstall strings and the two orphan rules, then
+`AddScore` rows (fail/unsure/success): RatingId -5/0/+10;
+base folder contains other's folder -8/0/-3; 64-bit
+equal -5/0/+3; dates -3/-1/+5 (unknown or over 40
+hours unsure, within 1 hour true, midnight unsure);
+version relaxed -2/0/+5; publisher -5/0/+5; InstallSource
+contains other's folder 0/0/+5; display name -5/-2/+8;
+trimmed name -5/-2/+8 (only when the first is unsure or
+false); name or trimmed name vs other's folder file name
+-2/-2/+5. `MergeResults` takes the best score of 1 or
+more and copies missing information into the base entry.
+`CompareStrings` needs 5 characters (4 relaxed, prefix
+wins), then Sift4 `SimplestDistance` with maxOffset 3
+must be 0 or less than a sixth of the first string's
+length. `Merge-InstalledApps` (Mole, GPL-3.0) merges
+within the registry list on folder+name, uninstall
+command, or name+version+publisher, with different
+folders vetoing, and the richer entry wins (4 for a
+folder, 2 for a checked size).
+
+What landed, pure code in `upkeepme-core` only:
+`src/merge.rs` (`merge_registry_entries`,
+`merge_into_base`, `related_score`, `are_related`,
+`registry_entries_match`, `paths_equal`,
+`strip_string_from_version_number`) and `src/sift4.rs`
+(`SimplestDistance`). Mole's folder veto comes before
+any score in both. Merging fills missing details only,
+never overwrites a known one, keeps every registry key
+and package name, and sets protected/update/system
+flags if either entry had them. Both merge functions
+sort by canonical key (id, name, folder) and return
+that order, so shuffling the input gives the same
+result; unregistered folders merge last through
+`merge_into_base`, as BCU merges drive results last.
+
+Judgements, recorded. Two BCU inputs are not carried
+by `App`: `InstallSource` (its row can never fire, as
+in BCU when the value is empty) and a factory-set
+`RatingId` distinct from the registry key name or
+package prefix, which is derived from those two. The
+orphan rules derive the uninstaller directory from the
+uninstall command. A known size stands in for Mole's
+checked size, which `App` does not flag separately.
+Sift4 indexes Unicode scalar values, not UTF-16 code
+units, so astral characters count once here. The
+version/publisher rule needs both values present: two
+missing versions are not a match, unlike PowerShell's
+null-coalescing `-eq`.
+
+Tests first: 5 Sift4 and 27 merge tests (compile failure
+before the modules, then green; five initial failures
+were wrong hand-computed scores in my tests, fixed in
+the tests, not the code). Every rule has a merging and a
+non-merging case, plus 32/64-bit, two copies in different
+folders, similar names, shuffled input, and 1,000
+entries (202 ms registry merge, 423 ms between lists,
+debug). Verified: `scripts/ci.ps1` passes completely
+and the app starts with `--demo`. Not built here: the
+other scanners (step 3d), unregistered-folder merging
+(step 3f), and wiring `merge_registry_entries` into the
+scan (still fake-driven until those scanners land).
 
 ## Step 3b: registry apps
 

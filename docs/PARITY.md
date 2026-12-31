@@ -9,7 +9,7 @@ or `ref/mole` as noted. The first phase that builds each item is noted.
 
 | Feature | Reference file | Phase | Status |
 |---|---|---|---|
-| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | built (step 3b: all four roots through the plain `Uninstall` path plus view flag, hidden values, flags as numbers or text, negative-size wrap, updates, 12 protected names and registry-only type detection; real scan tested, duplicate merging is step 3c) |
+| Registry apps: 64-bit, 32-bit, machine and user | `UninstallTools/Factory/RegistryFactory.cs` | 3 | built (step 3b: all four roots through the plain `Uninstall` path plus view flag, hidden values, flags as numbers or text, negative-size wrap, updates, 12 protected names and registry-only type detection; real scan tested; duplicate merging built and tested in step 3c) |
 | Store apps | `StoreAppHelper/AppManager.cs`, `UninstallTools/Factory/StoreAppFactory.cs` | 3 | not started |
 | Steam games | `UninstallTools/Factory/SteamFactory.cs` | 3 | not started |
 | Scoop and Chocolatey | `UninstallTools/Factory/ScoopFactory.cs`, `UninstallTools/Factory/ChocolateyFactory.cs` | 3 | not started |
@@ -45,8 +45,12 @@ flags as numbers or text, update/protected derivation,
 registry-only uninstaller type) behind
 `apps::PlatformRegistrySource`, with a read-only `real_`
 test printing counts per location (55/107/14/14 on this
-PC). Demo data is still unchanged, and duplicate merging
-is step 3c, not built yet.
+PC). Step 3c added duplicate merging in
+`upkeepme-core` (`merge_registry_entries` with Mole's
+rules, `merge_into_base` with BCU's scoring, Sift4 and
+version stripping), tested with 1,000 entries. Demo
+data is still unchanged, and the merge is not wired
+into a scan until the other scanners land.
 
 ## From Mole
 

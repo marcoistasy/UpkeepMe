@@ -1,0 +1,546 @@
+//! Duplicate merging: pure code over [`App`], no Windows
+//! calls.
+//!
+//! Behaviour ports, in the order the factories run them.
+//! Within the registry list, Mole's `Merge-InstalledApps`
+//! in `ref/mole/bin/uninstall.ps1` (GPL-3.0): merge when
+//! folder and name match, when the uninstall command
+//! matches, or when name, version and publisher all
+//! match; the richer entry wins (4 points for an install
+//! folder, 2 for a checked size). Between lists, BCU's
+//! `ApplicationEntryTools.AreEntriesRelated` and
+//! `ApplicationUninstallerFactory.MergeResults` in
+//! `ref/bcu/source/UninstallTools/Factory/` (Apache-2.0):
+//! the scoring table below, best score of 1 or more is a
+//! match. Mole's extra rule comes before any score: two
+//! entries that both have an install folder, and whose
+//! folders differ, never merge.
+//!
+//! Merging fills missing details only and never overwrites
+//! a known one; every registry key and package name from
+//! both entries is kept, and a merged entry is protected
+//! if either one was. Both merge functions sort their
+//! input by a canonical key (id, name, folder) and return
+//! their result in that order, so the result does not
+//! depend on the order entries were read in. Unregistered
+//! folders are merged last by the caller, through
+//! [`merge_into_base`], as BCU merges drive results last.
+//!
+//! Two BCU inputs are not carried by [`App`], so their
+//! rows can never fire here and are kept as no-ops with
+//! the same fail/unsure/success values: `InstallSource`
+//! (the row is guarded on it, so BCU skips it too), and a
+//! factory-set `RatingId` distinct from the registry key
+//! name or package prefix, which [`rating_id`] derives
+//! from those two. The uninstaller directory used by the
+//! orphan rules is derived from the uninstall command.
+
+use crate::app::{App, AppArchitecture, KnownOrUnknown};
+use crate::sift4::simplest_distance;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// BCU's `PathTools.PathsEqual`: both present and non-empty,
+/// trimmed of separators, quotes and Unicode spaces at
+/// either end, then compared case-insensitively. Two
+/// empty paths are not equal.
+pub fn paths_equal(a: Option<&str>, b: Option<&str>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else {
+        return false;
+    };
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    a.trim_matches(is_path_trim_char).to_lowercase()
+        == b.trim_matches(is_path_trim_char).to_lowercase()
+}
+
+fn is_path_trim_char(c: char) -> bool {
+    matches!(
+        c,
+        '\\' | '/' | '"' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+    )
+}
+
+/// A known, non-empty text value, as BCU's `!IsNullOrEmpty`
+/// checks see it.
+fn present(value: &KnownOrUnknown<String>) -> Option<&str> {
+    value
+        .as_known()
+        .filter(|text| !text.is_empty())
+        .map(|text| text.as_str())
+}
+
+/// BCU's `RatingId` as far as [`App`] carries it: the
+/// registry key name when the entry has a key (BCU's
+/// fallback), otherwise the package name up to its first
+/// `_` (BCU's `StoreAppFactory`).
+fn rating_id(app: &App) -> Option<&str> {
+    if let Some(key) = app.registry_keys.first() {
+        return (!key.subkey.is_empty()).then_some(key.subkey.as_str());
+    }
+    app.package_names
+        .first()
+        .and_then(|package| package.split('_').next())
+        .filter(|prefix| !prefix.is_empty())
+}
+
+/// The directory of the uninstaller named by `command`,
+/// as BCU's `UninstallerLocation` derives it from the
+/// parsed file name.
+fn uninstaller_directory(command: Option<&str>) -> Option<String> {
+    let command = command?.trim();
+    let file = if let Some(rest) = command.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("")
+    } else {
+        command.split_whitespace().next().unwrap_or("")
+    };
+    let directory = file.rsplit(['\\', '/']).nth(1)?;
+    (!directory.is_empty()).then(|| directory.to_owned())
+}
+
+/// BCU's `CompareDates`: `None` (unsure) when either date
+/// is unknown or the dates are more than 40 hours apart;
+/// `true` within one hour; otherwise `None` when either
+/// date is at midnight (no time part to compare), else
+/// `false`. Dates are absolute times here, so the
+/// one-hour test is the same; the midnight test uses the
+/// UTC time of day.
+fn compare_dates(a: Option<SystemTime>, b: Option<SystemTime>) -> Option<bool> {
+    let (Some(a), Some(b)) = (a, b) else {
+        return None;
+    };
+    let diff_secs = (epoch_seconds(a) - epoch_seconds(b)).unsigned_abs();
+    let diff_hours = diff_secs as f64 / 3600.0;
+    if diff_hours > 40.0 {
+        return None;
+    }
+    if diff_hours <= 1.0 {
+        return Some(true);
+    }
+    if epoch_seconds(a).rem_euclid(86400) < 1 || epoch_seconds(b).rem_euclid(86400) < 1 {
+        return None;
+    }
+    Some(diff_hours <= 1.0)
+}
+
+fn epoch_seconds(when: SystemTime) -> i64 {
+    match when.duration_since(UNIX_EPOCH) {
+        Ok(duration) => i64::try_from(duration.as_secs()).unwrap_or(i64::MAX),
+        Err(before) => i64::try_from(before.duration().as_secs()).map_or(i64::MIN, |s| -s),
+    }
+}
+
+/// BCU's `CompareStrings`: `None` when either side is
+/// missing or shorter than 5 characters (4 when relaxed);
+/// a relaxed prefix match wins; otherwise the Sift4
+/// distance must be 0 or less than one sixth of the
+/// first string's length.
+fn compare_strings(
+    a: Option<&str>,
+    b: Option<&str>,
+    relax_match_requirement: bool,
+) -> Option<bool> {
+    let (Some(a), Some(b)) = (a, b) else {
+        return None;
+    };
+    let requirement = if relax_match_requirement { 4 } else { 5 };
+    if a.chars().count() < requirement || b.chars().count() < requirement {
+        return None;
+    }
+    if relax_match_requirement && (a.starts_with(b) || b.starts_with(a)) {
+        return Some(true);
+    }
+    let distance = simplest_distance(a, b);
+    Some(distance == 0 || distance < a.chars().count() / 6)
+}
+
+fn add_score(score: &mut i32, fail: i32, unsure: i32, success: i32, test: Option<bool>) {
+    *score += match test {
+        Some(true) => success,
+        Some(false) => fail,
+        None => unsure,
+    };
+}
+
+fn trimmed_name(app: &App) -> Option<String> {
+    present(&app.name).map(strip_string_from_version_number)
+}
+
+/// BCU's `AreEntriesRelated`, with Mole's folder veto
+/// before any score. `None` means the two entries must
+/// never merge; `Some(score)` is the BCU score, where 1
+/// or more is a match. Rows, in BCU order, as
+/// fail / unsure / success:
+///
+/// | Test | Fail | Unsure | Success |
+/// |---|---|---|---|
+/// | RatingId equal | -5 | 0 | +10 |
+/// | base folder contains other's folder | -8 | 0 | -3 |
+/// | 64-bit equal | -5 | 0 | +3 |
+/// | install dates | -3 | -1 | +5 |
+/// | version (relaxed) | -2 | 0 | +5 |
+/// | publisher | -5 | 0 | +5 |
+/// | InstallSource contains other's folder | 0 | 0 | +5 |
+/// | display name | -5 | -2 | +8 |
+/// | trimmed display name | -5 | -2 | +8 |
+/// | name (or trimmed) vs other's folder name | -2 | -2 | +5 |
+///
+/// The 100 short-circuits (equal folders, equal uninstall
+/// commands, and the two orphan rules) come first, as in
+/// BCU, after the veto.
+pub fn related_score(base: &App, other: &App) -> Option<i32> {
+    let base_folder = present(&base.install_folder);
+    let other_folder = present(&other.install_folder);
+    if let (Some(base_folder), Some(other_folder)) = (base_folder, other_folder)
+        && !paths_equal(Some(base_folder), Some(other_folder))
+    {
+        return None;
+    }
+    if paths_equal(base_folder, other_folder) {
+        return Some(100);
+    }
+    let base_command = present(&base.uninstall_command);
+    if let Some(base_command) = base_command
+        && paths_equal(Some(base_command), present(&other.uninstall_command))
+    {
+        return Some(100);
+    }
+    if other.not_registered
+        && let (Some(base_command), Some(other_folder)) = (base_command, other_folder)
+        && base_command
+            .to_lowercase()
+            .contains(&other_folder.to_lowercase())
+    {
+        return Some(100);
+    }
+    if other.not_registered
+        && let (Some(directory), Some(other_folder)) =
+            (uninstaller_directory(base_command), other_folder)
+        && directory
+            .to_lowercase()
+            .starts_with(&other_folder.to_lowercase())
+    {
+        return Some(100);
+    }
+
+    let mut score: i32 = 0;
+    let (base_rating, other_rating) = (rating_id(base), rating_id(other));
+    if let (Some(base_rating), Some(other_rating)) = (base_rating, other_rating) {
+        add_score(&mut score, -5, 0, 10, Some(base_rating == other_rating));
+    }
+    if let (Some(base_folder), Some(other_folder)) = (base_folder, other_folder) {
+        add_score(
+            &mut score,
+            -8,
+            0,
+            -3,
+            Some(
+                base_folder
+                    .to_lowercase()
+                    .contains(&other_folder.to_lowercase()),
+            ),
+        );
+    }
+    let architecture = match (&base.architecture, &other.architecture) {
+        (AppArchitecture::Unknown { .. }, _) | (_, AppArchitecture::Unknown { .. }) => None,
+        (a, b) => Some(a == b),
+    };
+    add_score(&mut score, -5, 0, 3, architecture);
+    add_score(
+        &mut score,
+        -3,
+        -1,
+        5,
+        compare_dates(
+            base.install_date.as_known().copied(),
+            other.install_date.as_known().copied(),
+        ),
+    );
+    add_score(
+        &mut score,
+        -2,
+        0,
+        5,
+        compare_strings(present(&base.version), present(&other.version), true),
+    );
+    add_score(
+        &mut score,
+        -5,
+        0,
+        5,
+        compare_strings(present(&base.publisher), present(&other.publisher), false),
+    );
+    // InstallSource row: App has no InstallSource, so
+    // BCU's guard never fires and the score is unchanged
+    // (fail 0, unsure 0, success 5).
+    let name_similarity = compare_strings(present(&base.name), present(&other.name), false);
+    add_score(&mut score, -5, -2, 8, name_similarity);
+    if name_similarity.is_none_or(|similar| !similar) {
+        add_score(
+            &mut score,
+            -5,
+            -2,
+            8,
+            compare_strings(
+                trimmed_name(base).as_deref(),
+                trimmed_name(other).as_deref(),
+                false,
+            ),
+        );
+    }
+    let base_text: Option<String> = match trimmed_name(base) {
+        Some(trimmed) if trimmed.chars().count() >= 5 => Some(trimmed),
+        _ => present(&base.name).map(str::to_owned),
+    };
+    let folder_name = other_folder.and_then(|folder| {
+        let name = folder.rsplit(['\\', '/']).next().unwrap_or("");
+        (!name.is_empty()).then(|| name.to_owned())
+    });
+    add_score(
+        &mut score,
+        -2,
+        -2,
+        5,
+        compare_strings(base_text.as_deref(), folder_name.as_deref(), false),
+    );
+    Some(score)
+}
+
+/// Whether two entries are related enough to merge:
+/// a score of 1 or more, as in BCU's `MergeResults`.
+pub fn are_related(base: &App, other: &App) -> bool {
+    related_score(base, other).is_some_and(|score| score >= 1)
+}
+
+/// BCU's `StringTools.StripStringFromVersionNumber`:
+/// strips a trailing version number (and a bracketed
+/// suffix, a trailing `v`, `Application`/`Helper`/`CE`)
+/// until nothing more comes off. `"MyApp 1.023.1"` becomes
+/// `"MyApp"`.
+pub fn strip_string_from_version_number(input: &str) -> String {
+    let mut input = input.to_owned();
+    loop {
+        let previous_len = input.len();
+        input = input.trim().to_owned();
+        if input.is_empty() {
+            return String::new();
+        }
+        if input.ends_with(')')
+            && let Some(open) = input.rfind('(')
+            && input[..open].chars().count() > 4
+        {
+            input = input[..open].trim_end().to_owned();
+        }
+        input = extended_trim_end_any(
+            &input,
+            &[
+                "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_",
+            ],
+        );
+        if input.len() >= 2 && input[input.len() - 2..].eq_ignore_ascii_case(" v") {
+            input.truncate(input.len() - 2);
+        }
+        input = extended_trim_end_any(&input, &["Application", "Helper", " v", " CE"]);
+        input = input.trim_end().to_owned();
+        if previous_len == input.len() {
+            return input;
+        }
+    }
+}
+
+/// BCU's `ExtendedTrimEndAny`: trims whitespace and
+/// `,`/`.` at the end, then repeatedly cuts a trailing
+/// item (case-insensitive), re-trimming after each cut.
+fn extended_trim_end_any(input: &str, trimmers: &[&str]) -> String {
+    let mut result = input
+        .trim()
+        .trim_matches(|c| matches!(c, ',' | '.' | ' '))
+        .to_owned();
+    loop {
+        let mut cut = false;
+        for trimmer in trimmers {
+            if result.len() >= trimmer.len()
+                && result[result.len() - trimmer.len()..].eq_ignore_ascii_case(trimmer)
+            {
+                let cut_num = result.len() - trimmer.len();
+                if cut_num == 0 {
+                    return String::new();
+                }
+                result = result[..cut_num]
+                    .trim()
+                    .trim_matches(|c| matches!(c, ',' | '.' | ' '))
+                    .to_owned();
+                cut = true;
+                break;
+            }
+        }
+        if !cut {
+            return result;
+        }
+    }
+}
+
+fn same_text(a: &KnownOrUnknown<String>, b: &KnownOrUnknown<String>) -> bool {
+    match (present(a), present(b)) {
+        (Some(a), Some(b)) => a.trim().eq_ignore_ascii_case(b.trim()),
+        _ => false,
+    }
+}
+
+/// Mole's within-registry match: folder and name, the
+/// uninstall command, or name, version and publisher.
+/// Two entries with both folders present and different
+/// never match; two empty folders or two empty commands
+/// are not equal.
+pub fn registry_entries_match(a: &App, b: &App) -> bool {
+    let a_folder = present(&a.install_folder);
+    let b_folder = present(&b.install_folder);
+    if let (Some(a_folder), Some(b_folder)) = (a_folder, b_folder)
+        && !paths_equal(Some(a_folder), Some(b_folder))
+    {
+        return false;
+    }
+    let same_name = same_text(&a.name, &b.name);
+    if let (Some(a_folder), Some(b_folder)) = (a_folder, b_folder)
+        && paths_equal(Some(a_folder), Some(b_folder))
+        && same_name
+    {
+        return true;
+    }
+    if same_text(&a.uninstall_command, &b.uninstall_command) {
+        return true;
+    }
+    same_name && same_text(&a.version, &b.version) && same_text(&a.publisher, &b.publisher)
+}
+
+/// Mole's richness: 4 points for an install folder, 2
+/// for a checked size. A known size stands in for
+/// Mole's `SizeChecked` (the registry value passed the
+/// outlier check or was measured); [`App`] carries no
+/// separate checked flag.
+fn richness(app: &App) -> i32 {
+    i32::from(present(&app.install_folder).is_some()) * 4 + i32::from(app.size.is_known()) * 2
+}
+
+fn fill<T: Clone>(target: &mut KnownOrUnknown<T>, donor: &KnownOrUnknown<T>) {
+    if !target.is_known() && donor.is_known() {
+        *target = donor.clone();
+    }
+}
+
+/// Merge `donor` into `base`, filling missing details
+/// only. Never overwrites a known value; keeps every
+/// registry key and package name from both; protected,
+/// update and system-component flags are set if either
+/// entry had them.
+fn merge_pair(base: &mut App, donor: &App) {
+    fill(&mut base.name, &donor.name);
+    fill(&mut base.publisher, &donor.publisher);
+    fill(&mut base.version, &donor.version);
+    fill(&mut base.size, &donor.size);
+    fill(&mut base.install_date, &donor.install_date);
+    fill(&mut base.install_folder, &donor.install_folder);
+    fill(&mut base.uninstall_command, &donor.uninstall_command);
+    fill(&mut base.quiet_command, &donor.quiet_command);
+    fill(&mut base.modify_command, &donor.modify_command);
+    fill(&mut base.icon_source, &donor.icon_source);
+    fill(&mut base.web_link, &donor.web_link);
+    if base.uninstaller_type == crate::app::UninstallerType::Unknown
+        && donor.uninstaller_type != crate::app::UninstallerType::Unknown
+    {
+        base.uninstaller_type = donor.uninstaller_type;
+    }
+    if matches!(base.architecture, AppArchitecture::Unknown { .. })
+        && !matches!(donor.architecture, AppArchitecture::Unknown { .. })
+    {
+        base.architecture = donor.architecture.clone();
+    }
+    base.is_update |= donor.is_update;
+    base.system_component |= donor.system_component;
+    base.protected |= donor.protected;
+    base.not_registered = base.not_registered && donor.not_registered;
+    base.current_user_only = base.current_user_only && donor.current_user_only;
+    for key in &donor.registry_keys {
+        if !base.registry_keys.contains(key) {
+            base.registry_keys.push(key.clone());
+        }
+    }
+    for package in &donor.package_names {
+        if !base.package_names.contains(package) {
+            base.package_names.push(package.clone());
+        }
+    }
+}
+
+fn canonical_key(app: &App) -> (String, String, String) {
+    (
+        app.id.clone(),
+        app.name.as_known().cloned().unwrap_or_default(),
+        app.install_folder.as_known().cloned().unwrap_or_default(),
+    )
+}
+
+fn sort_canonical(apps: &mut [App]) {
+    apps.sort_by_key(canonical_key);
+}
+
+/// Merge the registry list with Mole's rules. The richer
+/// entry is the representative; the other fills only its
+/// missing details. The result is sorted by canonical
+/// key, so it does not depend on read order.
+pub fn merge_registry_entries(entries: Vec<App>) -> Vec<App> {
+    let mut entries = entries;
+    sort_canonical(&mut entries);
+    let mut kept: Vec<App> = Vec::new();
+    for entry in entries {
+        if let Some(position) = kept
+            .iter()
+            .position(|kept| registry_entries_match(kept, &entry))
+        {
+            if richness(&entry) > richness(&kept[position]) {
+                let old = std::mem::replace(&mut kept[position], entry);
+                merge_pair(&mut kept[position], &old);
+            } else {
+                merge_pair(&mut kept[position], &entry);
+            }
+        } else {
+            kept.push(entry);
+        }
+    }
+    sort_canonical(&mut kept);
+    kept
+}
+
+/// Merge `incoming` into `base` with BCU's scoring, as
+/// in `MergeResults`: each incoming entry joins the
+/// best-scoring base entry at 1 or more, filling only
+/// its missing details, or is added as new. The result
+/// is sorted by canonical key, so it does not depend on
+/// the order either list was read in.
+pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
+    let mut base = base;
+    sort_canonical(&mut base);
+    let mut incoming = incoming;
+    sort_canonical(&mut incoming);
+    let mut to_add: Vec<App> = Vec::new();
+    for entry in incoming {
+        let mut best: Option<(usize, i32)> = None;
+        for (index, candidate) in base.iter().enumerate() {
+            if let Some(score) = related_score(candidate, &entry)
+                && score >= 1
+                && best.is_none_or(|(_, best_score)| score > best_score)
+            {
+                best = Some((index, score));
+            }
+        }
+        if let Some((index, _)) = best {
+            merge_pair(&mut base[index], &entry);
+        } else {
+            to_add.push(entry);
+        }
+    }
+    base.extend(to_add);
+    sort_canonical(&mut base);
+    base
+}

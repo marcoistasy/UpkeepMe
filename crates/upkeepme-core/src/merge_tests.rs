@@ -1,0 +1,958 @@
+//! Tests for duplicate merging in [`crate::merge`]: Mole's
+//! within-registry rules, BCU's between-lists scoring, the
+//! Mole folder veto, fill-only merging and order freedom.
+
+use crate::app::{
+    App, AppArchitecture, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView, SizeSource,
+    SizeValue, UninstallerType,
+};
+use crate::merge::{
+    are_related, merge_into_base, merge_registry_entries, paths_equal, registry_entries_match,
+    related_score, strip_string_from_version_number,
+};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+fn key(view: RegistryView, subkey: &str) -> RegistryKeyRef {
+    RegistryKeyRef {
+        hive: RegistryHive::LocalMachine,
+        view,
+        subkey: subkey.to_owned(),
+    }
+}
+
+fn known<T>(value: T) -> KnownOrUnknown<T> {
+    KnownOrUnknown::known(value)
+}
+
+fn unknown<T>() -> KnownOrUnknown<T> {
+    KnownOrUnknown::unknown("not read")
+}
+
+/// A registry app with the fields a test cares about; the
+/// rest stay unknown.
+fn app(
+    view: RegistryView,
+    subkey: &str,
+    name: Option<&str>,
+    publisher: Option<&str>,
+    version: Option<&str>,
+    folder: Option<&str>,
+    command: Option<&str>,
+) -> App {
+    let mut app = App::from_registry_key(
+        key(view, subkey),
+        name.map_or_else(unknown, |text| known(text.to_owned())),
+    );
+    if let Some(publisher) = publisher {
+        app.publisher = known(publisher.to_owned());
+    }
+    if let Some(version) = version {
+        app.version = known(version.to_owned());
+    }
+    if let Some(folder) = folder {
+        app.install_folder = known(folder.to_owned());
+    }
+    if let Some(command) = command {
+        app.uninstall_command = known(command.to_owned());
+    }
+    app
+}
+
+fn with_size(app: &mut App, bytes: u64) -> &mut App {
+    app.size = known(SizeValue {
+        bytes,
+        source: SizeSource::Registry,
+    });
+    app
+}
+
+fn with_date(app: &mut App, seconds: i64) -> &mut App {
+    app.install_date = known(if seconds >= 0 {
+        UNIX_EPOCH + Duration::from_secs(seconds as u64)
+    } else {
+        UNIX_EPOCH - Duration::from_secs((-seconds) as u64)
+    });
+    app
+}
+
+/// A package (Store-style) app, as a later factory would
+/// produce it.
+fn package(package_name: &str, name: &str, folder: Option<&str>) -> App {
+    let mut app = App::from_package(package_name, known(name.to_owned()));
+    if let Some(folder) = folder {
+        app.install_folder = known(folder.to_owned());
+    }
+    app
+}
+
+#[test]
+fn strip_string_from_version_number_removes_trailing_versions() {
+    assert_eq!(strip_string_from_version_number("MyApp 1.023.1"), "MyApp");
+    assert_eq!(
+        strip_string_from_version_number("Acme Editor 2.0"),
+        "Acme Editor"
+    );
+    assert_eq!(strip_string_from_version_number("Acme (x64)"), "Acme");
+    assert_eq!(strip_string_from_version_number("Acme v2"), "Acme");
+    assert_eq!(strip_string_from_version_number("Acme CE"), "Acme");
+    assert_eq!(strip_string_from_version_number("Acme"), "Acme");
+    assert_eq!(strip_string_from_version_number("  "), "");
+}
+
+#[test]
+fn paths_equal_ignores_case_and_trimming_but_not_empty() {
+    assert!(paths_equal(Some(r"C:\Apps\Acme"), Some(r"c:\apps\acme\")));
+    assert!(paths_equal(
+        Some(r#""C:\Apps\Acme""#),
+        Some(r"C:\Apps\Acme")
+    ));
+    assert!(!paths_equal(Some(r"C:\Apps\Acme"), Some(r"C:\Apps\Other")));
+    assert!(!paths_equal(None, None));
+    assert!(!paths_equal(Some(""), Some("")));
+    assert!(!paths_equal(Some(r"C:\Apps\Acme"), None));
+}
+
+#[test]
+fn registry_merge_by_folder_and_name() {
+    let first = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    let second = app(
+        RegistryView::View32,
+        "{TWO}",
+        Some("ACME"),
+        Some("Other Publisher"),
+        Some("2.0.0"),
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un2.exe"),
+    );
+    assert!(registry_entries_match(&first, &second));
+    let merged = merge_registry_entries(vec![first, second]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].registry_keys.len(), 2);
+}
+
+#[test]
+fn registry_merge_requires_the_name_with_the_folder() {
+    let first = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    let second = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Different"),
+        None,
+        None,
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    assert!(!registry_entries_match(&first, &second));
+    assert_eq!(merge_registry_entries(vec![first, second]).len(), 2);
+}
+
+#[test]
+fn registry_merge_by_uninstall_command_when_a_folder_is_missing() {
+    let first = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    let second = app(
+        RegistryView::View32,
+        "{TWO}",
+        Some("Acme (32-bit)"),
+        None,
+        None,
+        None,
+        Some(r"c:\apps\acme\UN.EXE"),
+    );
+    assert!(registry_entries_match(&first, &second));
+    assert_eq!(merge_registry_entries(vec![first, second]).len(), 1);
+}
+
+#[test]
+fn two_different_folders_never_merge_by_command() {
+    let first = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\un.exe"),
+    );
+    let second = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme"),
+        None,
+        None,
+        Some(r"D:\Other\Acme"),
+        Some(r"C:\Apps\un.exe"),
+    );
+    assert!(!registry_entries_match(&first, &second));
+    assert_eq!(merge_registry_entries(vec![first, second]).len(), 2);
+}
+
+#[test]
+fn registry_merge_by_name_version_and_publisher() {
+    let first = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    let second = app(
+        RegistryView::View32,
+        "{TWO}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        None,
+        Some(r"D:\Elsewhere\un.exe"),
+    );
+    assert!(registry_entries_match(&first, &second));
+    assert_eq!(merge_registry_entries(vec![first, second]).len(), 1);
+}
+
+#[test]
+fn registry_merge_by_name_version_and_publisher_needs_all_three() {
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    let wrong_publisher = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme"),
+        Some("Other Corp"),
+        Some("1.0.0"),
+        None,
+        None,
+    );
+    assert!(!registry_entries_match(&base, &wrong_publisher));
+    let wrong_version = app(
+        RegistryView::View64,
+        "{THREE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("2.0.0"),
+        None,
+        None,
+    );
+    assert!(!registry_entries_match(&base, &wrong_version));
+    // Missing version or publisher is not a match: empty
+    // is not equal.
+    let missing = app(
+        RegistryView::View64,
+        "{FOUR}",
+        Some("Acme"),
+        None,
+        None,
+        None,
+        None,
+    );
+    assert!(!registry_entries_match(&base, &missing));
+    assert_eq!(
+        merge_registry_entries(vec![
+            app(
+                RegistryView::View64,
+                "{ONE}",
+                Some("Acme"),
+                Some("Acme Corp"),
+                Some("1.0.0"),
+                Some(r"C:\Apps\Acme"),
+                None,
+            ),
+            app(
+                RegistryView::View64,
+                "{TWO}",
+                Some("Acme"),
+                Some("Other Corp"),
+                Some("1.0.0"),
+                None,
+                None,
+            ),
+        ])
+        .len(),
+        2
+    );
+}
+
+#[test]
+fn the_same_app_in_32_and_64_bit_merges_and_keeps_both_keys() {
+    let first = app(
+        RegistryView::View64,
+        "{GUID}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Program Files\Acme"),
+        Some(r"C:\Program Files\Acme\un.exe"),
+    );
+    let second = app(
+        RegistryView::View32,
+        "{GUID}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Program Files\Acme"),
+        Some(r"C:\Program Files\Acme\un.exe"),
+    );
+    let merged = merge_registry_entries(vec![first, second]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].registry_keys.len(), 2);
+    assert!(
+        merged[0]
+            .registry_keys
+            .iter()
+            .any(|key| key.view == RegistryView::View64)
+    );
+    assert!(
+        merged[0]
+            .registry_keys
+            .iter()
+            .any(|key| key.view == RegistryView::View32)
+    );
+}
+
+#[test]
+fn the_richer_entry_wins_but_only_fills_missing_details() {
+    let mut poor = app(
+        RegistryView::View64,
+        "{POOR}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        None,
+        None,
+    );
+    poor.quiet_command = known(r"C:\Apps\Acme\un.exe /S".to_owned());
+    let mut rich = app(
+        RegistryView::View64,
+        "{RICH}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    with_size(&mut rich, 4096);
+    let merged = merge_registry_entries(vec![poor, rich]);
+    assert_eq!(merged.len(), 1);
+    let merged = &merged[0];
+    assert_eq!(
+        merged.id,
+        r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{RICH}"
+    );
+    assert_eq!(merged.install_folder, known(r"C:\Apps\Acme".to_owned()));
+    assert_eq!(
+        merged.size,
+        known(SizeValue {
+            bytes: 4096,
+            source: SizeSource::Registry
+        })
+    );
+    assert_eq!(merged.version, known("1.0.0".to_owned()));
+    assert_eq!(merged.publisher, known("Acme Corp".to_owned()));
+    assert_eq!(
+        merged.quiet_command,
+        known(r"C:\Apps\Acme\un.exe /S".to_owned())
+    );
+    assert_eq!(merged.registry_keys.len(), 2);
+}
+
+#[test]
+fn a_merged_entry_is_protected_if_either_one_was() {
+    let mut first = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    first.protected = true;
+    let second = app(
+        RegistryView::View32,
+        "{TWO}",
+        Some("Acme"),
+        None,
+        None,
+        None,
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    let merged = merge_registry_entries(vec![first, second]);
+    assert_eq!(merged.len(), 1);
+    assert!(merged[0].protected);
+}
+
+#[test]
+fn empty_folders_and_empty_commands_do_not_make_entries_equal() {
+    let first = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        None,
+        None,
+    );
+    let second = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        None,
+        None,
+    );
+    assert!(!registry_entries_match(&first, &second));
+    assert_eq!(merge_registry_entries(vec![first, second]).len(), 2);
+}
+
+#[test]
+fn between_lists_a_shared_folder_scores_100_and_merges() {
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    let incoming = package(
+        "Contoso.Acme_1.0.0.0_x64__abc",
+        "Something Else",
+        Some(r"C:\Apps\Acme"),
+    );
+    assert_eq!(related_score(&base, &incoming), Some(100));
+    let merged = merge_into_base(vec![base], vec![incoming]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].registry_keys.len(), 1);
+    assert_eq!(
+        merged[0].package_names,
+        vec!["Contoso.Acme_1.0.0.0_x64__abc".to_owned()]
+    );
+}
+
+#[test]
+fn the_mole_folder_veto_beats_a_shared_command_between_lists() {
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\un.exe"),
+    );
+    let incoming = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"D:\Other\Acme"),
+        Some(r"C:\Apps\un.exe"),
+    );
+    assert_eq!(related_score(&base, &incoming), None);
+    assert!(!are_related(&base, &incoming));
+    assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 2);
+}
+
+#[test]
+fn a_shared_rating_id_can_merge_otherwise_unrelated_entries() {
+    // Both sides carry the same registry key name (BCU's
+    // RatingId fallback); every other scored field is
+    // unknown, so the score is rating +10, both 64-bit
+    // +3, dates -1, names -2, trimmed names -2 and
+    // folder name -2: 6.
+    let base = app(
+        RegistryView::View64,
+        "Steam App 730",
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    let incoming = app(
+        RegistryView::View64,
+        "Steam App 730",
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(related_score(&base, &incoming), Some(6));
+    assert!(are_related(&base, &incoming));
+    assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 1);
+
+    let different = app(
+        RegistryView::View64,
+        "Steam App 440",
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    let base = app(
+        RegistryView::View64,
+        "Steam App 730",
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(related_score(&base, &different), Some(-9));
+    assert_eq!(merge_into_base(vec![base], vec![different]).len(), 2);
+}
+
+#[test]
+fn a_trimmed_name_can_merge_entries_with_a_version_in_the_name() {
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme Editor"),
+        Some("Acme Corp"),
+        None,
+        None,
+        None,
+    );
+    let incoming = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme Editor 2.0"),
+        Some("Acme Corp"),
+        None,
+        None,
+        None,
+    );
+    assert!(are_related(&base, &incoming));
+    assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 1);
+}
+
+#[test]
+fn two_different_apps_with_similar_names_do_not_merge() {
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme Tools"),
+        None,
+        None,
+        None,
+        None,
+    );
+    let incoming = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme Photos"),
+        None,
+        None,
+        None,
+        None,
+    );
+    assert!(!are_related(&base, &incoming));
+    assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 2);
+}
+
+#[test]
+fn version_and_publisher_scores_tip_a_match() {
+    // Identical name (+8), version differs (-2), publisher
+    // identical (+5), both 64-bit (+3), different key names
+    // (-5), dates unknown (-1), folder name unknown (-2): 6.
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme Tools"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        None,
+        None,
+    );
+    let incoming = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme Tools"),
+        Some("Acme Corp"),
+        Some("2.0.0"),
+        None,
+        None,
+    );
+    assert_eq!(related_score(&base, &incoming), Some(6));
+
+    // Publisher differs too (-5 instead of +5): -4, no match.
+    let incoming = app(
+        RegistryView::View64,
+        "{THREE}",
+        Some("Acme Tools"),
+        Some("Other Corp"),
+        Some("2.0.0"),
+        None,
+        None,
+    );
+    assert_eq!(related_score(&base, &incoming), Some(-4));
+    assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 2);
+}
+
+#[test]
+fn an_orphan_merges_when_the_base_command_points_inside_its_folder() {
+    let mut base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        None,
+        Some(r"C:\Apps\Acme\uninstall.exe /quiet"),
+    );
+    base.uninstaller_type = UninstallerType::Unknown;
+    let mut orphan = package(
+        "Contoso.Acme_1.0.0.0_x64__abc",
+        "Acme",
+        Some(r"C:\Apps\Acme"),
+    );
+    orphan.not_registered = true;
+    orphan.uninstall_command = unknown();
+    assert_eq!(related_score(&base, &orphan), Some(100));
+    assert_eq!(merge_into_base(vec![base], vec![orphan]).len(), 1);
+}
+
+#[test]
+fn between_lists_the_highest_score_wins_and_only_one_entry_merges() {
+    let mut base_folder = app(
+        RegistryView::View64,
+        "{ZZZ}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    base_folder.uninstaller_type = UninstallerType::Msiexec;
+    let base_name = app(
+        RegistryView::View64,
+        "{AAA}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        None,
+        None,
+    );
+    let incoming = package(
+        "Contoso.Acme_1.0.0.0_x64__abc",
+        "Acme",
+        Some(r"C:\Apps\Acme"),
+    );
+    let merged = merge_into_base(vec![base_name, base_folder], vec![incoming]);
+    assert_eq!(merged.len(), 2);
+    let folder_entry = merged
+        .iter()
+        .find(|entry| entry.id.contains("{ZZZ}"))
+        .expect("folder entry kept");
+    assert_eq!(
+        folder_entry.package_names,
+        vec!["Contoso.Acme_1.0.0.0_x64__abc".to_owned()]
+    );
+    let name_entry = merged
+        .iter()
+        .find(|entry| entry.id.contains("{AAA}"))
+        .expect("name entry kept");
+    assert!(name_entry.package_names.is_empty());
+}
+
+#[test]
+fn merging_never_overwrites_a_known_value() {
+    let mut base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        Some("Acme"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    base.uninstaller_type = UninstallerType::Msiexec;
+    let mut incoming = package(
+        "Contoso.Acme_1.0.0.0_x64__abc",
+        "Acme",
+        Some(r"C:\Apps\Acme"),
+    );
+    incoming.publisher = known("Acme Corp".to_owned());
+    incoming.version = known("9.9.9".to_owned());
+    incoming.uninstaller_type = UninstallerType::Nsis;
+    let merged = merge_into_base(vec![base], vec![incoming]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].publisher, known("Acme".to_owned()));
+    assert_eq!(merged[0].version, known("1.0.0".to_owned()));
+    assert_eq!(merged[0].uninstaller_type, UninstallerType::Msiexec);
+}
+
+#[test]
+fn a_known_uninstaller_type_fills_an_unknown_one() {
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        None,
+        None,
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    let mut incoming = package(
+        "Contoso.Acme_1.0.0.0_x64__abc",
+        "Acme",
+        Some(r"C:\Apps\Acme"),
+    );
+    incoming.uninstaller_type = UninstallerType::Msiexec;
+    let merged = merge_into_base(vec![base], vec![incoming]);
+    assert_eq!(merged[0].uninstaller_type, UninstallerType::Msiexec);
+}
+
+#[test]
+fn install_dates_close_together_score_but_far_apart_are_unsure() {
+    let mut base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme Tools"),
+        None,
+        None,
+        None,
+        None,
+    );
+    with_date(&mut base, 1_736_803_200);
+    let mut same_day = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme Tools"),
+        None,
+        None,
+        None,
+        None,
+    );
+    with_date(&mut same_day, 1_736_803_200);
+    // Rating mismatch (-5), name +8, both 64-bit (+3),
+    // dates +5, trimmed row skipped (name matched),
+    // folder name unknown -2: 9.
+    assert_eq!(related_score(&base, &same_day), Some(9));
+
+    let mut far = app(
+        RegistryView::View64,
+        "{THREE}",
+        Some("Acme Tools"),
+        None,
+        None,
+        None,
+        None,
+    );
+    with_date(&mut far, 1_736_803_200 + 90 * 86_400);
+    // Dates beyond 40 hours are unsure (-1):
+    // -5 + 8 + 3 - 1 - 2 = 3.
+    assert_eq!(related_score(&base, &far), Some(3));
+}
+
+#[test]
+fn architecture_mismatch_and_match_score_as_bcu() {
+    let base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme Tools"),
+        None,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(base.architecture, AppArchitecture::X64);
+    let other = app(
+        RegistryView::View32,
+        "{TWO}",
+        Some("Acme Tools"),
+        None,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(other.architecture, AppArchitecture::X86);
+    // Rating mismatch (-5), name +8, 64-bit mismatch (-5),
+    // dates -1, folder name unknown (-2): -5.
+    assert_eq!(related_score(&base, &other), Some(-5));
+}
+
+#[test]
+fn shuffled_input_gives_the_same_result() {
+    let entries = vec![
+        app(
+            RegistryView::View64,
+            "{A1}",
+            Some("Acme"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme"),
+            Some(r"C:\Apps\Acme\un.exe"),
+        ),
+        app(
+            RegistryView::View32,
+            "{A2}",
+            Some("Acme"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme"),
+            Some(r"C:\Apps\Acme\un.exe"),
+        ),
+        app(
+            RegistryView::View64,
+            "{B}",
+            Some("Beta"),
+            Some("Beta Ltd"),
+            Some("2.0"),
+            Some(r"C:\Apps\Beta"),
+            None,
+        ),
+        app(
+            RegistryView::View64,
+            "{C}",
+            Some("Gamma"),
+            None,
+            None,
+            None,
+            None,
+        ),
+        app(
+            RegistryView::View64,
+            "{D}",
+            Some("Delta"),
+            None,
+            None,
+            Some(r"D:\Delta"),
+            None,
+        ),
+    ];
+    let expected = merge_registry_entries(entries.clone());
+    assert_eq!(expected.len(), 4);
+    let mut reversed = entries.clone();
+    reversed.reverse();
+    assert_eq!(merge_registry_entries(reversed), expected);
+    let mut rotated = entries.clone();
+    rotated.rotate_left(2);
+    assert_eq!(merge_registry_entries(rotated), expected);
+
+    let base = vec![
+        app(
+            RegistryView::View64,
+            "{A1}",
+            Some("Acme"),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Acme"),
+            None,
+        ),
+        app(
+            RegistryView::View64,
+            "{B}",
+            Some("Beta"),
+            Some("Beta Ltd"),
+            Some("2.0"),
+            Some(r"C:\Apps\Beta"),
+            None,
+        ),
+    ];
+    let incoming = vec![
+        package(
+            "Contoso.Acme_1.0.0.0_x64__abc",
+            "Acme",
+            Some(r"C:\Apps\Acme"),
+        ),
+        package(
+            "Contoso.Beta_2.0.0.0_x64__def",
+            "Beta",
+            Some(r"C:\Apps\Beta"),
+        ),
+    ];
+    let expected = merge_into_base(base.clone(), incoming.clone());
+    assert_eq!(expected.len(), 2);
+    let mut base_shuffled = base.clone();
+    base_shuffled.reverse();
+    let mut incoming_shuffled = incoming.clone();
+    incoming_shuffled.reverse();
+    assert_eq!(merge_into_base(base_shuffled, incoming_shuffled), expected);
+}
+
+#[test]
+fn empty_lists_merge_to_empty() {
+    assert!(merge_registry_entries(Vec::new()).is_empty());
+    assert!(merge_into_base(Vec::new(), Vec::new()).is_empty());
+}
+
+#[test]
+fn merging_a_thousand_entries_stays_fast() {
+    let mut entries = Vec::new();
+    for i in 0..1000 {
+        entries.push(app(
+            RegistryView::View64,
+            &format!("{{APP{i}}}"),
+            Some(&format!("App {i}")),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(&format!(r"C:\Apps\App{i}")),
+            Some(&format!(r"C:\Apps\App{i}\un.exe")),
+        ));
+    }
+    let start = Instant::now();
+    let merged = merge_registry_entries(entries);
+    let registry_elapsed = start.elapsed();
+    assert_eq!(merged.len(), 1000);
+
+    let mut incoming = Vec::new();
+    for i in 0..1000 {
+        incoming.push(package(
+            &format!("Contoso.App{i}_1.0.0.0_x64__abc"),
+            &format!("App {i}"),
+            Some(&format!(r"C:\Apps\App{i}")),
+        ));
+    }
+    let start = Instant::now();
+    let merged = merge_into_base(merged, incoming);
+    let between_elapsed = start.elapsed();
+    assert_eq!(merged.len(), 1000);
+    println!(
+        "merging 1000 registry entries took {registry_elapsed:?}, merging 1000 more took {between_elapsed:?}"
+    );
+    assert!(
+        registry_elapsed < Duration::from_secs(10),
+        "registry merge too slow: {registry_elapsed:?}"
+    );
+    assert!(
+        between_elapsed < Duration::from_secs(10),
+        "between-lists merge too slow: {between_elapsed:?}"
+    );
+}
