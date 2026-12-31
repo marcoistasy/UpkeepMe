@@ -856,6 +856,124 @@ fn between_lists_the_highest_score_wins_and_only_one_entry_merges() {
 }
 
 #[test]
+fn command_sets_move_together_and_only_when_the_kept_entry_has_no_command() {
+    // Kept entry has an uninstall command: none of the
+    // donor's command set, type included, may leak in.
+    let mut base = app(
+        RegistryView::View64,
+        "{ONE}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    base.quiet_command = known(r"C:\Apps\Acme\un.exe /S".to_owned());
+    base.modify_command = known(r"C:\Apps\Acme\un.exe /M".to_owned());
+    let mut incoming = package(
+        "Contoso.Acme_1.0.0.0_x64__abc",
+        "Acme",
+        Some(r"C:\Apps\Acme"),
+    );
+    incoming.uninstall_command = known(r"C:\Other\other.exe".to_owned());
+    incoming.quiet_command = known(r"C:\Other\other.exe /quiet".to_owned());
+    incoming.modify_command = known(r"C:\Other\other.exe /change".to_owned());
+    incoming.uninstaller_type = UninstallerType::Msiexec;
+    let merged = merge_into_base(vec![base], vec![incoming]);
+    assert_eq!(merged[0].uninstall_command, known(r"C:\Apps\Acme\un.exe".to_owned()));
+    assert_eq!(
+        merged[0].quiet_command,
+        known(r"C:\Apps\Acme\un.exe /S".to_owned())
+    );
+    assert_eq!(
+        merged[0].modify_command,
+        known(r"C:\Apps\Acme\un.exe /M".to_owned())
+    );
+    // The MergeResults rule: an incoming type is ignored
+    // when the matched entry can already be uninstalled.
+    assert_eq!(merged[0].uninstaller_type, UninstallerType::Unknown);
+
+    // Kept entry has no uninstall command at all: the
+    // donor's whole set moves, even over a quiet command
+    // and modify command the kept entry already had.
+    let mut base = app(
+        RegistryView::View64,
+        "{TWO}",
+        Some("Acme"),
+        None,
+        None,
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    base.quiet_command = known(r"C:\Apps\Acme\stale.exe /S".to_owned());
+    base.modify_command = known(r"C:\Apps\Acme\stale.exe /M".to_owned());
+    let mut incoming = package(
+        "Contoso.Acme_1.0.0.0_x64__def",
+        "Acme",
+        Some(r"C:\Apps\Acme"),
+    );
+    incoming.uninstall_command = known(r"C:\Apps\Acme\un.exe".to_owned());
+    incoming.quiet_command = known(r"C:\Apps\Acme\un.exe /S".to_owned());
+    incoming.modify_command = known(r"C:\Apps\Acme\un.exe /M".to_owned());
+    incoming.uninstaller_type = UninstallerType::InnoSetup;
+    let merged = merge_into_base(vec![base], vec![incoming]);
+    assert_eq!(merged[0].uninstall_command, known(r"C:\Apps\Acme\un.exe".to_owned()));
+    assert_eq!(
+        merged[0].quiet_command,
+        known(r"C:\Apps\Acme\un.exe /S".to_owned())
+    );
+    assert_eq!(
+        merged[0].modify_command,
+        known(r"C:\Apps\Acme\un.exe /M".to_owned())
+    );
+    assert_eq!(merged[0].uninstaller_type, UninstallerType::InnoSetup);
+}
+
+#[test]
+fn a_richer_registry_entry_with_no_command_takes_the_donor_command_set() {
+    // The richer entry (folder plus size) has no uninstall
+    // command; the poorer entry's whole set must move as
+    // one, not field by field.
+    let mut rich = app(
+        RegistryView::View64,
+        "{RICH}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        None,
+    );
+    with_size(&mut rich, 4096);
+    rich.quiet_command = known(r"C:\Apps\Acme\stale.exe /S".to_owned());
+    let mut poor = app(
+        RegistryView::View64,
+        "{POOR}",
+        Some("Acme"),
+        Some("Acme Corp"),
+        Some("1.0.0"),
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Apps\Acme\un.exe"),
+    );
+    poor.quiet_command = known(r"C:\Apps\Acme\un.exe /quiet".to_owned());
+    poor.modify_command = known(r"C:\Apps\Acme\un.exe /change".to_owned());
+    poor.uninstaller_type = UninstallerType::Nsis;
+    let rich_id = rich.id.clone();
+    let merged = merge_registry_entries(vec![poor, rich]);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].id, rich_id);
+    assert_eq!(merged[0].uninstall_command, known(r"C:\Apps\Acme\un.exe".to_owned()));
+    assert_eq!(
+        merged[0].quiet_command,
+        known(r"C:\Apps\Acme\un.exe /quiet".to_owned())
+    );
+    assert_eq!(
+        merged[0].modify_command,
+        known(r"C:\Apps\Acme\un.exe /change".to_owned())
+    );
+    assert_eq!(merged[0].uninstaller_type, UninstallerType::Nsis);
+}
+
+#[test]
 fn merging_never_overwrites_a_known_value() {
     let mut base = app(
         RegistryView::View64,

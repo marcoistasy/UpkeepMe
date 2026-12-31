@@ -465,16 +465,23 @@ fn merge_pair(base: &mut App, donor: &App) {
     fill(&mut base.size, &donor.size);
     fill(&mut base.install_date, &donor.install_date);
     fill(&mut base.install_folder, &donor.install_folder);
-    fill(&mut base.uninstall_command, &donor.uninstall_command);
-    fill(&mut base.quiet_command, &donor.quiet_command);
-    fill(&mut base.modify_command, &donor.modify_command);
-    fill(&mut base.icon_source, &donor.icon_source);
-    fill(&mut base.web_link, &donor.web_link);
-    if base.uninstaller_type == crate::app::UninstallerType::Unknown
-        && donor.uninstaller_type != crate::app::UninstallerType::Unknown
-    {
+    // The command set (uninstall, quiet and modify
+    // commands and the uninstaller type) moves as one,
+    // as in BCU's `CopyMissingInformation`: it is taken
+    // from the donor only when the kept entry has no
+    // uninstall command at all. Taking parts of two sets
+    // would pair a command with the wrong type or quiet
+    // switch, and an incoming type is ignored when the
+    // kept entry can already be uninstalled
+    // (`MergeResults`).
+    if present(&base.uninstall_command).is_none() {
+        base.uninstall_command = donor.uninstall_command.clone();
+        base.quiet_command = donor.quiet_command.clone();
+        base.modify_command = donor.modify_command.clone();
         base.uninstaller_type = donor.uninstaller_type;
     }
+    fill(&mut base.icon_source, &donor.icon_source);
+    fill(&mut base.web_link, &donor.web_link);
     if matches!(base.architecture, AppArchitecture::Unknown { .. })
         && !matches!(donor.architecture, AppArchitecture::Unknown { .. })
     {
