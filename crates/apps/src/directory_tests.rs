@@ -314,6 +314,57 @@ fn junctions_are_not_entered() {
     );
 }
 
+fn make_junction(link: &str, target: &str) {
+    let status = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J", link, target])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    assert!(
+        status.is_ok_and(|status| status.success()),
+        "junction creation must succeed for this test"
+    );
+}
+
+#[test]
+fn a_junction_at_level_two_is_not_entered() {
+    let tree = TempTree::new();
+    tree.exe(r"Target\hidden.exe");
+    tree.dir(r"PF\Vendor");
+    make_junction(&tree.path(r"PF\Vendor\Linked"), &tree.path("Target"));
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert!(
+        result.apps.is_empty(),
+        "the app behind the level-2 junction must not be listed"
+    );
+}
+
+#[test]
+fn a_junction_used_as_a_bin_folder_is_not_entered() {
+    let tree = TempTree::new();
+    tree.exe(r"Target\tool.exe");
+    tree.dir(r"PF\Tool");
+    make_junction(&tree.path(r"PF\Tool\bin"), &tree.path("Target"));
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert!(
+        result.apps.is_empty(),
+        "executables behind a junction named bin must not be listed"
+    );
+}
+
+#[test]
+fn a_junction_inside_a_bin_folder_is_not_entered() {
+    let tree = TempTree::new();
+    tree.exe(r"Target\hidden.exe");
+    tree.dir(r"PF\Tool\bin");
+    make_junction(&tree.path(r"PF\Tool\bin\Linked"), &tree.path("Target"));
+    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    assert!(
+        result.apps.is_empty(),
+        "executables behind a junction inside bin must not be listed"
+    );
+}
+
 #[test]
 fn an_unreadable_root_is_a_problem_not_an_empty_success() {
     let tree = TempTree::new();

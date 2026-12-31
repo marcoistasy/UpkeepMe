@@ -451,6 +451,9 @@ fn scan_directory(dir: &Path, result: &mut ScanResult) -> Result<DirectoryScan, 
         }
     }
     let mut maybe_subdirs: Vec<PathBuf> = Vec::new();
+    // No-follow metadata: a junction or symbolic link
+    // is never a subfolder to descend into, including
+    // one named `bin`.
     for child in std::fs::read_dir(dir)
         .map_err(|_| {
             ScanProblem::new(
@@ -461,7 +464,10 @@ fn scan_directory(dir: &Path, result: &mut ScanResult) -> Result<DirectoryScan, 
         })?
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
+        .filter(|path| {
+            std::fs::symlink_metadata(path)
+                .is_ok_and(|metadata| metadata.file_type().is_dir())
+        })
     {
         let Some(name) = child.file_name().and_then(|name| name.to_str()) else {
             continue;
@@ -477,7 +483,12 @@ fn scan_directory(dir: &Path, result: &mut ScanResult) -> Result<DirectoryScan, 
                 continue;
             };
             for exe in exes.flatten().map(|entry| entry.path()) {
-                if exe.is_file() && is_exe(&exe) {
+                // No-follow metadata, as above: a link
+                // inside a bin folder is not a program.
+                if std::fs::symlink_metadata(&exe)
+                    .is_ok_and(|metadata| metadata.file_type().is_file())
+                    && is_exe(&exe)
+                {
                     scan.executables.push(exe);
                 }
             }
