@@ -20,15 +20,19 @@ use upkeepme_core::app::{
     SizeValue, UninstallerType,
 };
 
+pub mod chocolatey_source;
 pub mod registry_source;
 pub mod scoop_source;
 pub mod steam_source;
 pub mod store_source;
+pub use chocolatey_source::PlatformChocolateySource;
 pub use registry_source::PlatformRegistrySource;
 pub use scoop_source::PlatformScoopSource;
 pub use steam_source::PlatformSteamSource;
 pub use store_source::PlatformStoreSource;
 
+#[cfg(test)]
+mod chocolatey_tests;
 #[cfg(test)]
 pub(crate) mod fakes;
 #[cfg(test)]
@@ -296,6 +300,37 @@ pub trait ScoopSource: Send + Sync {
     fn listing(&self) -> ScoopListing;
 }
 
+/// One Chocolatey package, as read from its `.nuspec`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChocolateyApp {
+    pub id: String,
+    pub title: Option<String>,
+    pub version: Option<String>,
+    pub authors: Option<String>,
+    pub summary: Option<String>,
+    pub description: Option<String>,
+    pub project_url: Option<String>,
+    pub install_dir: Option<String>,
+    pub is_itself: bool,
+}
+
+/// What a Chocolatey scan found. `installed` is false
+/// when no `choco.exe` is found: then `apps` and
+/// `problems` are both empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChocolateyListing {
+    pub installed: bool,
+    pub executable: Option<String>,
+    pub apps: Vec<ChocolateyApp>,
+    pub problems: Vec<ScanProblem>,
+}
+
+/// Chocolatey, read from `.nuspec` files without
+/// starting `choco`.
+pub trait ChocolateySource: Send + Sync {
+    fn listing(&self) -> ChocolateyListing;
+}
+
 /// File system reads used by discovery: existence and
 /// measured folder sizes. Real implementations go
 /// through `platform`; tests use a fake.
@@ -447,6 +482,52 @@ pub fn scan_scoop(source: &dyn ScoopSource) -> ScanResult {
             .push(app_from_scoop_app(app, listing.user_root.as_deref()));
     }
     result
+}
+
+/// Scan Chocolatey through `source`: every package that
+/// reads becomes an app with BCU's `Choco <id>` rating
+/// id. Not installed is an empty result with no problem;
+/// a damaged `.nuspec` is a problem while the other
+/// packages still list. BCU runs `choco`; this reads
+/// `.nuspec` files instead (see `docs/PARITY.md`).
+pub fn scan_chocolatey(source: &dyn ChocolateySource) -> ScanResult {
+    let mut result = ScanResult::default();
+    let listing = source.listing();
+    result.problems.extend(listing.problems);
+    if !listing.installed {
+        return result;
+    }
+    for package in &listing.apps {
+        result.apps.push(app_from_chocolatey_package(
+            package,
+            listing.executable.as_deref(),
+        ));
+    }
+    result
+}
+
+fn app_from_chocolatey_package(package: &ChocolateyApp, executable: Option<&str>) -> App {
+    let rating_id = format!("Choco {}", package.id);
+    let name = package
+        .title
+        .as_deref()
+        .filter(|title| !title.trim().is_empty())
+        .map(|title| KnownOrUnknown::known(title.trim().to_owned()))
+        .unwrap_or_else(|| KnownOrUnknown::known(package.id.trim().to_owned()));
+    let mut app = App::from_source(AppSource::Chocolatey, &rating_id, name);
+    app.rating_id = Some(rating_id);
+    app.uninstaller_type = UninstallerType::Chocolatey;
+    app.publisher = text(package.authors.clone());
+    app.version = text(package.version.clone());
+    app.web_link = text(package.project_url.clone());
+    app.install_folder = text(package.install_dir.clone());
+    app.uninstall_command = match executable {
+        Some(executable) => {
+            KnownOrUnknown::known(format!("\"{executable}\" uninstall {} -y -r", package.id))
+        }
+        None => KnownOrUnknown::unknown("choco.exe location is unknown"),
+    };
+    app
 }
 
 fn scoop_uninstall_command(user_root: Option<&str>, name: &str, global: bool) -> Option<String> {

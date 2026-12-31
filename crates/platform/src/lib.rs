@@ -7,6 +7,7 @@
 //! calls any of them, so demo mode stays unable to reach the real
 //! system.
 
+pub mod chocolatey;
 pub mod delete_entry;
 pub mod error;
 pub mod file_identity;
@@ -24,6 +25,9 @@ pub mod store_packages;
 mod paths;
 mod win32;
 
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod chocolatey_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod delete_recycle_tests;
@@ -55,6 +59,7 @@ mod store_packages_tests;
 #[allow(clippy::disallowed_methods)]
 mod test_support;
 
+pub use chocolatey::{ChocolateyAppRecord, ChocolateyEnumeration, enumerate_chocolatey};
 pub use delete_entry::delete_entry;
 pub use error::PlatformError;
 pub use file_identity::{

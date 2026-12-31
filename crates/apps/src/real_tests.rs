@@ -4,8 +4,9 @@
 //! written anywhere.
 
 use crate::{
-    HiddenStoreReason, PlatformRegistrySource, PlatformScoopSource, PlatformSteamSource,
-    PlatformStoreSource, scan_registry, scan_scoop, scan_steam, scan_store,
+    HiddenStoreReason, PlatformChocolateySource, PlatformRegistrySource, PlatformScoopSource,
+    PlatformSteamSource, PlatformStoreSource, scan_chocolatey, scan_registry, scan_scoop,
+    scan_steam, scan_store,
 };
 use std::time::Instant;
 use upkeepme_core::merge::{merge_into_base, merge_registry_entries};
@@ -57,6 +58,26 @@ fn real_scoop_counts() {
         scanned.problems.len()
     );
     // Scoop may or may not be installed on this PC.
+    if scanned.apps.is_empty() {
+        assert!(
+            scanned.problems.is_empty(),
+            "not installed means no apps and no problems"
+        );
+    }
+}
+
+#[test]
+fn real_chocolatey_counts() {
+    // Read-only. Counts only, never package names.
+    let start = Instant::now();
+    let scanned = scan_chocolatey(&PlatformChocolateySource);
+    println!(
+        "real Chocolatey scan took {:?}: apps {}, problems {}",
+        start.elapsed(),
+        scanned.apps.len(),
+        scanned.problems.len()
+    );
+    // Chocolatey may or may not be installed on this PC.
     if scanned.apps.is_empty() {
         assert!(
             scanned.problems.is_empty(),
