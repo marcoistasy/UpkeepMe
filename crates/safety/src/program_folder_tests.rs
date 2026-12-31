@@ -665,6 +665,31 @@ fn a_virtual_disk_inside_refuses_on_content() {
 }
 
 #[test]
+fn a_vendor_folder_containing_steam_steamapps_refuses_on_content() {
+    // `steamapps` is a game-folder name in Mole's
+    // Test-MoleInstallContentFree list. A vendor folder that
+    // contains `Steam\steamapps` (as a child of an immediate
+    // child directory) holds a Steam library, not one app.
+    let fx = Fixture::make();
+    let vendor = fx.dir(r"Vendor");
+    fx.dir(r"Vendor\Steam\steamapps");
+    assert_eq!(
+        check(
+            &fx,
+            &vendor,
+            ProgramFolderClaim::Orphan,
+            &FakeInventory::new()
+        ),
+        Err(ProgramFolderRefusal::ContentNotFree {
+            path: vendor.clone(),
+            reason: ContentRefusal::GameFolder {
+                name: "steamapps".to_owned()
+            },
+        })
+    );
+}
+
+#[test]
 fn a_steam_library_root_is_refused() {
     let fx = Fixture::make();
     let folder = fx.dir(r"Steam");

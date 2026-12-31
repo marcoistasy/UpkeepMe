@@ -60,8 +60,9 @@ pub enum ContentRefusal {
 }
 
 /// Child-directory names that mark a game or save library,
-/// from `Test-MoleInstallContentFree`.
-const GAME_FOLDER_NAMES: [&str; 8] = [
+/// from `Test-MoleInstallContentFree` (9 names, including
+/// `steamapps`).
+const GAME_FOLDER_NAMES: [&str; 9] = [
     "roms",
     "saves",
     "savegames",
@@ -69,6 +70,7 @@ const GAME_FOLDER_NAMES: [&str; 8] = [
     "bios",
     "games",
     "gog games",
+    "steamapps",
     ".egstore",
 ];
 
