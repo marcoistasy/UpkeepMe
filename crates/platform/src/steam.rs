@@ -64,40 +64,110 @@ pub struct SteamManifest {
     pub installdir: Option<String>,
 }
 
+/// The subkey path of the `steam` shell-open command.
+/// `open_key` takes a subpath under a hive, so this
+/// must not contain `HKEY_LOCAL_MACHINE\`.
+pub(crate) const fn shell_open_subpath() -> &'static str {
+    r"SOFTWARE\Classes\steam\Shell\Open\Command"
+}
+
+/// What the registry `InstallPath` values say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum InstallPathChoice {
+    /// A value whose folder exists.
+    Found(String),
+    /// A value was present but its folder does not
+    /// exist: installed but broken, not "not installed".
+    MissingFolder(String),
+    /// No value at all.
+    NotFound,
+}
+
+/// Choose among the `InstallPath` values in read
+/// order: the first whose folder exists wins, and a
+/// present value with a missing folder is reported
+/// when none of them exists.
+pub(crate) fn choose_install_path(
+    values: &[Option<String>],
+    exists: &dyn Fn(&str) -> bool,
+) -> InstallPathChoice {
+    let mut missing: Option<String> = None;
+    for value in values {
+        let Some(value) = value
+            .as_deref()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+        else {
+            continue;
+        };
+        if exists(&value) {
+            return InstallPathChoice::Found(value);
+        }
+        missing.get_or_insert(value);
+    }
+    missing.map_or(InstallPathChoice::NotFound, InstallPathChoice::MissingFolder)
+}
+
 /// Find the Steam install folder through the registry:
 /// `InstallPath` under `SOFTWARE\Valve\Steam`, then the
 /// `WOW6432Node` spelling, then the directory of the
 /// `steam` shell-open command. `Ok(None)` when no key
-/// gives a folder that exists; a key that exists but whose
-/// value cannot be read is an error, so "installed but
-/// unreadable" is not mistaken for "not installed".
+/// gives a folder that exists and no `InstallPath`
+/// value was present at all; a key that exists but whose
+/// value cannot be read is an error, so "installed
+/// but unreadable" is not mistaken for "not installed",
+/// and an `InstallPath` whose folder is missing is a
+/// problem, not an empty result.
 pub fn steam_install_path() -> Result<Option<String>, PlatformError> {
+    let mut values: Vec<Option<String>> = Vec::new();
     for key_path in [r"SOFTWARE\Valve\Steam", r"SOFTWARE\WOW6432Node\Valve\Steam"] {
         let target = format!(r"HKEY_LOCAL_MACHINE\{key_path}");
-        if let Some(key) = open_key(RegistryHive::LocalMachine, key_path, KEY_READ, &target)?
-            && let Some(value) = read_string_value(&key, Some("InstallPath"), &target)?
-            && !value.trim().is_empty()
-            && Path::new(value.trim()).is_dir()
-        {
-            return Ok(Some(value.trim().to_owned()));
+        let value = match open_key(RegistryHive::LocalMachine, key_path, KEY_READ, &target)? {
+            Some(key) => read_string_value(&key, Some("InstallPath"), &target)?,
+            None => None,
+        };
+        values.push(value);
+    }
+    match choose_install_path(&values, &|path| Path::new(path).is_dir()) {
+        InstallPathChoice::Found(root) => return Ok(Some(root)),
+        InstallPathChoice::MissingFolder(missing) => {
+            if let Some(root) = shell_open_install_path()? {
+                return Ok(Some(root));
+            }
+            return Err(PlatformError::new(
+                "read Steam install folder",
+                missing,
+            ));
         }
+        InstallPathChoice::NotFound => {}
     }
-    // Fallback: the directory of the executable named by
-    // the `steam` shell-open command's default value.
-    let target = r"HKEY_LOCAL_MACHINE\SOFTWARE\Classes\steam\Shell\Open\Command";
-    if let Some(key) = open_key(RegistryHive::LocalMachine, target, KEY_READ, target)?
-        && let Some(command) = read_string_value(&key, None, target)?
-        && let Some(parent) = first_command_token(&command).and_then(|token| {
-            Path::new(&token)
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .map(|parent| parent.to_path_buf())
-        })
-        && parent.is_dir()
-    {
-        return Ok(Some(parent.to_string_lossy().into_owned()));
-    }
-    Ok(None)
+    shell_open_install_path()
+}
+
+/// The directory of the executable named by the
+/// `steam` shell-open command's default value, when
+/// that folder exists.
+fn shell_open_install_path() -> Result<Option<String>, PlatformError> {
+    let target = format!(r"HKEY_LOCAL_MACHINE\{}", shell_open_subpath());
+    let Some(key) = open_key(
+        RegistryHive::LocalMachine,
+        shell_open_subpath(),
+        KEY_READ,
+        &target,
+    )?
+    else {
+        return Ok(None);
+    };
+    let Some(command) = read_string_value(&key, None, &target)? else {
+        return Ok(None);
+    };
+    let parent = first_command_token(&command).and_then(|token| {
+        Path::new(&token)
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map(|parent| parent.to_path_buf())
+    });
+    Ok(parent.filter(|parent| parent.is_dir()).map(|parent| parent.to_string_lossy().into_owned()))
 }
 
 /// The first executable named by a command line: the
@@ -219,11 +289,9 @@ fn read_library(
             continue;
         };
         match read_game_manifest(&file, app_id, library) {
-            Ok((game, problem)) => {
+            Ok((game, game_problems)) => {
                 games.push(game);
-                if let Some(problem) = problem {
-                    problems.push(problem);
-                }
+                problems.extend(game_problems);
             }
             Err(err) => problems.push(err),
         }
@@ -244,44 +312,71 @@ fn appmanifest_app_id(file: &Path) -> Option<u32> {
         .flatten()
 }
 
+/// Whether `installdir` is a single folder name: no
+/// separators, no `..`, no drive letter, so joining
+/// it under `common\` can never escape that folder.
+pub(crate) fn is_single_folder_name(installdir: &str) -> bool {
+    let trimmed = installdir.trim();
+    let mut chars = trimmed.chars();
+    let starts_with_drive_letter = chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && chars.next() == Some(':');
+    !trimmed.is_empty()
+        && trimmed != "."
+        && trimmed != ".."
+        && !trimmed.contains(['\\', '/'])
+        && !starts_with_drive_letter
+}
+
+/// A bad size or an unsafe `installdir` is a problem
+/// for that field only: the game still lists.
 fn read_game_manifest(
     file: &Path,
     app_id: u32,
     steamapps: &Path,
-) -> Result<(SteamGameRecord, Option<PlatformError>), PlatformError> {
+) -> Result<(SteamGameRecord, Vec<PlatformError>), PlatformError> {
     let target = file.to_string_lossy().into_owned();
     let text = std::fs::read_to_string(file)
         .map_err(|_| PlatformError::new("read Steam game manifest", target.clone()))?;
     let manifest = parse_appmanifest(&text);
-    // A bad size is a problem for that field only: the
-    // game still lists, with its size unknown.
-    let (size_on_disk, size_problem) = match manifest.size_on_disk.as_deref() {
+    let mut problems: Vec<PlatformError> = Vec::new();
+    let size_on_disk = match manifest.size_on_disk.as_deref() {
         Some(raw) => match raw.trim().parse::<u64>() {
-            Ok(bytes) => (Some(bytes), None),
-            Err(_) => (
-                None,
-                Some(PlatformError::new("read Steam game size", target.clone())),
-            ),
+            Ok(bytes) => Some(bytes),
+            Err(_) => {
+                problems.push(PlatformError::new("read Steam game size", target.clone()));
+                None
+            }
         },
-        None => (None, None),
+        None => None,
     };
-    let install_dir = manifest.installdir.as_deref().and_then(|installdir| {
-        if installdir.trim().is_empty() {
-            return None;
-        }
-        let candidate = steamapps.join("common").join(installdir);
+    let installdir = manifest
+        .installdir
+        .as_deref()
+        .filter(|installdir| !installdir.trim().is_empty());
+    let mut valid_installdir = installdir;
+    if let Some(installdir) = installdir
+        && !is_single_folder_name(installdir)
+    {
+        problems.push(PlatformError::new(
+            "read Steam game installdir",
+            format!("{target} ({installdir:?} is not a single folder name)"),
+        ));
+        valid_installdir = None;
+    }
+    let install_dir = valid_installdir.and_then(|installdir| {
+        let candidate = steamapps.join("common").join(installdir.trim());
         candidate
             .is_dir()
             .then(|| candidate.to_string_lossy().into_owned())
     });
     // BCU falls back to the installdir name when the
     // manifest has no name, whether or not the folder
-    // exists.
-    let name = manifest.name.or_else(|| {
-        manifest
-            .installdir
-            .filter(|installdir| !installdir.trim().is_empty())
-    });
+    // exists, and only for a single folder name.
+    let name = manifest
+        .name
+        .or_else(|| valid_installdir.map(str::to_owned));
     Ok((
         SteamGameRecord {
             app_id,
@@ -289,7 +384,7 @@ fn read_game_manifest(
             size_on_disk,
             install_dir,
         },
-        size_problem,
+        problems,
     ))
 }
 

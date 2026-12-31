@@ -4,7 +4,10 @@
 //! creates; the registry lookup is covered by the
 //! read-only `real_steam_counts` test in `apps`.
 
-use crate::steam::{enumerate_steam_games, parse_appmanifest, parse_libraryfolders_vdf};
+use crate::steam::{
+    InstallPathChoice, enumerate_steam_games, is_single_folder_name, parse_appmanifest,
+    parse_libraryfolders_vdf, shell_open_subpath,
+};
 use crate::test_support::TempTree;
 use std::path::PathBuf;
 
@@ -25,6 +28,74 @@ fn manifest_with(name: &str, installdir: &str, size: &str) -> String {
     format!(
         "\"AppState\"\n{{\n\t\"appid\"\t\t\"42\"\n\t\"name\"\t\t\"{name}\"\n\t\"installdir\"\t\t\"{installdir}\"\n\t\"SizeOnDisk\"\t\t\"{size}\"\n}}\n"
     )
+}
+
+#[test]
+fn the_shell_open_fallback_opens_a_subpath_not_a_hive_name() {
+    assert_eq!(
+        shell_open_subpath(),
+        r"SOFTWARE\Classes\steam\Shell\Open\Command"
+    );
+    assert!(
+        !shell_open_subpath().contains("HKEY"),
+        "open_key already takes the hive; a hive name in the subpath never opens"
+    );
+}
+
+#[test]
+fn an_install_path_whose_folder_is_missing_is_a_problem_not_not_installed() {
+    let exists = |path: &str| path == r"C:\Steam";
+    assert_eq!(
+        crate::steam::choose_install_path(
+            &[Some(r"C:\Missing\Steam".to_owned())],
+            &exists
+        ),
+        InstallPathChoice::MissingFolder(r"C:\Missing\Steam".to_owned())
+    );
+    assert_eq!(
+        crate::steam::choose_install_path(
+            &[Some(r"C:\Missing\Steam".to_owned()), Some(r"C:\Steam".to_owned())],
+            &exists
+        ),
+        InstallPathChoice::Found(r"C:\Steam".to_owned()),
+        "a later key with an existing folder wins"
+    );
+    assert_eq!(
+        crate::steam::choose_install_path(&[None, Some("  ".to_owned())], &exists),
+        InstallPathChoice::NotFound
+    );
+}
+
+#[test]
+fn installdir_must_be_a_single_folder_name() {
+    assert!(is_single_folder_name("Counter-Strike"));
+    assert!(is_single_folder_name("Game 1"));
+    assert!(!is_single_folder_name(".."));
+    assert!(!is_single_folder_name("."));
+    assert!(!is_single_folder_name(""));
+    assert!(!is_single_folder_name(r"..\evil"));
+    assert!(!is_single_folder_name(r"a\b"));
+    assert!(!is_single_folder_name("a/b"));
+    assert!(!is_single_folder_name(r"C:\evil"));
+    assert!(!is_single_folder_name("C:evil"));
+}
+
+#[test]
+fn a_traversal_installdir_is_not_joined_under_common() {
+    let tree = TempTree::new();
+    tree.file(
+        r"Steam\steamapps\appmanifest_5.acf",
+        "\"AppState\"\n{\n\t\"name\"\t\t\"Escape\"\n\t\"installdir\"\t\t\"..\\..\\outside\"\n\t\"SizeOnDisk\"\t\t\"5\"\n}\n",
+    );
+    let result = enumerate_steam_games(&steam_root(&tree));
+    assert_eq!(result.games.len(), 1);
+    assert_eq!(result.games[0].install_dir, None);
+    assert_eq!(result.problems.len(), 1);
+    assert!(
+        result.problems[0].target.contains("appmanifest_5.acf"),
+        "an unsafe installdir is a problem: {:?}",
+        result.problems
+    );
 }
 
 #[test]
