@@ -355,12 +355,15 @@ Fixed from it:
    (`platform::msi_product_icon`). The real scan test now says
    why an icon is missing, without names.
 
-6. **Icons stored as PNG** (`platform::icon_frames`). On a
-   second PC, 18 icon files opened but
-   `PrivateExtractIconsW` gave nothing. COM is now started
-   first, and if that function still gives nothing, the
-   icon's own frames are read. A program is opened as data
-   only; none of its code runs.
+6. **Icons asked for too early.** Icons were requested as
+   soon as the registry had answered, before
+   `engine/details.rs` had found where MSI icons are, and
+   each app was asked for only once. A changed request is now
+   asked again, and an answer to an older one is ignored.
+   `platform::icon_frames`, which reads an icon's own frames
+   when `PrivateExtractIconsW` gives nothing, was written on
+   a wrong first guess. `real_installer_files_...` counts
+   whether it is ever needed; remove it if not.
 7. **Folders listed twice.** A vendor folder shared by
    several apps is a root of its own and was also searched
    as part of Program Files. Second PC: one repeated ID.

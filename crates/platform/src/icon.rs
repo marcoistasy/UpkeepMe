@@ -62,7 +62,7 @@ pub fn extract_icon(path: &str, index: i32, size: u32) -> Option<IconImage> {
     })
 }
 
-fn extract_with_windows(path: &str, index: i32, size: u32) -> Option<IconImage> {
+pub(crate) fn extract_with_windows(path: &str, index: i32, size: u32) -> Option<IconImage> {
     // The API takes a fixed 260-unit buffer that includes the
     // closing NUL, so a longer path has no icon here.
     let units: Vec<u16> = path.encode_utf16().collect();

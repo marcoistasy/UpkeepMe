@@ -74,11 +74,27 @@ fn real_installer_files_are_read_without_error() {
         .collect();
     let started = std::time::Instant::now();
     let files = msi_product_files(&codes, &|| false).expect("read the component list");
-    let icons = codes
+    let expand = |path: &str| {
+        let user = std::env::var("APPDATA").unwrap_or_default();
+        path.replace("%APPDATA%", &user)
+    };
+    let icons: Vec<String> = codes
         .iter()
-        .filter(|code| crate::msi_product_icon(code).is_some())
+        .filter_map(|code| crate::msi_product_icon(code))
+        .map(|path| expand(&path))
+        .collect();
+    let by_windows = icons
+        .iter()
+        .filter(|path| crate::icon::extract_with_windows(path, 0, 48).is_some())
         .count();
-    println!("real installer icons: {icons} of {} products", codes.len());
+    let in_all = icons
+        .iter()
+        .filter(|path| crate::extract_icon(path, 0, 48).is_some())
+        .count();
+    println!(
+        "real installer icons: {} named, {by_windows} read by Windows alone, {in_all} in all",
+        icons.len()
+    );
     println!(
         "real installer files took {:?}: {} products asked, {} with files, {} files",
         started.elapsed(),

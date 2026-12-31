@@ -41,7 +41,7 @@ enum Message {
     Details(HashMap<String, FoundDetails>),
     Source(AppSource, Result<ScanResult, String>),
     Size(String, Result<u64, String>),
-    Icon(Option<(String, IconImage)>),
+    Icon(Option<(IconJob, IconImage)>),
 }
 
 struct Source {
@@ -77,7 +77,9 @@ struct Coordinator {
     size_jobs: Arc<Mutex<VecDeque<SizeJob>>>,
     sizes_open: HashSet<String>,
     icon_jobs: Arc<Mutex<VecDeque<IconJob>>>,
-    icons_asked: HashSet<String>,
+    /// The last job made for each app. An app is asked for
+    /// again when more is known about it.
+    icons_asked: HashMap<String, IconJob>,
     icons_open: usize,
     icon_bytes: usize,
     last_background: Instant,
@@ -132,7 +134,7 @@ pub(super) fn run(
         size_jobs: Arc::default(),
         sizes_open: HashSet::new(),
         icon_jobs: Arc::default(),
-        icons_asked: HashSet::new(),
+        icons_asked: HashMap::new(),
         icons_open: 0,
         icon_bytes: 0,
         last_background: Instant::now(),
@@ -217,10 +219,14 @@ impl Coordinator {
             Message::Icon(icon) => {
                 self.icons_open = self.icons_open.saturating_sub(1);
                 self.last_background = Instant::now();
-                if let Some((id, image)) = icon {
+                // An answer to an older job must not replace the
+                // answer to a better one.
+                if let Some((job, image)) = icon
+                    && self.icons_asked.get(&job.id) == Some(&job)
+                {
                     self.icon_bytes += image.rgba.len();
                     if self.icon_bytes <= self.limits.icon_bytes {
-                        self.pending.icons.push((id, Arc::new(image)));
+                        self.pending.icons.push((job.id, Arc::new(image)));
                         self.changed = true;
                     } else {
                         // Full. The remaining rows show a letter.

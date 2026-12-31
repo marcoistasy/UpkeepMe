@@ -130,9 +130,12 @@ impl Coordinator {
             let mut wanted: Vec<_> = self.list.merged().iter().collect();
             wanted.sort_by_key(|app| app.system_component || app.is_update);
             for app in wanted {
+                // The place of an icon may only be found after the
+                // first look, so a changed job is looked at again.
                 if let Some(job) = IconJob::for_app(app)
-                    && self.icons_asked.insert(job.id.clone())
+                    && self.icons_asked.get(&job.id) != Some(&job)
                 {
+                    self.icons_asked.insert(job.id.clone(), job.clone());
                     jobs.push_back(job);
                     added += 1;
                 }
@@ -148,7 +151,7 @@ impl Coordinator {
                     let icon = catch_unwind(AssertUnwindSafe(|| icons.load(&job)))
                         .ok()
                         .flatten()
-                        .map(|image| (job.id, image));
+                        .map(|image| (job, image));
                     if sender.send(Message::Icon(icon)).is_err() {
                         return;
                     }

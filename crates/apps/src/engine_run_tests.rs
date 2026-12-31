@@ -639,3 +639,59 @@ fn a_bug_in_the_details_costs_only_the_details() {
         Some(ScanOutcome::Complete)
     );
 }
+
+#[test]
+fn an_icon_is_asked_for_again_once_its_place_is_known() {
+    // The registry answers first, with no icon. The details name
+    // one later, as for most apps from Windows Installer.
+    let door = Arc::new(Door::default());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let mut inputs = inputs();
+    inputs.registry = found(vec![
+        registry_app("a", "Alpha", None),
+        registry_app("b", "Beta", None),
+    ]);
+    inputs.store = found(Vec::new());
+    inputs.features = found(Vec::new());
+    inputs.folders = Arc::new(|_, _| ScanResult::default());
+    let details_door = Arc::clone(&door);
+    inputs.details = Arc::new(move |apps, _| {
+        details_door.wait();
+        let details = crate::engine::details::FoundDetails {
+            icon_source: Some(r"C:\late.ico".to_owned()),
+            ..Default::default()
+        };
+        [(apps[0].id.clone(), details)].into()
+    });
+    inputs.icons = {
+        let (door, asked) = (Arc::clone(&door), Arc::clone(&asked));
+        Arc::new(FakeIcons(move |job: &IconJob| {
+            asked.lock().expect("list").push(job.name.clone());
+            if asked.lock().expect("list").len() == 2 {
+                // Both were asked for before the details exist.
+                door.open();
+            }
+            job.icon_source.as_ref().map(|_| IconImage {
+                width: 1,
+                height: 1,
+                rgba: vec![0; 4],
+            })
+        }))
+    };
+    let updates = scan(
+        inputs,
+        ScanLimits {
+            folders: Duration::from_secs(10),
+            ..quick_limits()
+        },
+    );
+    let icons: Vec<&str> = updates
+        .iter()
+        .flat_map(|update| &update.icons)
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(icons.len(), 1, "{icons:?}");
+    let mut asked = asked.lock().expect("list").clone();
+    asked.sort();
+    assert_eq!(asked, ["Alpha", "Alpha", "Beta"], "only what changed");
+}
