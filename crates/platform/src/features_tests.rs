@@ -35,7 +35,7 @@ fn wbem_locator_and_namespace_are_the_windows_crate_values() {
     // windows-0.62.2/src/Windows/Win32/System/Wmi/mod.rs.
     assert_eq!(
         windows::Win32::System::Wmi::WbemLocator,
-        windows::core::GUID::from_u128(0x4590_f811_1d3a_11d0_891f_00aa004b2e24),
+        windows::core::GUID::from_u128(0x4590_f811_1d3a_11d0_891f_00aa_004b_2e24),
         "4590F811-1D3A-11D0-891F-00AA004B2E24"
     );
     assert_eq!(WBEM_NAMESPACE, r"ROOT\CIMV2");

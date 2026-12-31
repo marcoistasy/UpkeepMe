@@ -2,11 +2,14 @@
 
 ## Current phase
 
-Phase 3: Finding apps, steps 3e and 3f done.
-Step 3e added Steam, Scoop, Chocolatey and Windows
-Features (one commit per source); step 3f added the
-unregistered-app directory scan. Step 3g (running
-the scan, sizes, icons and cache) is next. Phase 2 is approved by the user
+Phase 3: Finding apps, steps 3e and 3f done, plus
+the outside-review fixes for steps 3d to 3f (one
+commit per fix, see below). Step 3e added Steam,
+Scoop, Chocolatey and Windows Features (one commit
+per source); step 3f added the unregistered-app
+directory scan. Step 3g (running the scan, sizes,
+icons and cache) is next; do not start it until
+asked. Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
 approved. Steps 2a (file wrappers
@@ -26,6 +29,135 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Outside review fixes: steps 3d to 3f
+
+One commit per fix, each test written first and
+shown failing before its fix (compile failure,
+assertion or panic). Items 1 to 6 were also broken
+on purpose after fixing, confirmed failing, and
+restored. Step 3g was not started.
+
+1. **Folder scan (`crates/apps/src/directory.rs`).**
+   `icon_directory` cut unquoted paths at the first
+   space; it now takes quoted and unquoted paths
+   whole, strips a trailing `,0` / `,-101`, and
+   expands `%NAME%` variables (unknown names left
+   as written). `GetDirectoriesToSkip`'s guard is
+   ported: a skip candidate that is a scan root or
+   above one is dropped, so an app installed in
+   `C:\Program Files` or `C:\` no longer skips every
+   folder. Mutation: removing the guard failed both
+   root tests. Tests cover `C:\Program Files\Foo\foo.exe,0`,
+   quoted and unquoted spaced paths, variables, and
+   roots with an unregistered sibling still found.
+2. **Windows Features (`platform::features`).** The
+   WbemLocator CLSID was wrong (now the windows
+   crate's `WbemLocator`, 4590F811-1D3A-11D0-891F-
+   00AA004B2E24), the namespace was `ROOT\DEFAULT`
+   (now `ROOT\CIMV2`), and `CoSetProxyBlanket` with
+   impersonation is called on the services object.
+   The `real_windows_features_counts` assertion
+   inverted when the query succeeded and was
+   corrected. Every "this PC has no WMI" claim was
+   deleted: an independent `Get-CimInstance
+   Win32_OptionalFeature` showed 91 features, 12
+   enabled, before the fix. Mutation: reverting the
+   namespace failed the strengthened live test.
+   Live query now lists 90 features, 12 enabled
+   (one `InstallState` 3 row skipped, as BCU
+   skips it); `Win32_System_Rpc` was enabled for
+   the blanket constants.
+3. **Store names.** `extract_from_pri` now stops
+   at the first NUL (`pri_text_from_buffer`, tested);
+   an unresolved manifest name falls back to
+   `package.DisplayName()` before the package name,
+   and a publisher is never `ms-resource:` text
+   (platform drops it, `apps` marks it unknown).
+   Mutation: dropping the NUL stop failed the
+   pri-text test. The real Store test now asserts
+   no name or publisher contains a control
+   character, is over 256 characters, or shows
+   `ms-resource:` text.
+4. **Never unlock.** `merge_pair` ORs
+   `protected_never_unlock` and
+   `external_content_unknown` (decision recorded
+   in `merge.rs`: OR for both, like `protected`; a
+   non-Store entry's `false` is not evidence about
+   a Store manifest, so AND would erase "cannot
+   tell" whenever anything merged). Both are in
+   the randomised test. The `merge.rs` module docs
+   now list every `App` field and how merging
+   treats it. Mutation: dropping the ORs failed
+   the direct test.
+5. **Links.** `scan_directory`'s subfolder loop
+   used `path.is_dir()` (follows links) and the bin
+   loop used `exe.is_file()`; both now use
+   no-follow metadata. Tests: junctions at level
+   1 (existing), level 2, as a `bin` folder, and
+   inside a `bin` folder. Mutation: restoring
+   `is_dir()` failed the level-2 and bin tests.
+6. **Unregistered details.** A folder directly
+   inside a scan root (level 1) has no publisher;
+   the publisher comes from the parent only when the
+   parent is not a scan root. Bin-style names match
+   by beginning: a listed name followed by a
+   separator or digit (`app-1.2.3`, `app2`) is
+   bin-style, so `Squirrel\app-1.2.3` is named
+   Squirrel; `WinRAR` and `AppName` stay normal.
+   Mutation: exact-match only failed the Squirrel
+   test. One pre-existing expectation (level-1
+   publisher) was corrected, not weakened.
+7. **Steam.** The shell-open fallback passed
+   `HKEY_LOCAL_MACHINE\` inside the subkey path;
+   it now opens the subpath under the hive. An
+   `InstallPath` whose folder is missing is a
+   problem, not "not installed" (shell fallback
+   tried first). `installdir` must be a single
+   folder name: `..`, separators and drive
+   letters are refused and reported.
+8. **Other sources.** Chocolatey: `lib\chocolatey\
+   chocolatey.nuspec` merges into Chocolatey
+   itself, keeping its version. Scoop: an app
+   folder named `scoop` is skipped, UTF-8 BOMs
+   are accepted in JSON, `root_from_shim` tries
+   `scoop.ps1` when `scoop.cmd` is missing, and
+   `expand_env_with` no longer repeats the text
+   before an unknown variable. Store:
+   `icon_source` is threaded from the platform
+   record through `StorePackage` to the app.
+9. **IDs.** `ids_tests` joins every fake source
+   and asserts no two apps share an ID. Mutation:
+   giving the Steam client the Scoop ID failed it.
+10. **Tidy (last fix commit).** `store_manifest.rs`
+    and `chocolatey.rs` share one XML reader in
+    `platform::xml`; `apps/src/lib.rs` (896 lines)
+    split into `types.rs`, `helpers.rs`,
+    `scan_registry.rs`, `scan_store.rs` and
+    `scan_other.rs` with no behaviour change.
+
+**Real counts, no names** (independent read-only
+PowerShell where one exists):
+
+| Source | UpkeepMe | PowerShell |
+|---|---|---|
+| Registry entries | 177 keys, 150 apps after dropping bare keys (177 read, 0 problems) | 177 subkeys (55 + 107 + 15 + 0) |
+| Store packages | 92 listed by the platform scan (46 listed, 46 hidden by the apps scan) | 135 `Get-AppxPackage` (all types) |
+| Enabled Windows Features | 12 of 90 listed | 12 of 91 |
+| Unregistered folders | 20 apps from 4 roots | no equivalent command |
+
+Differences: the 27 registry keys not in the app
+count are bare keys (no name, publisher or command)
+dropped by design; PowerShell's Store list includes
+framework, resource and bundle packages, which the
+`PackageTypes.Main` scan excludes; the one
+unlisted feature has `InstallState` 3, skipped by
+BCU's mapping. Directory first level: 62 looked at,
+17 skipped for a registered app, 30 skipped as
+system folders, 3 links, 0 unreadable roots.
+`scripts/ci.ps1` passes completely: 62 app, 83
+apps, 101 platform, 185 safety, 71
+`upkeepme-core` tests.
 
 ## Step 3f: unregistered apps on disk
 
@@ -75,9 +207,10 @@ beside `Foobar`, `bin` as a subfolder and as a
 candidate, language folders and `7z.exe`, an
 unreadable folder (live `icacls` denial, skipped
 when the machine refuses), cancellation, both
-extra-root rules, and merging last. Real scan:
-4 roots, 0 apps, 0 problems in about 33 ms on this
-PC. `scripts/ci.ps1` passes completely (62 app, 69
+extra-root rules, and merging last. Real scan
+then found 0 apps; the outside-review pass
+above fixed the icon parsing and root guard, and
+the same scan now finds 20 apps. `scripts/ci.ps1` passes completely (62 app, 69
 apps, 88 platform, 185 safety, 70 `upkeepme-core`
 tests). Not built here: the scan orchestration,
 sizes and cache (step 3g).
