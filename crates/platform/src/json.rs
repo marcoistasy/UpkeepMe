@@ -303,6 +303,9 @@ fn utf8_width(first: u8) -> usize {
 /// Parse a whole JSON document. Anything after the value,
 /// or anything malformed, is an error.
 pub fn parse_json(text: &str) -> Result<JsonValue, String> {
+    // Scoop writes some JSON files with a UTF-8 byte
+    // order mark; it is not part of the document.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut parser = Parser {
         bytes: text.as_bytes(),
         pos: 0,

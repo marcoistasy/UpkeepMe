@@ -148,12 +148,20 @@ fn join_str(base: &str, part: &str) -> String {
 /// `TrySetScoopRootFromShim`, without starting anything.
 fn root_from_shim(path_entries: &[String]) -> Option<String> {
     for executable in ["scoop.cmd", "scoop.ps1"] {
-        let found = path_entries.iter().find_map(|entry| {
+        // A missing `scoop.cmd` must not stop the search:
+        // `scoop.ps1` is tried next.
+        let Some(found) = path_entries.iter().find_map(|entry| {
             let candidate = Path::new(entry).join(executable);
             candidate.is_file().then_some(candidate)
-        })?;
-        let shims = found.parent()?;
-        let root = shims.parent()?;
+        }) else {
+            continue;
+        };
+        let Some(shims) = found.parent() else {
+            continue;
+        };
+        let Some(root) = shims.parent() else {
+            continue;
+        };
         let script = if executable.eq_ignore_ascii_case("scoop.ps1") {
             found.to_path_buf()
         } else {
@@ -225,7 +233,7 @@ fn config_overrides(
     None
 }
 
-fn expand_env_with(text: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
+pub(crate) fn expand_env_with(text: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find('%') {
@@ -237,7 +245,10 @@ fn expand_env_with(text: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Strin
         let name = &rest[start + 1..start + 1 + end];
         match lookup(name) {
             Some(value) => out.push_str(&value),
-            None => out.push_str(&rest[..start + 1 + end + 1]),
+            // Only the `%NAME%` itself is kept as
+            // written; the prefix before it was
+            // already pushed above.
+            None => out.push_str(&rest[start..start + 1 + end + 1]),
         }
         rest = &rest[start + 1 + end + 1..];
     }
@@ -281,6 +292,11 @@ fn read_root_apps(
     dirs.into_iter()
         .filter_map(|dir| {
             let name = dir.file_name()?.to_str()?.to_owned();
+            // `scoop export` does not list Scoop itself
+            // as an app; Scoop has its own entry.
+            if name.eq_ignore_ascii_case("scoop") {
+                return None;
+            }
             let manifest = dir.join("current").join("manifest.json");
             let mut version = None;
             let mut homepage = None;

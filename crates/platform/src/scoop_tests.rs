@@ -4,7 +4,7 @@
 //! Everything inside a temporary folder tree; no
 //! environment variable of the real process is touched.
 
-use crate::scoop::enumerate_scoop_from;
+use crate::scoop::{enumerate_scoop_from, expand_env_with};
 use crate::test_support::TempTree;
 use std::path::PathBuf;
 
@@ -159,6 +159,81 @@ fn config_json_root_path_overrides_the_environment_root() {
     assert!(result.installed);
     assert_eq!(result.apps.len(), 1);
     assert_eq!(result.apps[0].version.as_deref(), Some("3"));
+}
+
+#[test]
+fn an_app_folder_named_scoop_is_skipped_like_scoop_export() {
+    let tree = TempTree::new();
+    make_installed(&tree, r"Profile\scoop");
+    tree.file(
+        r"Profile\scoop\apps\scoop\current\manifest.json",
+        r#"{"version": "9"}"#,
+    );
+    tree.file(
+        r"Profile\scoop\apps\acme\current\manifest.json",
+        r#"{"version": "1"}"#,
+    );
+    let result = enumerate(&tree);
+    assert!(result.installed);
+    assert_eq!(
+        result.apps.iter().map(|app| app.name.as_str()).collect::<Vec<_>>(),
+        vec!["acme"]
+    );
+    assert!(result.problems.is_empty());
+}
+
+#[test]
+fn a_utf8_byte_order_mark_in_a_manifest_is_accepted() {
+    let tree = TempTree::new();
+    make_installed(&tree, r"Profile\scoop");
+    tree.file(
+        r"Profile\scoop\apps\acme\current\manifest.json",
+        "\u{feff}{\"version\": \"1.2.3\"}",
+    );
+    let result = enumerate(&tree);
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(result.apps[0].version.as_deref(), Some("1.2.3"));
+    assert!(result.problems.is_empty());
+}
+
+#[test]
+fn a_missing_scoop_cmd_shim_still_tries_scoop_ps1() {
+    let tree = TempTree::new();
+    make_installed(&tree, r"Custom\scoop");
+    tree.file(
+        r"Custom\scoop\apps\acme\current\manifest.json",
+        r#"{"version": "7"}"#,
+    );
+    let profile = as_str(&joined(&tree, "Profile"));
+    let program_data = as_str(&joined(&tree, "ProgramData"));
+    let shims = as_str(&joined(&tree, r"Custom\scoop\shims"));
+    let result = enumerate_scoop_from(
+        &profile,
+        Some(&program_data),
+        None,
+        None,
+        &[shims],
+        &no_env,
+    );
+    assert!(result.installed);
+    assert_eq!(
+        result.user_root.as_deref(),
+        Some(as_str(&joined(&tree, r"Custom\scoop")).as_str())
+    );
+    assert_eq!(result.apps.len(), 1);
+    assert_eq!(result.apps[0].version.as_deref(), Some("7"));
+}
+
+#[test]
+fn expand_env_with_keeps_an_unknown_variable_as_written() {
+    let lookup = |name: &str| match name {
+        "HOME" => Some(r"C:\Users\tester".to_owned()),
+        _ => None,
+    };
+    assert_eq!(
+        expand_env_with(r"pre%UNKNOWN%post%HOME%end", &lookup),
+        r"pre%UNKNOWN%postC:\Users\testerend"
+    );
 }
 
 #[test]
