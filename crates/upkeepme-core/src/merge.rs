@@ -88,18 +88,103 @@ fn rating_id(app: &App) -> Option<&str> {
         .filter(|prefix| !prefix.is_empty())
 }
 
-/// The directory of the uninstaller named by `command`,
-/// as BCU's `UninstallerLocation` derives it from the
-/// parsed file name.
-fn uninstaller_directory(command: Option<&str>) -> Option<String> {
+/// The full directory of the uninstaller named by
+/// `command`, as BCU's `UninstallerLocation` derives
+/// it from the parsed file name. An unquoted path with
+/// spaces (`C:\Games\Foo Bar\un.exe`) is taken whole:
+/// a word after a space joins the path only when it
+/// continues it with a separator, so a switch such as
+/// `/S` ends the path.
+pub(crate) fn uninstaller_directory(command: Option<&str>) -> Option<String> {
     let command = command?.trim();
-    let file = if let Some(rest) = command.strip_prefix('"') {
-        rest.split('"').next().unwrap_or("")
+    let file: String = if let Some(rest) = command.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("").to_owned()
     } else {
-        command.split_whitespace().next().unwrap_or("")
+        let mut words = command.split_whitespace();
+        let mut file = words.next().unwrap_or("").to_owned();
+        for word in words {
+            if word.starts_with(['/', '-']) || is_drive_start_word(word) {
+                break;
+            }
+            if word.contains(['\\', '/']) {
+                file.push(' ');
+                file.push_str(word);
+            } else {
+                break;
+            }
+        }
+        file
     };
-    let directory = file.rsplit(['\\', '/']).nth(1)?;
-    (!directory.is_empty()).then(|| directory.to_owned())
+    let cut = file.rfind(['\\', '/'])?;
+    (cut > 0).then(|| file[..cut].to_owned()).filter(|d| !d.is_empty())
+}
+
+fn is_drive_start_word(word: &str) -> bool {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && chars.next() == Some(':')
+        && chars.next().is_some_and(|next| matches!(next, '\\' | '/'))
+}
+
+/// The whole segments of a path, ignoring separators,
+/// quotes and spaces at either end.
+fn path_segments(path: &str) -> Vec<&str> {
+    path.trim_matches(|c| matches!(c, '\\' | '/' | '"' | ' '))
+        .split(['\\', '/'])
+        .filter(|segment| !segment.is_empty())
+        .collect()
+}
+
+/// Whether `path` is `prefix` itself or below it, comparing
+/// whole segments case-insensitively: `C:\Games\Foo` is
+/// at or below `C:\Games`, but not below `C:\Games\Foobar`
+/// or above it. BCU's substring `Contains`/`StartsWith`
+/// checks do not do this; see `docs/PARITY.md`.
+fn path_is_at_or_below(path: &str, prefix: &str) -> bool {
+    let path = path_segments(path);
+    let prefix = path_segments(prefix);
+    !prefix.is_empty()
+        && prefix.len() <= path.len()
+        && prefix
+            .iter()
+            .zip(&path)
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+}
+
+/// Whether `command` names `folder` as a whole path part:
+/// the folder appears in the command, followed by a
+/// separator, quote or whitespace, never by another
+/// name character, so `C:\Games\Foo` does not occur in
+/// `C:\Games\Foobar\un.exe`.
+fn command_contains_folder(command: &str, folder: &str) -> bool {
+    let command = command.to_lowercase();
+    let folder = folder
+        .trim_matches(|c| matches!(c, '\\' | '/' | '"' | ' '))
+        .to_lowercase();
+    if folder.is_empty() {
+        return false;
+    }
+    let mut start = 0;
+    while let Some(offset) = command[start..].find(&folder) {
+        let at = start + offset;
+        let before_ok = at == 0
+            || matches!(
+                command[..at].chars().last(),
+                Some('"') | Some(' ') | Some('\t') | Some('=') | Some('(') | Some(';')
+            );
+        let after = command[at + folder.len()..].chars().next();
+        let after_ok = matches!(
+            after,
+            None | Some('\\') | Some('/') | Some('"') | Some(' ') | Some('\t') | Some(',')
+        );
+        if before_ok && after_ok {
+            return true;
+        }
+        start = at + 1;
+    }
+    false
 }
 
 /// BCU's `CompareDates`: `None` (unsure) when either date
@@ -211,18 +296,14 @@ pub fn related_score(base: &App, other: &App) -> Option<i32> {
     }
     if other.not_registered
         && let (Some(base_command), Some(other_folder)) = (base_command, other_folder)
-        && base_command
-            .to_lowercase()
-            .contains(&other_folder.to_lowercase())
+        && command_contains_folder(base_command, other_folder)
     {
         return Some(100);
     }
     if other.not_registered
         && let (Some(directory), Some(other_folder)) =
             (uninstaller_directory(base_command), other_folder)
-        && directory
-            .to_lowercase()
-            .starts_with(&other_folder.to_lowercase())
+        && path_is_at_or_below(&directory, other_folder)
     {
         return Some(100);
     }
@@ -238,11 +319,7 @@ pub fn related_score(base: &App, other: &App) -> Option<i32> {
             -8,
             0,
             -3,
-            Some(
-                base_folder
-                    .to_lowercase()
-                    .contains(&other_folder.to_lowercase()),
-            ),
+            Some(path_is_at_or_below(base_folder, other_folder)),
         );
     }
     let architecture = match (&base.architecture, &other.architecture) {

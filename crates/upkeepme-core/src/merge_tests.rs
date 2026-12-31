@@ -8,7 +8,7 @@ use crate::app::{
 };
 use crate::merge::{
     are_related, merge_into_base, merge_registry_entries, paths_equal, registry_entries_match,
-    related_score, strip_string_from_version_number,
+    related_score, strip_string_from_version_number, uninstaller_directory,
 };
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -177,6 +177,97 @@ fn a_full_merge_with_non_english_names_works() {
     );
     assert!(are_related(&base, &incoming));
     assert_eq!(merge_into_base(vec![base], vec![incoming]).len(), 1);
+}
+
+#[test]
+fn uninstaller_directory_returns_the_full_directory_including_spaced_paths() {
+    assert_eq!(
+        uninstaller_directory(Some(r#""C:\Games\Foo\un.exe" /S"#)),
+        Some(r"C:\Games\Foo".to_owned())
+    );
+    assert_eq!(
+        uninstaller_directory(Some(r"C:\Games\Foo\un.exe /S")),
+        Some(r"C:\Games\Foo".to_owned())
+    );
+    assert_eq!(
+        uninstaller_directory(Some(r"C:\Games\Foo Bar\un.exe /S")),
+        Some(r"C:\Games\Foo Bar".to_owned())
+    );
+    assert_eq!(
+        uninstaller_directory(Some(r"C:\Games\Foobar\un.exe")),
+        Some(r"C:\Games\Foobar".to_owned())
+    );
+    assert_eq!(uninstaller_directory(Some("un.exe")), None);
+    assert_eq!(uninstaller_directory(None), None);
+}
+
+#[test]
+fn orphan_folder_checks_compare_whole_path_parts() {
+    let orphan = |folder: &str| {
+        let mut entry = package("Contoso.Game_1.0.0.0_x64__abc", "Game", Some(folder));
+        entry.not_registered = true;
+        entry
+    };
+    let base_with = |command: &str| {
+        app(
+            RegistryView::View64,
+            "{GAME}",
+            Some("Game"),
+            None,
+            None,
+            None,
+            Some(command),
+        )
+    };
+    // Exact folder, quoted or not.
+    assert_eq!(
+        related_score(&base_with(r"C:\Games\Foo\un.exe"), &orphan(r"C:\Games\Foo")),
+        Some(100)
+    );
+    assert_eq!(
+        related_score(
+            &base_with(r#""C:\Games\Foo\un.exe" /S"#),
+            &orphan(r"C:\Games\Foo")
+        ),
+        Some(100)
+    );
+    // A folder that is only a prefix of a longer name
+    // must not match.
+    assert_ne!(
+        related_score(&base_with(r"C:\Games\Foobar\un.exe"), &orphan(r"C:\Games\Foo")),
+        Some(100)
+    );
+    assert_ne!(
+        related_score(
+            &base_with(r#""C:\Games\Foobar\un.exe" /S"#),
+            &orphan(r"C:\Games\Foo")
+        ),
+        Some(100)
+    );
+    // A spaced folder, unquoted, matches its full path.
+    assert_eq!(
+        related_score(
+            &base_with(r"C:\Games\Foo Bar\un.exe /S"),
+            &orphan(r"C:\Games\Foo Bar")
+        ),
+        Some(100)
+    );
+    assert_eq!(
+        merge_into_base(
+            vec![base_with(r"C:\Games\Foo Bar\un.exe /S")],
+            vec![orphan(r"C:\Games\Foo Bar")],
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        merge_into_base(
+            vec![base_with(r"C:\Games\Foobar\un.exe")],
+            vec![orphan(r"C:\Games\Foo")],
+        )
+        .len(),
+        2
+    );
 }
 
 #[test]

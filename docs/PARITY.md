@@ -48,7 +48,16 @@ test printing counts per location (55/107/14/14 on this
 PC). Step 3c added duplicate merging in
 `upkeepme-core` (`merge_registry_entries` with Mole's
 rules, `merge_into_base` with BCU's scoring, Sift4 and
-version stripping), tested with 1,000 entries. Demo
+version stripping), tested with 1,000 entries. Difference
+from BCU, fixed in the outside-review pass: BCU's
+`ApplicationEntryTools` compares folders with substring
+`Contains`/`StartsWith`, so `C:\Games\Foo` matches
+`C:\Games\Foobar\un.exe`; here every folder
+`contains`/`starts with` check in `related_score`
+compares whole path segments, and `uninstaller_directory`
+returns the full directory (including unquoted paths
+with spaces) instead of only the last folder's name.
+Demo
 data is still unchanged, and the merge is not wired
 into a scan until the other scanners land.
 
