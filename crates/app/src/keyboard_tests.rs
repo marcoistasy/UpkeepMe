@@ -458,6 +458,32 @@ fn ticking_to_finished_needs_no_mouse() {
     assert_eq!(ticked(&app), before - 1, "Space unticks a leftover");
 }
 
+/// Export in demo mode says it is not available, by mouse and
+/// by keyboard, and never opens a dialog.
+#[test]
+fn export_in_demo_says_it_is_not_available_by_mouse_and_keyboard() {
+    let app = App::start();
+    assert!(app.window.get_export_enabled());
+    let button = ElementHandle::find_by_accessible_label(&app.window, "Export list")
+        .next()
+        .expect("the Export list button");
+    app.click(&button);
+    assert_eq!(
+        app.window.get_export_note().as_str(),
+        "Export is not available in demo mode."
+    );
+    app.window.set_export_note("".into());
+    // Tab from the page: search, Filter, Scan again, Export.
+    for _ in 0..4 {
+        app.press(Key::Tab);
+    }
+    app.press(Key::Return);
+    assert_eq!(
+        app.window.get_export_note().as_str(),
+        "Export is not available in demo mode."
+    );
+}
+
 /// Layers must sit inside the window, not collapse or slide off it.
 #[test]
 fn the_menu_and_review_are_drawn_inside_the_window() {

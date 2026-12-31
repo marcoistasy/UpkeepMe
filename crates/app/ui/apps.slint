@@ -365,6 +365,8 @@ export component AppsPage {
     in property <string> selected-summary: "";
     in property <int> hidden-count: 0;
     in property <string> details-note: "";
+    in property <bool> export-enabled: true;
+    in property <string> export-note: "";
     in property <bool> filter-active: false;
 
     in-out property <string> search-text: "";
@@ -383,6 +385,7 @@ export component AppsPage {
     in-out property <bool> filter-quiet: false;
 
     callback rescan-requested();
+    callback export-requested();
     callback toggle-filter-menu();
     callback sort-requested(int);
     callback toggle-requested(int);
@@ -620,6 +623,13 @@ export component AppsPage {
                     control-height: Theme.min-touch;
                     clicked => { root.rescan-requested(); }
                 }
+
+                Button {
+                    text: "Export list";
+                    control-height: Theme.min-touch;
+                    enabled: root.export-enabled;
+                    clicked => { root.export-requested(); }
+                }
             }
 
             HorizontalLayout {
@@ -632,6 +642,12 @@ export component AppsPage {
                     text: root.selected-summary;
                     role: 1;
                     horizontal-stretch: 1;
+                }
+
+                if root.export-note != "" : Label {
+                    text: root.export-note;
+                    role: 1;
+                    label-color: Theme.muted;
                 }
 
                 Label {

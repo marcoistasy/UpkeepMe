@@ -388,6 +388,9 @@ fn wire_apps(window: &MainWindow, demo: &Shared) {
         d.apps.on_rescan_requested(w);
         d.push_figures(w);
     });
+    on!(window, demo, on_export_requested, |d, w| d
+        .apps
+        .on_export(w));
     on!(window, demo, on_filter_changed, |d, w| d
         .apps
         .on_filter_changed(w));

@@ -25,8 +25,8 @@
 //! `review_run` refuses. A failed source keeps the other rows
 //! and is named in plain words, a cancelled scan keeps the rows
 //! found so far and says the list is incomplete, and unknown
-//! sizes are left out of the totals. Export and screenshots
-//! are still not done.
+//! sizes are left out of the totals. Export writes the visible
+//! live rows through `safety`, and says when it is incomplete.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -43,11 +43,13 @@ use upkeepme_core::demo::format_size;
 use crate::AppRecord;
 use crate::MainWindow;
 use crate::apps_model::{Filters, List};
+use crate::export::{self, DialogOutcome, ExportFormat, SaveDialog};
 use crate::records::{entry_from_app, entry_from_cached, pixels_from, record};
 
 pub struct RealApps {
     engine: Arc<ScanEngine>,
     window: slint::Weak<MainWindow>,
+    dialog: Arc<dyn SaveDialog>,
     state: Mutex<AppsState>,
     /// Updates the sink queued when no event loop is running
     /// (headless tests). The UI thread drains them with the
@@ -99,6 +101,17 @@ impl RealApps {
     /// for tests. The engine and the wiring are the same
     /// ones the app uses; only the inputs are invented.
     pub fn with_engine(window: &MainWindow, engine: ScanEngine) -> Arc<Self> {
+        Self::with_engine_and_dialog(window, engine, export::default_dialog())
+    }
+
+    /// Builds the real page with a dialog of the caller's
+    /// choosing, for export tests. The dialog never opens a
+    /// real prompt in tests.
+    pub fn with_engine_and_dialog(
+        window: &MainWindow,
+        engine: ScanEngine,
+        dialog: Arc<dyn SaveDialog>,
+    ) -> Arc<Self> {
         // One model, installed once, updated in place. `VecModel`
         // is not `Send`, so it lives in the window and `refresh`
         // reaches it on the UI thread, never across threads.
@@ -108,6 +121,7 @@ impl RealApps {
         let apps = Arc::new(Self {
             engine: Arc::new(engine),
             window: window.as_weak(),
+            dialog,
             state: Mutex::new(AppsState {
                 list: List::new(),
                 live: Vec::new(),
@@ -128,6 +142,77 @@ impl RealApps {
     fn start_scan(self: &Arc<Self>) {
         self.engine
             .start(sink_for(self.window.clone(), Arc::clone(self)));
+    }
+
+    /// Export the visible live rows. Does nothing while the
+    /// scan is still running, and nothing at all when the
+    /// dialog is cancelled. A failed source or a stopped
+    /// scan makes the saved note say the export is
+    /// incomplete.
+    pub fn on_export(&self, window: &MainWindow) {
+        let (apps, incomplete) = {
+            let state = lock(&self.state);
+            let Some(outcome) = state.outcome else {
+                return;
+            };
+            let visible = state
+                .list
+                .visible(window.get_search_text().as_str(), &filters(window));
+            let visible_ids: Vec<&str> = visible
+                .iter()
+                .filter_map(|&index| state.list.entry_at(index).map(|entry| entry.id.as_str()))
+                .collect();
+            let apps: Vec<App> = export::live_in_order(&state.live, &visible_ids)
+                .into_iter()
+                .cloned()
+                .collect();
+            let incomplete = if outcome == ScanOutcome::Cancelled {
+                Some("The scan was stopped early, so the export is incomplete.".to_owned())
+            } else {
+                let failed: Vec<AppSource> = state
+                    .sources
+                    .iter()
+                    .filter(|(_, state)| matches!(state, SourceState::Failed(_)))
+                    .map(|(source, _)| *source)
+                    .collect();
+                if failed.is_empty() {
+                    None
+                } else {
+                    Some(format!(
+                        "Some sources did not answer ({}), so the export is incomplete.",
+                        source_names(&failed)
+                    ))
+                }
+            };
+            (apps, incomplete)
+        };
+        match self
+            .dialog
+            .choose(window, ExportFormat::Csv.default_file_name())
+        {
+            DialogOutcome::Cancelled => {}
+            DialogOutcome::Failed => {
+                window.set_export_note("The save dialog could not open. Try again.".into());
+            }
+            DialogOutcome::Chosen { path, format } => {
+                let bytes = export::render(format, &apps);
+                match safety::write_export_file(&path, &bytes) {
+                    Ok(()) => {
+                        let count = apps.len();
+                        let mut note =
+                            format!("Saved {count} {}.", if count == 1 { "app" } else { "apps" });
+                        if let Some(incomplete) = incomplete {
+                            note.push(' ');
+                            note.push_str(&incomplete);
+                        }
+                        window.set_export_note(note.into());
+                    }
+                    Err(err) => {
+                        window.set_export_note(export::write_failure_note(&err).into());
+                    }
+                }
+            }
+        }
     }
 
     /// Starts a new scan. The engine's `start` cancels any
@@ -281,6 +366,7 @@ impl RealApps {
             .count();
         let (scan_state, scan_message) = scan_view(&state, visible.len());
         let total = state.list.countable(filters.system);
+        let scan_finished = state.outcome.is_some();
         drop(state);
         window.set_cursor_index(position);
         window.set_cursor_id(id);
@@ -289,6 +375,8 @@ impl RealApps {
         window.set_selected_count(count as i32);
         window.set_hidden_count(hidden as i32);
         window.set_filter_active(filters != Filters::default());
+        // Export stays disabled until the scan finishes.
+        window.set_export_enabled(scan_finished);
         window.set_scan_state(scan_state);
         window.set_scan_message(scan_message.into());
         push_rows(window, rows);
@@ -523,6 +611,7 @@ pub fn wire(window: &MainWindow, apps: Arc<RealApps>) {
         });
     }
 
+    on!(on_export_requested, |a, w| a.on_export(w));
     on!(on_filter_changed, |a, w| a.on_filter_changed(w));
     on!(on_search_changed, |a, w, _text| a.on_search_changed(w));
     on!(on_sort_requested, |a, w, key| a.on_sort_requested(key, w));

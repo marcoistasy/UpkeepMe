@@ -13,6 +13,10 @@ mod demo_startup;
 mod demo_state;
 mod demo_storage;
 mod demo_tuneup;
+mod export;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod export_tests;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]

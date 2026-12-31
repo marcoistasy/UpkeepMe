@@ -52,6 +52,8 @@ export component MainWindow inherits Shell {
     in-out property <bool> filter-quiet: false;
     in-out property <int> details-index: -1;
     in property <string> details-note: "";
+    in property <bool> export-enabled: true;
+    in property <string> export-note: "";
     in-out property <int> cursor-index: -1;
     in-out property <int> cursor-id: -1;
     in-out property <int> scroll-request: 0;
@@ -59,6 +61,7 @@ export component MainWindow inherits Shell {
     in-out property <bool> filter-menu-shown: false;
 
     callback rescan-requested();
+    callback export-requested();
     callback search-changed(string);
     callback sort-requested(int);
     callback filter-changed();
@@ -247,6 +250,8 @@ export component MainWindow inherits Shell {
             hidden-count: root.hidden-count;
             filter-active: root.filter-active;
             details-note: root.details-note;
+            export-enabled: root.export-enabled;
+            export-note: root.export-note;
             search-text <=> root.search-text;
             sort-key <=> root.sort-key;
             sort-direction <=> root.sort-direction;
@@ -269,6 +274,7 @@ export component MainWindow inherits Shell {
             filter-menu-shown <=> root.filter-menu-shown;
 
             rescan-requested => { root.rescan-requested(); }
+            export-requested => { root.export-requested(); }
             sort-requested(key) => { root.sort-requested(key); }
             toggle-requested(index) => { root.toggle-requested(index); }
             range-requested(to) => { root.range-requested(to); }

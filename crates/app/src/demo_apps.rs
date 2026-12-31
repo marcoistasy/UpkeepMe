@@ -187,6 +187,12 @@ impl AppsController {
         self.refresh(window);
     }
 
+    /// Demo mode never opens a save dialog: export is not
+    /// available here, and the note says so.
+    pub fn on_export(&mut self, window: &MainWindow) {
+        window.set_export_note("Export is not available in demo mode.".into());
+    }
+
     pub fn on_rescan_requested(&mut self, window: &MainWindow) {
         // Demo mode: a rescan finds the same invented apps again.
         self.state = DemoState::Results;
@@ -307,6 +313,7 @@ impl AppsController {
         window.set_scan_state(self.scan_state(records.len()));
         window.set_apps(ModelRc::new(VecModel::from(records)));
         window.set_details_index(details);
+        window.set_export_enabled(true);
         // The new list starts at the top; ask it to show the focused
         // row again.
         window.set_scroll_request(window.get_scroll_request().wrapping_add(1));
