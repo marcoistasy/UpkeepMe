@@ -4,8 +4,8 @@
 //! written anywhere.
 
 use crate::{
-    HiddenStoreReason, PlatformRegistrySource, PlatformSteamSource, PlatformStoreSource,
-    scan_registry, scan_steam, scan_store,
+    HiddenStoreReason, PlatformRegistrySource, PlatformScoopSource, PlatformSteamSource,
+    PlatformStoreSource, scan_registry, scan_scoop, scan_steam, scan_store,
 };
 use std::time::Instant;
 use upkeepme_core::merge::{merge_into_base, merge_registry_entries};
@@ -41,6 +41,26 @@ fn real_steam_counts() {
         assert!(
             scanned.apps.is_empty() && scanned.problems.is_empty(),
             "no Steam client means not installed: no games, no problems"
+        );
+    }
+}
+
+#[test]
+fn real_scoop_counts() {
+    // Read-only. Counts only, never app names.
+    let start = Instant::now();
+    let scanned = scan_scoop(&PlatformScoopSource);
+    println!(
+        "real Scoop scan took {:?}: apps {}, problems {}",
+        start.elapsed(),
+        scanned.apps.len(),
+        scanned.problems.len()
+    );
+    // Scoop may or may not be installed on this PC.
+    if scanned.apps.is_empty() {
+        assert!(
+            scanned.problems.is_empty(),
+            "not installed means no apps and no problems"
         );
     }
 }

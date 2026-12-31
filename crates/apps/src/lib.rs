@@ -9,8 +9,9 @@
 //! trait is per-entry, so one bad entry becomes a
 //! [`ScanProblem`] and the other entries are still
 //! returned. Store packages are read through
-//! [`PlatformStoreSource`] and Steam games through
-//! [`PlatformSteamSource`]; Windows Features and
+//! [`PlatformStoreSource`], Steam games through
+//! [`PlatformSteamSource`] and Scoop through
+//! [`PlatformScoopSource`]; Windows Features and
 //! files still have only fakes.
 
 use std::time::{Duration, SystemTime};
@@ -20,9 +21,11 @@ use upkeepme_core::app::{
 };
 
 pub mod registry_source;
+pub mod scoop_source;
 pub mod steam_source;
 pub mod store_source;
 pub use registry_source::PlatformRegistrySource;
+pub use scoop_source::PlatformScoopSource;
 pub use steam_source::PlatformSteamSource;
 pub use store_source::PlatformStoreSource;
 
@@ -34,6 +37,8 @@ mod real_tests;
 mod registry_source_tests;
 #[cfg(test)]
 mod scanner_tests;
+#[cfg(test)]
+mod scoop_tests;
 #[cfg(test)]
 mod steam_tests;
 #[cfg(test)]
@@ -263,6 +268,34 @@ pub trait SteamSource: Send + Sync {
     fn listing(&self) -> Result<SteamListing, ScanProblem>;
 }
 
+/// One Scoop app, as read from its `current` folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScoopApp {
+    pub name: String,
+    pub version: Option<String>,
+    pub global: bool,
+    pub homepage: Option<String>,
+    pub install_dir: Option<String>,
+}
+
+/// What a Scoop scan found. `installed` is false when no
+/// `shims\scoop.ps1` exists: then `apps` and `problems`
+/// are both empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScoopListing {
+    pub installed: bool,
+    pub user_root: Option<String>,
+    pub global_root: Option<String>,
+    pub apps: Vec<ScoopApp>,
+    pub problems: Vec<ScanProblem>,
+}
+
+/// Scoop, read from its own files without starting
+/// PowerShell or `scoop` itself.
+pub trait ScoopSource: Send + Sync {
+    fn listing(&self) -> ScoopListing;
+}
+
 /// File system reads used by discovery: existence and
 /// measured folder sizes. Real implementations go
 /// through `platform`; tests use a fake.
@@ -384,6 +417,81 @@ pub fn scan_steam(source: &dyn SteamSource) -> ScanResult {
         result.apps.push(steam_client_app(root));
     }
     result
+}
+
+/// Scan Scoop through `source`: Scoop itself first, then
+/// every app it found. Not installed is an empty result
+/// with no problem; a damaged manifest is a problem in
+/// the listing while the other apps still list.
+///
+/// Port of `ScoopFactory` (BCU, Apache-2.0), reading
+/// the files instead of running `scoop export` through
+/// PowerShell. Uninstall commands keep BCU's shape
+/// (`powershell.exe -NoProfile -ex unrestricted
+/// "<user root>\shims\scoop.ps1" uninstall <name>`,
+/// `--global` for global apps); Phase 4 decides how
+/// they are launched.
+pub fn scan_scoop(source: &dyn ScoopSource) -> ScanResult {
+    let mut result = ScanResult::default();
+    let listing = source.listing();
+    result.problems.extend(listing.problems);
+    if !listing.installed {
+        return result;
+    }
+    if let Some(user_root) = &listing.user_root {
+        result.apps.push(scoop_client_app(user_root));
+    }
+    for app in &listing.apps {
+        result
+            .apps
+            .push(app_from_scoop_app(app, listing.user_root.as_deref()));
+    }
+    result
+}
+
+fn scoop_uninstall_command(user_root: Option<&str>, name: &str, global: bool) -> Option<String> {
+    let user_root = user_root?;
+    let mut command = format!(
+        "powershell.exe -NoProfile -ex unrestricted \"{user_root}\\shims\\scoop.ps1\" uninstall {name}"
+    );
+    if global {
+        command.push_str(" --global");
+    }
+    Some(command)
+}
+
+fn scoop_client_app(user_root: &str) -> App {
+    let mut app = App::from_source(
+        AppSource::Scoop,
+        "Scoop",
+        KnownOrUnknown::known("Scoop".to_owned()),
+    );
+    app.rating_id = Some("Scoop".to_owned());
+    app.uninstaller_type = UninstallerType::PowerShell;
+    app.install_folder = KnownOrUnknown::known(user_root.to_owned());
+    app.uninstall_command = text(scoop_uninstall_command(Some(user_root), "scoop", false));
+    app.web_link = KnownOrUnknown::known("https://github.com/ScoopInstaller/Scoop".to_owned());
+    app
+}
+
+fn app_from_scoop_app(record: &ScoopApp, user_root: Option<&str>) -> App {
+    let rating_id = format!("Scoop {}", record.name);
+    let mut app = App::from_source(
+        AppSource::Scoop,
+        &rating_id,
+        KnownOrUnknown::known(record.name.trim().to_owned()),
+    );
+    app.rating_id = Some(rating_id);
+    app.uninstaller_type = UninstallerType::PowerShell;
+    app.version = text(record.version.clone());
+    app.web_link = text(record.homepage.clone());
+    app.install_folder = text(record.install_dir.clone());
+    app.uninstall_command = text(scoop_uninstall_command(
+        user_root,
+        &record.name,
+        record.global,
+    ));
+    app
 }
 
 fn app_from_steam_game(game: &SteamGame, root: Option<&str>) -> App {

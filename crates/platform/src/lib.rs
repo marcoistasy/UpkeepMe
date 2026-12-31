@@ -11,10 +11,12 @@ pub mod delete_entry;
 pub mod error;
 pub mod file_identity;
 pub mod final_path;
+pub mod json;
 pub mod recycle;
 pub mod registry_apps;
 pub mod registry_raw;
 pub(crate) mod registry_raw_parse;
+pub mod scoop;
 pub mod steam;
 pub(crate) mod store_manifest;
 pub mod store_packages;
@@ -33,10 +35,16 @@ mod file_identity_tests;
 mod final_path_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
+mod json_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod registry_apps_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod registry_raw_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod scoop_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod steam_tests;
@@ -62,6 +70,7 @@ pub use registry_apps::{
 pub use registry_raw::{
     RawFieldProblem, RawRegistryEntry, list_uninstall_keys, read_raw_uninstall_entry,
 };
+pub use scoop::{ScoopAppRecord, ScoopEnumeration, enumerate_scoop};
 pub use steam::{SteamEnumeration, SteamGameRecord, enumerate_steam, enumerate_steam_games};
 pub use store_packages::{
     ManifestEvidence, RawStorePackage, StoreEnumeration, enumerate_store_packages,
