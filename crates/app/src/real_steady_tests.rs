@@ -632,3 +632,43 @@ fn a_rescan_drops_the_tick_of_an_app_that_is_really_gone_once_it_finishes() {
     });
     assert_eq!(window.get_selected_count(), 0, "the tick goes with Beta");
 }
+
+#[test]
+fn a_second_rescan_before_the_first_answers_keeps_ticks_and_rows() {
+    let door = Arc::new(Door::default());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut inputs = registry_only(Vec::new());
+    inputs.inventory = Arc::new(|| Inventory {
+        registry: None,
+        store: None,
+    });
+    inputs.registry = {
+        let (door, calls) = (Arc::clone(&door), Arc::clone(&calls));
+        Arc::new(move |_| {
+            // Only the first scan answers at once.
+            if calls.fetch_add(1, Ordering::SeqCst) != 0 {
+                door.wait();
+            }
+            ScanResult {
+                apps: vec![registry_app("a", "Alpha", Some(300))],
+                problems: Vec::new(),
+            }
+        })
+    };
+    let (window, apps) = start_patiently(inputs);
+    wait(&window, &apps, "the first scan", |w| rows(w).len() == 1);
+    toggle_named(&window, "Alpha");
+    open_details(&window, "Alpha");
+    for _ in 0..2 {
+        apps.rescan(&window);
+        // Let this scan's first, still empty updates arrive.
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(5));
+            apps.apply_pending(&window);
+        }
+    }
+    assert_eq!(row_names(&window), ["Alpha"], "the row stays listed");
+    assert!(is_selected(&window, "Alpha"), "and ticked");
+    assert_eq!(details_name(&window).as_deref(), Some("Alpha"));
+    door.open();
+}

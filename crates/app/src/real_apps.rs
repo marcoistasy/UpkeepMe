@@ -137,9 +137,11 @@ impl RealApps {
     pub fn rescan(self: &Arc<Self>, window: &MainWindow) {
         {
             let mut state = lock(&self.state);
-            // Hold on to what the last scan showed, by ID, until
-            // each row's source settles in the new scan.
-            state.previous = state.live.clone();
+            // Hold on to every row on the page, by ID, until its
+            // source settles in the new scan. That includes rows
+            // still held from an earlier scan, when this one
+            // starts before the last had finished.
+            state.previous = display_apps(&state);
             state.sources = Vec::new();
             state.outcome = None;
         }

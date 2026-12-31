@@ -204,6 +204,12 @@ rescan tests now both pass. `scripts/ci.ps1` passes
 completely: 108 app, 141 apps, 107 platform, 192
 safety, 72 `upkeepme-core` tests.
 
+Outside review fix: a second rescan before the first had
+answered emptied the list and dropped its ticks, because
+only the unfinished scan's rows were held. Every row on the
+page is now held
+(`a_second_rescan_before_the_first_answers_keeps_ticks_and_rows`).
+
 ## Outside review fixes: steps 3d to 3f
 
 One commit per fix, each test written first and
