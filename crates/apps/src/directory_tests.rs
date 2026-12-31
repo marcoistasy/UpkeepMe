@@ -83,6 +83,14 @@ fn app_at(folder: &str) -> RegisteredAppLocation {
     }
 }
 
+fn app_with_icon(icon: String) -> RegisteredAppLocation {
+    RegisteredAppLocation {
+        install_folder: None,
+        uninstall_command: None,
+        icon_source: Some(icon),
+    }
+}
+
 #[test]
 fn a_folder_with_executables_becomes_a_not_registered_app() {
     let tree = TempTree::new();
@@ -188,12 +196,95 @@ fn a_folder_registered_under_foo_does_not_skip_foobar() {
 }
 
 #[test]
+fn an_icon_with_a_trailing_index_skips_its_folder_not_the_first_word() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Foo\foo.exe");
+    tree.exe(r"PF\Other\other.exe");
+    let icon = format!("{}\\foo.exe,0", tree.path(r"PF\Foo"));
+    let result = scan_directories(
+        &[tree.path(r"PF")],
+        &[app_with_icon(icon)],
+        &never_cancel(),
+    );
+    assert_eq!(names(&result), vec!["Other".to_owned()]);
+}
+
+#[test]
+fn quoted_and_unquoted_icons_with_spaces_and_indexes_skip_their_folders() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Foo Bar\foo.exe");
+    tree.exe(r"PF\Baz Qux\baz.exe");
+    tree.exe(r"PF\Other\other.exe");
+    let quoted = format!("\"{}\\foo.exe\",0", tree.path(r"PF\Foo Bar"));
+    let unquoted = format!("{}\\baz.exe,-101", tree.path(r"PF\Baz Qux"));
+    let result = scan_directories(
+        &[tree.path(r"PF")],
+        &[app_with_icon(quoted), app_with_icon(unquoted)],
+        &never_cancel(),
+    );
+    assert_eq!(names(&result), vec!["Other".to_owned()]);
+}
+
+#[test]
+fn icon_directory_expands_variables_before_taking_the_parent() {
+    let lookup = |name: &str| match name {
+        "PFROOT" => Some(r"C:\Program Files".to_owned()),
+        _ => None,
+    };
+    assert_eq!(
+        crate::directory::icon_directory_with_env(
+            r"%PFROOT%\Foo\foo.exe,0",
+            &lookup
+        ),
+        Some(r"C:\Program Files\Foo".to_owned())
+    );
+    assert_eq!(
+        crate::directory::icon_directory_with_env(
+            r#""%PFROOT%\Foo\foo.exe,-101""#,
+            &lookup
+        ),
+        Some(r"C:\Program Files\Foo".to_owned())
+    );
+    assert_eq!(
+        crate::directory::icon_directory_with_env(
+            r"%UNKNOWN%\Foo\foo.exe,0",
+            &lookup
+        ),
+        Some(r"%UNKNOWN%\Foo".to_owned()),
+        "an unknown variable is left as written"
+    );
+}
+
+#[test]
+fn an_install_folder_equal_to_a_scan_root_does_not_skip_everything() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Acme\acme.exe");
+    tree.exe(r"PF\Other\other.exe");
+    let registered = vec![app_at(tree.path(r"PF").as_str())];
+    let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());
+    assert_eq!(
+        names(&result),
+        vec!["Acme".to_owned(), "Other".to_owned()],
+        "a scan root is never skipped, like BCU's guard in GetDirectoriesToSkip"
+    );
+}
+
+#[test]
+fn an_install_folder_above_a_scan_root_does_not_skip_everything() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Acme\acme.exe");
+    let registered = vec![app_at(tree.root.to_str().expect("temp path"))];
+    let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());
+    assert_eq!(names(&result), vec!["Acme".to_owned()]);
+}
+
+#[test]
 fn a_registered_uninstaller_directory_is_skipped() {
     let tree = TempTree::new();
     tree.exe(r"PF\Registered\reg.exe");
     let registered = vec![RegisteredAppLocation {
         install_folder: None,
-        uninstall_command: Some(format!(r#""{}"\un.exe"#, tree.path(r"PF\Registered"))),
+        uninstall_command: Some(format!(r#""{}\un.exe""#, tree.path(r"PF\Registered"))),
         icon_source: None,
     }];
     let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());

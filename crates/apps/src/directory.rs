@@ -212,7 +212,7 @@ pub fn scan_directories(
     cancel: &dyn Fn() -> bool,
 ) -> ScanResult {
     let mut result = ScanResult::default();
-    let dirs_to_skip = skip_folders(registered);
+    let dirs_to_skip = skip_folders(registered, roots);
     for root in roots {
         if cancel() {
             return result;
@@ -248,11 +248,18 @@ pub fn scan_directories(
 
 /// Every folder a registered app uses: its install
 /// folder, the directory of its uninstaller, and the
-/// directory of its icon.
-fn skip_folders(registered: &[RegisteredAppLocation]) -> Vec<String> {
+/// directory of its icon. A candidate that is a scan
+/// root or above one is dropped, porting BCU's guard
+/// in `GetDirectoriesToSkip`: otherwise an app whose
+/// install folder is `C:\Program Files` (or `C:\`)
+/// would skip every folder the scan looks at.
+fn skip_folders(registered: &[RegisteredAppLocation], roots: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut push = |candidate: String| {
         if !candidate.trim().is_empty()
+            && !roots
+                .iter()
+                .any(|root| path_is_at_or_below(root, &candidate))
             && !out
                 .iter()
                 .any(|existing| existing.eq_ignore_ascii_case(&candidate))
@@ -278,23 +285,72 @@ fn skip_folders(registered: &[RegisteredAppLocation]) -> Vec<String> {
     out
 }
 
-/// The directory of an icon value: the first token
-/// when it contains a dot (BCU separates the command
-/// from its arguments), else the value itself.
+/// The directory of an icon value, as written in a
+/// `DisplayIcon` value: a quoted path, or an unquoted
+/// path taken whole (it may contain spaces), with a
+/// trailing `,index` such as `,0` or `,-101` removed
+/// and `%NAME%` variables expanded. Cutting an
+/// unquoted path at the first space would make
+/// `C:\Program Files\Foo\foo.exe,0` look like `C:\`.
 fn icon_directory(icon: &str) -> Option<String> {
-    let token = if icon.contains('.') {
-        if let Some(rest) = icon.strip_prefix('"') {
-            rest.split('"').next().unwrap_or("").to_owned()
-        } else {
-            icon.split_whitespace().next().unwrap_or("").to_owned()
-        }
+    icon_directory_with_env(icon, &|name| std::env::var(name).ok())
+}
+
+pub(crate) fn icon_directory_with_env(
+    icon: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let icon = icon.trim();
+    if icon.is_empty() {
+        return None;
+    }
+    let raw = if let Some(rest) = icon.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("").to_owned()
     } else {
-        icon.trim().to_owned()
+        icon.to_owned()
     };
-    Path::new(&token)
+    let path = expand_icon_variables(&strip_icon_index(&raw), lookup);
+    Path::new(&path)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .map(|parent| parent.to_string_lossy().into_owned())
+}
+
+/// Drop a trailing `,index` (`-?\d+`, allowing spaces
+/// after the comma) from an icon path, when present.
+fn strip_icon_index(path: &str) -> String {
+    let Some(comma) = path.rfind(',') else {
+        return path.to_owned();
+    };
+    let suffix = path[comma + 1..].trim();
+    let digits = suffix.strip_prefix('-').unwrap_or(suffix);
+    if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        path[..comma].to_owned()
+    } else {
+        path.to_owned()
+    }
+}
+
+/// Expand `%NAME%` references with `lookup`; an
+/// unknown name is left as written.
+fn expand_icon_variables(path: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut out = String::new();
+    let mut rest = path;
+    while let Some(start) = rest.find('%') {
+        let Some(end) = rest[start + 1..].find('%') else {
+            out.push_str(rest);
+            return out;
+        };
+        out.push_str(&rest[..start]);
+        let name = &rest[start + 1..start + 1 + end];
+        match lookup(name) {
+            Some(value) => out.push_str(&value),
+            None => out.push_str(&rest[start..start + 1 + end + 1]),
+        }
+        rest = &rest[start + 1 + end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn scan_folder(
