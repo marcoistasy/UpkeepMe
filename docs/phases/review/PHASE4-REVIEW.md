@@ -102,7 +102,7 @@
 
 ### Part 7: Try to break it
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -120,6 +120,19 @@
 > - A log file that cannot be written
 >
 > Add two cases of your own. Commit each failing test together with its fix.
+
+### Part 7 (try to break it)
+
+- 10,000-character and right-to-left names: through Review, Run and the log (`a_ten_thousand_character_and_a_right_to_left_name_go_through_review_run_and_log`, `real_run_tests::outcomes`). Fine; the names survive exactly.
+- Quotes in the wrong place: `quotes_in_the_wrong_place_never_start_the_wrong_program` (`uninstall_command_tests`) failed on `...\un.exe "/S"` and `"...\un.exe"" /S`. Fixed in `split`: a quote only belongs around the program, and a second glued to its closing quote is refused. The glued `"/a` form from the existing test still launches.
+- A second uninstaller: `a_uninstaller_that_starts_a_second_one_waits_for_the_second` (`uninstall_run_tests`) — fine; `follow` waits for the whole family. Mutation (child invisible) fails it.
+- The entry comes back: `an_entry_that_comes_back_after_it_was_gone_is_not_removed` failed (called `Removed`). Fixed: `is_gone_soon` now requires the entry gone twice, with a look between.
+- Same app ticked twice: `the_same_app_ticked_twice_runs_one_uninstaller_not_two` — fine; the second ends `RemovedWithAnother`, one start. Mutation of the `something_ran` gate fails it.
+- A new scan while Review is open: `a_new_scan_while_review_is_checking_drops_the_old_answer` (`real_review_tests`) — fine; the stale answer is dropped (mutation of `is_fresh` fails it). The after-delivery case already existed.
+- Window closed while Windows' prompt is open: `closing_while_windows_prompt_is_open_keeps_the_window_and_the_run` (`real_run_tests::lifecycle`) — fine; first close keeps the window with `CLOSE_MESSAGE`, ends nothing, run finishes after the prompt. New `prompt_gate` fake.
+- A log file that cannot be written: the directory-at-path case already existed; added `a_log_below_a_file_never_changes_a_result_and_is_said_on_finished` (`real_run_tests::log`) — fine; result unchanged, Finished says the log was lost.
+- Own cases: (1) a command line over 32,767 characters never reaches the prompt — added the `MAX_COMMAND_LINE` check to `start_elevated` (only `start_family` had it); (2) a 10,000-character argument line with tabs/backslashes/RTL round-trips exactly through the helper message, and a key name over 255 characters is refused (`a_long_or_odd_command_round_trips_through_the_helper_message`).
+- Nothing was weakened; no app or uninstaller was started. The first full `.\scripts\ci.ps1` run failed only on the known `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` parallel-load flake; the platform suite and the full run pass on re-run.
 
 ### Part 8: Only the allowed doors
 
