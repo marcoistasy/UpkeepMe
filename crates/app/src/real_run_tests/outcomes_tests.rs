@@ -242,6 +242,29 @@ fn one_outside_makes_the_whole_run_in_order() {
 }
 
 #[test]
+fn the_run_thread_runs_its_factory_and_starts_on_a_worker_thread() {
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_act("a", act(0, &[("a", SECOND)]));
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished(&setup);
+    let factory_threads = setup.pc.factory_threads.lock().unwrap().clone();
+    assert_eq!(factory_threads.len(), 1, "one Outside for the whole run");
+    assert_ne!(
+        factory_threads[0],
+        std::thread::current().id(),
+        "the run's factory is made on the run thread, not the window's"
+    );
+    assert_row(&setup.window, "Alpha", RunRowState::Done, "", "");
+}
+
+#[test]
 fn an_app_removed_with_another_is_done() {
     let pc = PcState::new()
         .with_command("a", r"C:\a\un.exe /S")

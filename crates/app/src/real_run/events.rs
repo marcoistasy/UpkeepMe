@@ -87,7 +87,10 @@ impl super::RealRun {
         event: Event,
     ) {
         let mut state = lock(&self.state);
-        if state.generation != generation {
+        // A late event from a run that has already ended must
+        // not rewrite the Finished row: only an active run's
+        // events change rows.
+        if !state.active || state.generation != generation {
             return;
         }
         let Some(row) = state.rows.get_mut(index) else {

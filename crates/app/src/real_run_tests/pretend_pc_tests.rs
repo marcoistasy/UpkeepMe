@@ -25,6 +25,7 @@ pub(crate) struct PcState {
     pub(super) installer_busy_until: Mutex<Duration>,
     pub(super) helper_kind: Mutex<HelperKind>,
     pub(super) factory_calls: Mutex<usize>,
+    pub(super) factory_threads: Mutex<Vec<std::thread::ThreadId>>,
     pub(super) attempts: Mutex<HashMap<String, usize>>,
     pub(super) gate: Mutex<Option<Arc<Door>>>,
     /// A gate for `read_entry` only, holding the first read
@@ -51,6 +52,7 @@ impl Default for PcState {
             installer_busy_until: Mutex::new(Duration::ZERO),
             helper_kind: Mutex::new(HelperKind::PromptDeclined),
             factory_calls: Mutex::new(0),
+            factory_threads: Mutex::new(Vec::new()),
             attempts: Mutex::new(HashMap::new()),
             gate: Mutex::new(None),
             review_gate: Mutex::new(None),

@@ -229,6 +229,10 @@ pub(crate) fn review_factory(pc: Arc<PcState>) -> OutsideFactory {
 pub(crate) fn run_factory(pc: Arc<PcState>) -> RunFactory {
     Arc::new(move |_window: isize| {
         *pc.factory_calls.lock().unwrap() += 1;
+        pc.factory_threads
+            .lock()
+            .unwrap()
+            .push(std::thread::current().id());
         make_outside(Arc::clone(&pc))
     })
 }

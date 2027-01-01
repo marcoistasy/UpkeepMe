@@ -791,9 +791,12 @@ fn scoop_and_chocolatey_are_not_tickable_and_select_all_skips_them() {
 #[test]
 fn the_factory_is_called_on_the_worker_thread() {
     let seen = Arc::new(AtomicBool::new(false));
+    let factory_thread = Arc::new(Mutex::new(None::<std::thread::ThreadId>));
     let factory: OutsideFactory = {
         let seen = Arc::clone(&seen);
+        let factory_thread = Arc::clone(&factory_thread);
         Arc::new(move |_window: isize| {
+            *factory_thread.lock().unwrap() = Some(std::thread::current().id());
             seen.store(true, Ordering::SeqCst);
             Box::new(FakeOutside {
                 pc: Arc::new(FakePc::new()),
@@ -815,12 +818,18 @@ fn the_factory_is_called_on_the_worker_thread() {
     crate::real_apps::wire(&window, real.clone());
     let review = real.review().expect("a factory was supplied");
     wait_rows(&window, &real, 1);
+    let main_thread = std::thread::current().id();
     tick(&window, "Alpha");
     window.invoke_review_requested();
     wait_review(&window, &real, &review, "checking to finish", |window| {
         !window.get_review_checking()
     });
     assert!(seen.load(Ordering::SeqCst), "the factory was called");
+    assert_ne!(
+        *factory_thread.lock().unwrap(),
+        Some(main_thread),
+        "the factory runs on a worker thread, not the window's"
+    );
 }
 
 #[test]
@@ -922,4 +931,89 @@ fn a_late_answer_from_an_older_open_is_dropped_when_a_newer_open_starts() {
         "the older answer did not replace the sheet"
     );
     assert_eq!(review_names(&window).len(), 2);
+}
+
+#[test]
+fn approved_apps_lead_in_run_order_and_unapproved_follow_with_their_reasons() {
+    // Ticked order is Quiet, Gone, Window. The approved apps
+    // must be reordered to run order (Window first), and the
+    // unapproved app must follow them, not stay in tick order.
+    let pc = Arc::new(
+        FakePc::new()
+            .with_command("a", r"C:\a\un.exe /S")
+            .with_command("b", r"C:\b\un.exe")
+            .with_entry("gone", EntryRead::Gone),
+    );
+    let apps = vec![
+        registry_app("a", "Quiet App", RegistryHive::CurrentUser),
+        registry_app("gone", "Gone App", RegistryHive::CurrentUser),
+        registry_app("b", "Window App", RegistryHive::LocalMachine),
+    ];
+    let (window, real, review) = start_review(apps, pc);
+    wait_rows(&window, &real, 3);
+    tick(&window, "Quiet App");
+    tick(&window, "Gone App");
+    tick(&window, "Window App");
+    window.invoke_review_requested();
+    wait_review(&window, &real, &review, "the mixed sheet", |window| {
+        !window.get_review_checking() && review_items(window).len() == 3
+    });
+    assert_eq!(
+        review_names(&window),
+        ["Window App", "Quiet App", "Gone App"],
+        "approved apps in run order, then the unapproved app"
+    );
+    let items = review_items(&window);
+    assert_eq!(items[0].method.as_str(), "Opens its own window");
+    assert_eq!(items[1].method.as_str(), "Quietly");
+    assert_eq!(items[2].method.as_str(), "");
+    assert_eq!(
+        items[2].warning.as_str(),
+        "This app is no longer on this PC."
+    );
+    // No run factory here, so Run stays off even with
+    // approved apps on the sheet.
+    assert_eq!(
+        window.get_review_run_label().as_str(),
+        "Uninstalling is not switched on yet"
+    );
+    assert!(!window.get_review_run_enabled());
+}
+
+#[test]
+fn a_review_answer_that_arrives_after_the_sheet_is_closed_is_dropped() {
+    let gate = Arc::new(Door::default());
+    let pc = Arc::new(
+        FakePc::new()
+            .with_command("a", r"C:\a\un.exe /S")
+            .with_gate(Arc::clone(&gate)),
+    );
+    let (window, real, review) = start_review(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Arc::clone(&pc),
+    );
+    wait_rows(&window, &real, 1);
+    tick(&window, "Alpha");
+    window.invoke_review_requested();
+    for _ in 0..4000 {
+        if pc.reads() >= 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(pc.reads(), 1, "the worker is held behind the gate");
+    window.set_review_shown(false);
+    gate.open();
+    wait_review(
+        &window,
+        &real,
+        &review,
+        "the closed sheet to stay closed",
+        |window| !window.get_review_checking(),
+    );
+    assert!(
+        !window.get_review_shown(),
+        "the late answer did not reopen it"
+    );
+    assert_eq!(review_items(&window).len(), 0);
 }

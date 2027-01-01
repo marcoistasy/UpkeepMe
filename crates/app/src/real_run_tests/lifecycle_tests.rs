@@ -88,6 +88,47 @@ fn an_old_runs_event_is_dropped() {
 }
 
 #[test]
+fn a_second_run_drops_the_first_runs_events() {
+    // Use the gate to hold the first run's start, as before,
+    // but end the first run and then drive the second run by
+    // hand with a plain start: the first run already removed
+    // the entry, so a second Review would see it as gone.
+    let gate = Arc::new(Door::default());
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_act("a", act(0, &[("a", SECOND)]))
+        .with_gate(Arc::clone(&gate));
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_run(&setup, "the first run to start", |window| {
+        run_item(window, "Alpha").state == RunRowState::Removing
+    });
+    gate.open();
+    wait_finished(&setup);
+    assert_row(&setup.window, "Alpha", RunRowState::Done, "", "");
+    // The first run was generation 1. A late event from it
+    // must not rewrite the Finished row.
+    let run = setup.review.run_controller();
+    run.deliver_event_for_test(
+        &setup.window,
+        1,
+        0,
+        Event::Finished(Outcome::Failed { code: 5 }),
+    );
+    assert_eq!(
+        run_item(&setup.window, "Alpha").state,
+        RunRowState::Done,
+        "a late event from the first run does not rewrite the row"
+    );
+    assert_eq!(run_item(&setup.window, "Alpha").word.as_str(), "");
+}
+
+#[test]
 fn no_run_starts_when_the_run_factory_is_none() {
     let pc = PcState::new()
         .with_command("a", r"C:\a\un.exe /S")

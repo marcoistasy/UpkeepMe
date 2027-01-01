@@ -1,13 +1,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use apps::uninstall::command::Registered;
+use apps::uninstall::one_app::EntryRead;
 use upkeepme_core::app::{App, KnownOrUnknown, RegistryHive};
 
 use crate::RunCommand;
 use crate::RunRowState;
 use crate::real_tests::row_names;
 
-use super::fake_pc::act;
+use super::fake_pc::{HelperKind, act};
 use super::outside::{delayed_run_factory, run_factory};
 use super::pretend_pc::PcState;
 use super::setup::{
@@ -158,6 +160,65 @@ fn a_log_that_cannot_be_written_never_changes_a_result_and_is_said_on_finished()
     assert!(
         safety::read_log(std::path::Path::new(&setup.log_path)).is_err(),
         "the log path is a directory, so nothing was written"
+    );
+}
+
+#[test]
+fn a_failed_quiet_app_with_its_own_window_is_not_offered_the_try_button() {
+    // A machine-wide app goes through the helper, which says
+    // no rights at once: the outcome is Skipped, not Failed,
+    // so the Finished list must not offer the try button.
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_act("a", act(0, &[("a", SECOND)]))
+        .with_helper(HelperKind::NeedsAdministrator);
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::LocalMachine)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let failures = finished_items(&setup.window);
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].detail.as_str(), "It needs administrator rights");
+    assert!(
+        !failures[0].can_try_window,
+        "a skipped app is never offered its own window"
+    );
+}
+
+#[test]
+fn a_changed_app_is_not_offered_the_try_button() {
+    // An app that changed since review is Skipped, not Failed
+    // or StillInstalled, so it is not offered its own window.
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_second_read(
+            "a",
+            EntryRead::Present(Registered {
+                key_name: "a".to_owned(),
+                name: Some("a".to_owned()),
+                uninstall: Some(r"C:\b\un.exe".to_owned()),
+                ..Registered::default()
+            }),
+        )
+        .with_act("a", act(0, &[("a", SECOND)]));
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let failures = finished_items(&setup.window);
+    assert_eq!(failures.len(), 1);
+    assert!(failures[0].detail.contains("changed after you reviewed it"));
+    assert!(
+        !failures[0].can_try_window,
+        "only Failed or StillInstalled may be offered its own window"
     );
 }
 

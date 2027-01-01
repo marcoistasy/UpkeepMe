@@ -41,7 +41,7 @@
 
 ### Part 3: Rules and tests, steps 4g-1 to 4g-3
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -169,3 +169,14 @@
 - Problem, fixed with a test: a feature that went off between Review and the run (`Target::read`, `one_app.rs`) was untested. Added `a_feature_already_off_is_not_removed_again`; treating `Off` as `FeatureOn` fails it.
 - Not built, now built with a test: PLAN §6, "In a release build, the helper runs only from inside Program Files", had no code and no test. Added `in_program_files`/`in_an_admin_folder` in `helper/src/arguments.rs`, checked in `main.rs` for release builds; `a_release_helper_runs_only_from_program_files` covers it (debug builds are exempt, as `cargo test` needs them).
 - Not built, left as is: none. Nothing was weakened; only the three tests above and the release-folder check were added. Full `.\scripts\ci.ps1` passes; `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` still fails under parallel load and passes alone (already in PROGRESS.md, untouched here).
+
+### Part 3 (steps 4g-1 to 4g-3)
+
+- Fine: 23 rules. 4g-1: `open`/`deliver` in `real_review.rs`/`deliver.rs` had tests for worker-thread factory, run order, unapproved with reasons, stale ticks, stale open, totals, Scoop/Chocolatey not tickable, Run doing nothing without a factory, and `ThisPc::new` only in `RealApps::start`. 4g-2: `start`/`run_jobs`/`apply_event`/`command` in `real_run.rs`, `real_run/jobs.rs`, `real_run/events.rs` had tests for one Outside, in-order delivery, older-run generation drop, no factory, buttons only calling `Controls`, pause/stop/skip/end, panic and close. 4g-3: `push_finished`/`rescan_after_run`/`log_action` in `real_run/finished.rs`, `real_run/jobs.rs` had tests for Finished counts, freed/about, every outcome's words, one log record per app, failed/unwritable/no log file, only removed unticked, rescan after run, and Try-window opening only after Failed/StillInstalled and never by itself.
+- Problem, fixed with a test: Review checked every ticked app with `Approved::review` on a worker thread, but `the_factory_is_called_on_the_worker_thread` only asserted the factory was called, not on another thread. It now records the factory's thread ID and asserts it is not the window thread.
+- Problem, fixed with a test: `approved_apps_are_shown_in_run_order_with_methods_and_admin_warning` covered approved apps only. Added `approved_apps_lead_in_run_order_and_unapproved_follow_with_their_reasons` (Quiet, Gone, Window ticked → Window, Quiet, Gone).
+- Problem, fixed with a test: `deliver`'s "sheet closed while checking" drop was untested. Added `a_review_answer_that_arrives_after_the_sheet_is_closed_is_dropped` (holds the worker behind a gate, closes, releases).
+- Problem, fixed with a test: `run_jobs` made the run's `Outside` on the run thread and `one_outside_makes_the_whole_run_in_order` only counted factory calls. Added `the_run_thread_runs_its_factory_and_starts_on_a_worker_thread`, recording factory thread IDs on the pretend PC.
+- Problem, found by a test, fixed: a late event from a finished run rewrote the Finished row. `apply_event` checked only generation, and `Delivery::Finished` leaves `generation` unchanged, so `a_second_run_drops_the_first_runs_events` (failed against generation 1 after the run ended) rewrote a Done row to Failed. Now `apply_event` also requires `state.active`; the stale-generation test still passes.
+- Problem, fixed with a test: `can_try_window` had only the Store negative tested. Added `a_needs_administrator_app_is_not_offered_the_try_button` and `a_changed_app_is_not_offered_the_try_button` (Skipped is never offered); the StillInstalled-positive, Store, TookTooLong and HelperLost cases already existed.
+- Not built, left as is: none. Nothing was weakened. Full `.\scripts\ci.ps1` passes (the known `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` flake was not touched).
