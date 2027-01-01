@@ -10,7 +10,7 @@ This is the summary. The full evidence is in `docs/history/PHASE3-REVIEW-EVIDENC
 
 **Prompt:**
 
-> Read `AGENTS.md`. Review one step of `ref/PHASE3-STEPS.md`. I will name it: (3a to 3h).
+> Read `AGENTS.md`. Review one step of `docs/phases/steps/PHASE3-STEPS.md`. I will name it: (3a to 3h).
 >
 > 1. For each rule in its details, name the function and a test that fails if the rule is broken.
 > 2. If there is no such test, write one.

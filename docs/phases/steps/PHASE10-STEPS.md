@@ -48,7 +48,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10a only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/platform/src/msi_folders.rs`, and `Build-KeepSet` in `ref/patchcleaner/patchcleanerscript.ps1`.
+> Do step 10a only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/platform/src/msi_folders.rs`, and `Build-KeepSet` in `ref/patchcleaner/patchcleanerscript.ps1`.
 >
 > 1. In `platform`, list every product for all users and all contexts with `MsiEnumProductsExW`, and its local package with `MsiGetProductInfoExW`.
 > 2. Only "no more items" ends the list well. Anything else is an error with its code.
@@ -67,7 +67,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10b only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 10a.
+> Do step 10b only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 10a.
 >
 > 1. List every patch in every state (applied, superseded, obsolete and registered) with `MsiEnumPatchesExW`, and its local package with `MsiGetPatchInfoExW`.
 > 2. Use the same rules for errors as step 10a. Test with the fake: a superseded patch, a product of another user, and a denied read.
@@ -84,7 +84,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10c only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `USER_DATA` in `crates/platform/src/msi_folders.rs`.
+> Do step 10c only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `USER_DATA` in `crates/platform/src/msi_folders.rs`.
 >
 > 1. Read every `LocalPackage` value below `Installer\UserData`, for every user listed there, for products and patches.
 > 2. Our existing functions read only two users on purpose. Do not change them. Write a new one.
@@ -102,7 +102,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10d only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read steps 1 and 2 of section 11 in `docs/PLAN.md`.
+> Do step 10d only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read steps 1 and 2 of section 11 in `docs/PLAN.md`.
 >
 > 1. In `crates/care`, join the three lists. Compare full resolved paths, and also file names alone. A match on either keeps the file.
 > 2. Offer nothing if any list failed, if the joined list is empty, if no file in the folder matches it, if another installation runs, or if Windows waits for a restart.
@@ -120,7 +120,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10e only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 4 of section 11 in `docs/PLAN.md`, and `Test-InstallerMsiStream` in `ref/mole/bin/installer.ps1`.
+> Do step 10e only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 4 of section 11 in `docs/PLAN.md`, and `Test-InstallerMsiStream` in `ref/mole/bin/installer.ps1`.
 >
 > 1. In `platform`, open an `.msi` read-only and read its product code, name and publisher. For an `.msp`, read every product code it targets.
 > 2. Opening must never start a repair or an installation. Use the database functions only, never the product functions.
@@ -139,7 +139,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10f only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read steps 3 and 4 of section 11 in `docs/PLAN.md`, and `Is-Excluded` in `ref/patchcleaner/patchcleanerscript.ps1`.
+> Do step 10f only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read steps 3 and 4 of section 11 in `docs/PLAN.md`, and `Is-Excluded` in `ref/patchcleaner/patchcleanerscript.ps1`.
 >
 > 1. Port steps 3 and 4 as one function. It returns "unused" or "kept" with a reason.
 > 2. Test these nine, and only the last is offered: in use; a superseded patch of an installed app; an app of another user; a denied read; an empty list; an unreadable file; a file younger than 30 days; an Acrobat patch; a truly unused file.
@@ -156,7 +156,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10g only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Removing files" in section 11 of `docs/PLAN.md`.
+> Do step 10g only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Removing files" in section 11 of `docs/PLAN.md`.
 >
 > 1. In `safety`, make `UpkeepMe\Held installers` in ProgramData. Only administrators and the system may write there. Check the rights and that it is not a link, every time.
 > 2. Save a record for each file first: original path, size, hash, code, app name and date. Write it as a new file and swap it in.
@@ -175,7 +175,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10h only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "The safety exception" in section 11 and rule 3 in section 7 of `docs/PLAN.md`; `crates/safety/src/program_folder.rs` as the example.
+> Do step 10h only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "The safety exception" in section 11 and rule 3 in section 7 of `docs/PLAN.md`; `crates/safety/src/program_folder.rs` as the example.
 >
 > 1. Add a permission type in `safety` that only the check of step 10f can create. It names one file and is used up by one move.
 > 2. Just before the move, repeat every check and compare the file's identity. Move by renaming. On any failure, the file stays.
@@ -194,7 +194,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10i only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Removing files" in section 11 of `docs/PLAN.md`.
+> Do step 10i only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Removing files" in section 11 of `docs/PLAN.md`.
 >
 > 1. Check the record and the file's hash. Move it back by renaming. If something is already there, stop and say so.
 > 2. Test that the path, contents and rights are the same as before. Test a missing record, a changed file, and a taken place.
@@ -211,7 +211,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10j only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Removing files" in section 11 of `docs/PLAN.md`.
+> Do step 10j only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Removing files" in section 11 of `docs/PLAN.md`.
 >
 > 1. Delete only from the holding folder, only files with a valid record, through `safety`. Ask once for each batch.
 > 2. Suggest it after 30 days. Never do it automatically. Only now does the space count as freed.
@@ -228,7 +228,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10k only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/helper.rs` and `message.rs`.
+> Do step 10k only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/helper.rs` and `message.rs`.
 >
 > 1. Add four requests: list unused installer files, move one, put one back, delete one held file. A file is named by its file name only, never by a path.
 > 2. Before each move, the helper does the whole check again by itself.
@@ -246,7 +246,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10l only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Screen" in section 11 of `docs/PLAN.md`, and `crates/app/src/demo_installers.rs`.
+> Do step 10l only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Screen" in section 11 of `docs/PLAN.md`, and `crates/app/src/demo_installers.rs`.
 >
 > 1. Connect the second group to the helper. The check starts only with the Check button. Nothing starts ticked.
 > 2. Use the exact texts of section 11. Show the "Kept" and "Held files" lists.
@@ -263,7 +263,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Risk:** High
 
-**Prompt:** use the prompts in `docs/PHASE10-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
+**Prompt:** use the prompts in `docs/phases/review/PHASE10-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
 ## Step 10n: In a virtual machine
 
@@ -283,10 +283,10 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10n only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
+> Do step 10n only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
 > 1. Here are the results of my virtual machine test, with both lists: (paste them).
-> 2. Put counts and reasons in the results part of `docs/PHASE10-REVIEW.md`, without app names. Explain every difference between the two lists in `docs/PARITY.md`.
+> 2. Put counts and reasons in the results part of `docs/phases/review/PHASE10-REVIEW.md`, without app names. Explain every difference between the two lists in `docs/PARITY.md`.
 > 3. If any app could not be repaired, updated or removed, do not set this step to Done. Find the cause and tell me to test again.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
@@ -301,7 +301,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 10o only, from `ref/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 10n in `docs/PHASE10-REVIEW.md`, and `crates/app/src/allowed.rs`.
+> Do step 10o only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 10n in `docs/phases/review/PHASE10-REVIEW.md`, and `crates/app/src/allowed.rs`.
 >
 > 1. Check that step 10n is Done. If not, stop.
 > 2. Add `Feature::HeldInstallers` to `ON_BY_DEFAULT`, and change its test.

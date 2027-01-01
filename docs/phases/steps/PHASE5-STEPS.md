@@ -57,7 +57,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5a only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Confidence/ConfidenceRecords.cs` and `ConfidenceCollection.cs`.
+> Do step 5a only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Confidence/ConfidenceRecords.cs` and `ConfidenceCollection.cs`.
 >
 > 1. Make `crates/upkeepme-core/src/leftovers.rs`: a leftover with its kind (folder, file, registry key or registry value), its place, the app's ID and its reasons.
 > 2. Port every reason in `ConfidenceRecords.cs` with its exact number. Give each one a plain sentence, such as "Its name matches exactly" or "Still used by another app".
@@ -76,7 +76,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5b only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Confidence/ConfidenceGenerators.cs` and `crates/upkeepme-core/src/sift4.rs`.
+> Do step 5b only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Confidence/ConfidenceGenerators.cs` and `crates/upkeepme-core/src/sift4.rs`.
 >
 > 1. Port `MatchStringToProductName` in the same order, with the existing `sift4` function. Names of 4 characters or fewer never match.
 > 2. Port `ItemNameEqualsCompanyName` and `GenerateConfidence`, including the score for depth: 2 minus twice the level.
@@ -94,7 +94,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5c only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `TestForSimilarNames` in `Junk/Confidence/ConfidenceGenerators.cs`; `CheckIfDirIsStillUsed` and `GetOtherInstallLocations` in `Junk/Finders/JunkCreatorBase.cs`.
+> Do step 5c only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `TestForSimilarNames` in `Junk/Confidence/ConfidenceGenerators.cs`; `CheckIfDirIsStillUsed` and `GetOtherInstallLocations` in `Junk/Finders/JunkCreatorBase.cs`.
 >
 > 1. Port the penalty for similarly named apps, and the one for a folder that another app still uses.
 > 2. Test: two apps from one publisher, an app whose name is part of another's, and a shared folder.
@@ -111,7 +111,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5d only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `SortedExecutables` in `Factory/InfoAdders/AppExecutablesSearcher.cs`, and `crates/apps/src/directory.rs`.
+> Do step 5d only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `SortedExecutables` in `Factory/InfoAdders/AppExecutablesSearcher.cs`, and `crates/apps/src/directory.rs`.
 >
 > 1. Make `crates/apps/src/leftovers/before.rs`. Just before a run, keep for each app: its record, every registry key and package name, its install folder, its uninstaller's path, and the names of its `.exe` files.
 > 2. Reuse the program search in `directory.rs`. Do not write a second one. Do not enter links.
@@ -130,7 +130,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5e only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/types.rs` and `fakes.rs`.
+> Do step 5e only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/types.rs` and `fakes.rs`.
 >
 > 1. Add traits for what the searches read: folders and files, shortcuts, and registry keys and values. Give each a real version in `platform` and a fake.
 > 2. A read answers "found", "not there" or "could not be read".
@@ -148,7 +148,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5f only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Finders/Drive/CommonDriveJunkScanner.cs`, and `JunkSearchDirs` and `QuestionableDirectoryNames` in `UninstallToolsGlobalConfig.cs`.
+> Do step 5f only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Finders/Drive/CommonDriveJunkScanner.cs`, and `JunkSearchDirs` and `QuestionableDirectoryNames` in `UninstallToolsGlobalConfig.cs`.
 >
 > 1. Port the search: the same starting folders, the same depth, and the same reasons.
 > 2. Leave out system folders, known folders and links.
@@ -166,7 +166,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5g only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Finders/Drive/InstallLocationScanner.cs`, `UninstallerLocationScanner.cs` and `SpecificUninstallerKindScanner.cs`.
+> Do step 5g only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Finders/Drive/InstallLocationScanner.cs`, `UninstallerLocationScanner.cs` and `SpecificUninstallerKindScanner.cs`.
 >
 > 1. Port the three searches, with the facts kept in step 5d.
 > 2. Never list a drive root, a shared folder, Windows' own `msiexec.exe` or anything in `C:\Windows\Installer`.
@@ -184,7 +184,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5h only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Finders/Misc/ShortcutJunk.cs`, `Junk/Finders/Drive/PrefetchScanner.cs` and `WerScanner.cs`.
+> Do step 5h only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Finders/Misc/ShortcutJunk.cs`, `Junk/Finders/Drive/PrefetchScanner.cs` and `WerScanner.cs`.
 >
 > 1. Port the three searches.
 > 2. A shortcut counts only if it pointed into the app's own folder or at its uninstaller. One that could not be read is not listed.
@@ -203,7 +203,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5i only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Finders/Registry/SoftwareRegKeyScanner.cs`.
+> Do step 5i only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/Finders/Registry/SoftwareRegKeyScanner.cs`.
 >
 > 1. Port the search, including BCU's list of key names to skip and the VirtualStore places. Show that list next to BCU's in your report.
 > 2. Each place is read once, in the 64-bit and the 32-bit view. The two views must not give the same key twice.
@@ -222,7 +222,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5j only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `UninstallerKeySearcher.cs`, `InstallerFoldersScanner.cs`, `RegisteredApplicationsFinder.cs`, `AppCompatFlagScanner.cs` and `UserAssistScanner.cs` in `Junk/Finders/Registry`.
+> Do step 5j only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `UninstallerKeySearcher.cs`, `InstallerFoldersScanner.cs`, `RegisteredApplicationsFinder.cs`, `AppCompatFlagScanner.cs` and `UserAssistScanner.cs` in `Junk/Finders/Registry`.
 >
 > 1. Port the five searches, one test file for each.
 > 2. `SOFTWARE\Classes\Installer` and `Installer\UserData` belong to Windows Installer. List what is found there without a tick box.
@@ -239,7 +239,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5k only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `FirewallRuleScanner.cs`, `EventLogScanner.cs`, `TracingScanner.cs`, `HeapLeakDetectionScanner.cs`, `DebugTracingScanner.cs` and `AudioPolicyConfigScanner.cs` in `Junk/Finders/Registry`.
+> Do step 5k only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `FirewallRuleScanner.cs`, `EventLogScanner.cs`, `TracingScanner.cs`, `HeapLeakDetectionScanner.cs`, `DebugTracingScanner.cs` and `AudioPolicyConfigScanner.cs` in `Junk/Finders/Registry`.
 >
 > 1. Port the six searches. Do not port `ComScanner.cs`.
 > 2. A firewall rule counts only when its program path is inside the app's own folder.
@@ -257,7 +257,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5l only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/JunkManager.cs`.
+> Do step 5l only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/JunkManager.cs`.
 >
 > 1. Run every search for every removed app on a worker thread. Report progress, and allow stopping.
 > 2. The same place found twice becomes one item with the reasons of both. Leave out known folders, UpkeepMe's own files, and a folder that holds another listed app.
@@ -276,7 +276,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5m only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/program_folder.rs`, and `Test-MoleLeftoverOwnership` in `ref/mole/bin/uninstall.ps1`.
+> Do step 5m only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/program_folder.rs`, and `Test-MoleLeftoverOwnership` in `ref/mole/bin/uninstall.ps1`.
 >
 > 1. For a folder in Program Files, use `check_program_folder` with `Leftover` and the app's uninstall key. Do not change that function.
 > 2. For a folder elsewhere, add `check_leftover_folder` in `safety`. It needs a normal path that `check_path` allows, and a complete list of apps and packages in which no other app is at, above or below the folder. Reuse the comparison in `program_folder.rs`.
@@ -295,7 +295,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5n only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 5 of `docs/PLAN.md` (registry leftovers), and `crates/safety/src/export_file.rs`.
+> Do step 5n only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 5 of `docs/PLAN.md` (registry leftovers), and `crates/safety/src/export_file.rs`.
 >
 > 1. In `safety`, write one key with everything below it, or one value, to a `.reg` file in `%LOCALAPPDATA%\UpkeepMe\Registry backups`. Use version 5 of the format, UTF-16 with a byte order mark.
 > 2. Support every value type. Names and text with quotes, backslashes and line breaks must be escaped.
@@ -314,7 +314,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5o only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 5n, rules 1 and 2 in section 7 of `docs/PLAN.md`, and `crates/safety/src/one_door_tests.rs`.
+> Do step 5o only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 5n, rules 1 and 2 in section 7 of `docs/PLAN.md`, and `crates/safety/src/one_door_tests.rs`.
 >
 > 1. In `safety`, add the only function that deletes a registry item. It takes the finished backup as an argument, so no backup means no delete.
 > 2. Allow only items below `Software` in the two hives, and the exact lists from steps 5j and 5k. Refuse every key that step 5i never lists.
@@ -334,7 +334,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5p only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/program_folder_recycle.rs`, and steps 5m and 5o.
+> Do step 5p only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/program_folder_recycle.rs`, and steps 5m and 5o.
 >
 > 1. Add `Feature::Leftovers`, written `leftovers`. It is off by default.
 > 2. Files and folders go to the Recycle Bin through `safety`. Registry items go through step 5o. If recycling fails, keep the item and say so.
@@ -354,7 +354,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5q only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/helper.rs` and `message.rs`, and "Administrator rights" in section 6 of `docs/PLAN.md`.
+> Do step 5q only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/helper.rs` and `message.rs`, and "Administrator rights" in section 6 of `docs/PLAN.md`.
 >
 > 1. Add two requests: recycle one leftover folder, and remove one registry item. Each names the item and the removed app's uninstall key. Nothing else is accepted.
 > 2. The helper repeats every check itself, including the complete list of apps. It trusts nothing from the app.
@@ -373,7 +373,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5r only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Finished" in `crates/app/ui/run.slint`, `crates/app/src/demo_run.rs`, and `real_run.rs`.
+> Do step 5r only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Finished" in `crates/app/ui/run.slint`, `crates/app/src/demo_run.rs`, and `real_run.rs`.
 >
 > 1. Show the list from step 5l. Each item shows its rating, and its reasons when opened.
 > 2. Tick an item beforehand only if it is Good or better and passed step 5m. Never tick Questionable or Uncertain ones.
@@ -393,7 +393,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5s only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/ProgramFilesOrphans.cs`, and the "unused program folders" filter in `crates/app/src/apps_model.rs`.
+> Do step 5s only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Junk/ProgramFilesOrphans.cs`, and the "unused program folders" filter in `crates/app/src/apps_model.rs`.
 >
 > 1. Port the search and its reasons. It starts only when the user asks for it.
 > 2. Use the same list as step 5r, and never tick anything beforehand. Use `check_program_folder` with `Orphan`.
@@ -411,7 +411,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5t only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read the Phase 5 part of `docs/PLAN.md`.
+> Do step 5t only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read the Phase 5 part of `docs/PLAN.md`.
 >
 > 1. Write one test for each case, from the list of apps to the ticked items: two apps from one publisher; an app whose name is part of another's; a shared folder; a Steam library; an app installed directly into Program Files; a 4-letter app name.
 > 2. Then make 2,000 random lists of apps and folders. Nothing ticked beforehand may belong to an app that is still installed.
@@ -427,7 +427,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Risk:** Low
 
-**Prompt:** use the prompts in `docs/PHASE5-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
+**Prompt:** use the prompts in `docs/phases/review/PHASE5-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
 ## Step 5v: Leftovers in a virtual machine
 
@@ -447,10 +447,10 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5v only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
+> Do step 5v only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
 > 1. Here are the results of my virtual machine test: (paste them).
-> 2. Put them in the results part of `docs/PHASE5-REVIEW.md`, without app names.
+> 2. Put them in the results part of `docs/phases/review/PHASE5-REVIEW.md`, without app names.
 > 3. For each wrong tick or missing leftover, find the cause. Write a failing test, then fix it.
 > 4. If anything that belongs to an installed app was ticked or removed, do not set this step to Done. Tell me to test again.
 >
@@ -466,7 +466,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 5w only, from `ref/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 5v in `docs/PHASE5-REVIEW.md`, and `crates/app/src/allowed.rs`.
+> Do step 5w only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 5v in `docs/phases/review/PHASE5-REVIEW.md`, and `crates/app/src/allowed.rs`.
 >
 > 1. Check that step 5v is Done. If not, stop.
 > 2. Add `Feature::Leftovers` to `ON_BY_DEFAULT`, and change its test.

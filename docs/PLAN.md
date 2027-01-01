@@ -7,7 +7,7 @@ UpkeepMe is a Windows 10/11 desktop app, written in Rust, that does two jobs in 
 
 This plan is the specification. `AGENTS.md` holds the working rules and applies in every session.
 
-Build one phase at a time, in order. Each phase is split into small steps in `ref/PHASE<number>-STEPS.md`, with the prompt for each one. Each phase has a review in `docs/PHASE<number>-REVIEW.md`. Do not start a phase before every "Done when" check of the previous one passes and the user has approved it.
+Build one phase at a time, in order. Each phase is split into small steps in `docs/phases/steps/PHASE<number>-STEPS.md`, with the prompt for each one. Each phase has a review in `docs/phases/review/PHASE<number>-REVIEW.md`. Do not start a phase before every "Done when" check of the previous one passes and the user has approved it.
 
 Read only the sections that your step names.
 
@@ -48,7 +48,7 @@ Read only the sections that your step names.
 
 ## 2. Reference folders
 
-These are read-only and are never compiled, run or edited. Git ignores them. The only files of ours in `ref/` are the steps files, `ref/PHASE<number>-STEPS.md`.
+These are read-only and are never compiled, run or edited. Git ignores them. Our steps files live in `docs/phases/steps/`, not in `ref/`.
 
 | Folder | Contents |
 |---|---|
@@ -412,7 +412,7 @@ The Apps list is one Tab stop: Tab enters it at the last focused row, and Tab ag
 
 ## 9. Phases
 
-The steps, with their prompts and their status, are in `ref/PHASE<number>-STEPS.md`. Where we are now is in `docs/PROGRESS.md`. This section says what each phase must achieve. If a steps file and this section disagree, stop and ask.
+The steps, with their prompts and their status, are in `docs/phases/steps/PHASE<number>-STEPS.md`. Where we are now is in `docs/PROGRESS.md`. This section says what each phase must achieve. If a steps file and this section disagree, stop and ask.
 
 | Phase | Name |
 |---|---|
@@ -433,7 +433,7 @@ Every phase ends the same way: a review, then a test in a virtual machine for an
 
 ### Phase 0: Setup
 
-Steps: `ref/PHASE0-STEPS.md`. Review: `docs/PHASE0-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE0-STEPS.md`. Review: `docs/phases/review/PHASE0-REVIEW.md`.
 
 **Build:** the workspace, seven empty crates, licence files, credits, formatting and lint settings, a CI script that runs format, lint and tests, `docs/PROGRESS.md` (current phase, last finished step, open problems) and `docs/PARITY.md`, which lists each item in section 4 with its reference file and a status of not started, built or tested.
 
@@ -441,7 +441,7 @@ Steps: `ref/PHASE0-STEPS.md`. Review: `docs/PHASE0-REVIEW.md`.
 
 ### Phase 1: The whole GUI in demo mode
 
-Steps: `ref/PHASE1-STEPS.md`. Review: `docs/PHASE1-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE1-STEPS.md`. Review: `docs/phases/review/PHASE1-REVIEW.md`.
 
 **Read:** section 8, `ref/slint-docs`. Look at BCU's screens for the features they contain, never for their layout.
 
@@ -462,7 +462,7 @@ Steps: `ref/PHASE1-STEPS.md`. Review: `docs/PHASE1-REVIEW.md`.
 
 ### Phase 2: Safety
 
-Steps: `ref/PHASE2-STEPS.md`. Review: `docs/PHASE2-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE2-STEPS.md`. Review: `docs/phases/review/PHASE2-REVIEW.md`.
 
 **Read:** `lib/core/base.ps1`, `lib/core/file_ops.ps1`, `AGENTS.md` (Safety Rules), `tests/Core.Tests.ps1`, `tests/Protection.Tests.ps1`, `tests/CleanupBoundary.Tests.ps1`, `tests/Recycle.Tests.ps1`.
 
@@ -472,7 +472,7 @@ Steps: `ref/PHASE2-STEPS.md`. Review: `docs/PHASE2-REVIEW.md`.
 
 ### Phase 3: Finding apps
 
-Steps: `ref/PHASE3-STEPS.md`. Review: `docs/PHASE3-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE3-STEPS.md`. Review: `docs/phases/review/PHASE3-REVIEW.md`.
 
 **Read:** the discovery and merging rows in section 2.
 
@@ -490,7 +490,7 @@ Steps: `ref/PHASE3-STEPS.md`. Review: `docs/PHASE3-REVIEW.md`.
 
 ### Phase 4: Uninstalling
 
-Steps: `ref/PHASE4-STEPS.md`. Review: `docs/PHASE4-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE4-STEPS.md`. Review: `docs/phases/review/PHASE4-REVIEW.md`.
 
 **Read:** the uninstaller and queue rows in section 2, `.claude/rules/uninstall.md`, `tests/Uninstall.Tests.ps1`, `tests/UninstallWait.Tests.ps1`.
 
@@ -514,7 +514,7 @@ Steps: `ref/PHASE4-STEPS.md`. Review: `docs/PHASE4-REVIEW.md`.
 
 ### Phase 5: Leftovers
 
-Steps: `ref/PHASE5-STEPS.md`. Review: `docs/PHASE5-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE5-STEPS.md`. Review: `docs/phases/review/PHASE5-REVIEW.md`.
 
 **Read:** `UninstallTools/Junk/`, and the ownership functions listed in section 2.
 
@@ -531,7 +531,7 @@ Steps: `ref/PHASE5-STEPS.md`. Review: `docs/PHASE5-REVIEW.md`.
 
 ### Phase 6: Clean, Projects and Installers
 
-Steps: `ref/PHASE6-STEPS.md`. Review: `docs/PHASE6-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE6-STEPS.md`. Review: `docs/phases/review/PHASE6-REVIEW.md`.
 
 **Read:** `bin/clean.ps1`, `lib/clean/*.ps1`, `bin/purge.ps1`, `bin/installer.ps1`, the matching files in `.claude/rules` and `tests`. Take `lib/clean/dev.ps1` in a session of its own.
 
@@ -547,7 +547,7 @@ Steps: `ref/PHASE6-STEPS.md`. Review: `docs/PHASE6-REVIEW.md`.
 
 ### Phase 7: Storage
 
-Steps: `ref/PHASE7-STEPS.md`. Review: `docs/PHASE7-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE7-STEPS.md`. Review: `docs/phases/review/PHASE7-REVIEW.md`.
 
 **Read:** the `cmd/analyze` files in section 2, and `SimpleTreeMap/SliceMaker.cs` in BCU for the layout idea.
 
@@ -557,7 +557,7 @@ Steps: `ref/PHASE7-STEPS.md`. Review: `docs/PHASE7-REVIEW.md`.
 
 ### Phase 8: Tune-up, Startup and Status
 
-Steps: `ref/PHASE8-STEPS.md`. Review: `docs/PHASE8-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE8-STEPS.md`. Review: `docs/phases/review/PHASE8-REVIEW.md`.
 
 **Read:** `bin/optimize.ps1`, `.claude/rules/optimize.md`, `UninstallTools/Startup/`, the `cmd/status` files.
 
@@ -573,7 +573,7 @@ Steps: `ref/PHASE8-STEPS.md`. Review: `docs/PHASE8-REVIEW.md`.
 
 ### Phase 9: Activity, Settings and joining up
 
-Steps: `ref/PHASE9-STEPS.md`. Review: `docs/PHASE9-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE9-STEPS.md`. Review: `docs/phases/review/PHASE9-REVIEW.md`.
 
 **Build:** real data behind Home, Activity, Settings and export. Settings are saved safely by writing a new file and swapping it in. A damaged settings file is kept as a backup and replaced by defaults, except exclusions: if those cannot be read, all deletion stops until the user fixes them.
 
@@ -581,7 +581,7 @@ Steps: `ref/PHASE9-STEPS.md`. Review: `docs/PHASE9-REVIEW.md`.
 
 ### Phase 10: Unused Windows Installer files
 
-Steps: `ref/PHASE10-STEPS.md`. Review: `docs/PHASE10-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE10-STEPS.md`. Review: `docs/phases/review/PHASE10-REVIEW.md`.
 
 **Read:** section 11 in full, then `ref/patchcleaner/patchcleanerscript.ps1`.
 
@@ -599,7 +599,7 @@ In Phase 1 only the screen is built, using demo data.
 
 ### Phase 11: Proving and packaging
 
-Steps: `ref/PHASE11-STEPS.md`. Review: `docs/PHASE11-REVIEW.md`.
+Steps: `docs/phases/steps/PHASE11-STEPS.md`. Review: `docs/phases/review/PHASE11-REVIEW.md`.
 
 **Build:** an installer and a portable zip, an app icon of its own, version details and a README with screenshots. The binaries will be unsigned unless the user supplies a certificate, so the README should mention the Windows SmartScreen warning.
 

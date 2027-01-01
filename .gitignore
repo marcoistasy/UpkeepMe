@@ -17,9 +17,8 @@ target
 rustc-ice-*.txt
 
 # other
-# The reference projects stay out. Our own step files go in.
+# The reference projects stay out.
 /ref/*
-!/ref/PHASE*-STEPS.md
 /docs/reference-screens
 /docs/screens
 

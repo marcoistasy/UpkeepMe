@@ -29,7 +29,7 @@ Everything here is done and approved. The prompts are short versions, kept as a 
 
 **Prompt:**
 
-> Do step 0a only, from `ref/PHASE0-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 6 of `docs/PLAN.md`.
+> Do step 0a only, from `docs/phases/steps/PHASE0-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 6 of `docs/PLAN.md`.
 >
 > 1. Make the workspace with the seven crates in section 6, and the "may depend on" rules from its table.
 > 2. Open an empty Slint window from the `app` crate. Use the pinned Slint version and the edition in `slint-project.json`.
@@ -46,7 +46,7 @@ Everything here is done and approved. The prompts are short versions, kept as a 
 
 **Prompt:**
 
-> Do step 0b only, from `ref/PHASE0-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read sections 1 and 4 of `docs/PLAN.md`.
+> Do step 0b only, from `docs/phases/steps/PHASE0-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read sections 1 and 4 of `docs/PLAN.md`.
 >
 > 1. Add `scripts/ci.ps1`: format, lint with warnings as errors, then all tests. It stops at the first failure.
 > 2. Add the licence files and `CREDITS.md` for BCU, Mole, Chivo and Slint.

@@ -36,7 +36,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1a only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 8 of `docs/PLAN.md`, and `ref/slint-docs`.
+> Do step 1a only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 8 of `docs/PLAN.md`, and `ref/slint-docs`.
 >
 > 1. Put every colour, size, font and spacing step in one theme file.
 > 2. Build the base controls: button, tick box with a partial state, switch, search field, row, label, menu, tooltip, tabs, sheet, side panel, progress line and line chart.
@@ -53,7 +53,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1b only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 8 of `docs/PLAN.md`.
+> Do step 1b only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 8 of `docs/PLAN.md`.
 >
 > 1. Build a gallery page with every control in every state. Check it in light and dark.
 >
@@ -69,7 +69,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1c only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Window" and "The tray, Review and Run" in section 8 of `docs/PLAN.md`.
+> Do step 1c only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Window" and "The tray, Review and Run" in section 8 of `docs/PLAN.md`.
 >
 > 1. Build the frame, the sidebar and the tray. Below 1000 wide the sidebar shrinks to icons.
 >
@@ -85,7 +85,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1d only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Apps" in section 8 of `docs/PLAN.md`.
+> Do step 1d only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Apps" in section 8 of `docs/PLAN.md`.
 >
 > 1. Build the Apps page with invented apps. Selection follows the app, never the row number.
 > 2. Search must answer within 50 ms with 1,000 apps.
@@ -102,7 +102,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1e only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "The tray, Review and Run" in section 8 of `docs/PLAN.md`.
+> Do step 1e only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "The tray, Review and Run" in section 8 of `docs/PLAN.md`.
 >
 > 1. Build the Review sheet from the tray, with one section for each way of removing.
 >
@@ -118,7 +118,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1f only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "The tray, Review and Run" in section 8 of `docs/PLAN.md`.
+> Do step 1f only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "The tray, Review and Run" in section 8 of `docs/PLAN.md`.
 >
 > 1. Build the Run view and the Finished screen with a scripted demo run.
 >
@@ -134,7 +134,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1g only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Accessibility" in section 8 of `docs/PLAN.md`.
+> Do step 1g only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Accessibility" in section 8 of `docs/PLAN.md`.
 >
 > 1. Make the list one Tab stop. Add the arrow, Page, Home, End, Space, Shift and Enter keys.
 > 2. Test each key with real key events in `crates/app/src/keyboard_tests.rs`.
@@ -151,7 +151,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1h only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Clean" and "Storage" in section 8 of `docs/PLAN.md`.
+> Do step 1h only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Clean" and "Storage" in section 8 of `docs/PLAN.md`.
 >
 > 1. Build both pages from the existing controls, with all seven states.
 >
@@ -167,7 +167,7 @@ Everything here is done, and the user approved the screenshots. The prompts are 
 
 **Prompt:**
 
-> Do step 1i only, from `ref/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Pages" in section 8 of `docs/PLAN.md`.
+> Do step 1i only, from `docs/phases/steps/PHASE1-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Pages" in section 8 of `docs/PLAN.md`.
 >
 > 1. Build the five pages from the existing controls, with all seven states where they scan.
 >

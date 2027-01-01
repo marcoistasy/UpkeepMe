@@ -46,7 +46,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9a only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/app_cache_file.rs` and `export_file.rs`, and `crates/platform/src/json.rs`.
+> Do step 9a only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/app_cache_file.rs` and `export_file.rs`, and `crates/platform/src/json.rs`.
 >
 > 1. In `upkeepme-core`, define the settings with their defaults, and turn them into JSON and back. Unknown names in the file are kept when saving.
 > 2. Write them through `safety` to `%LOCALAPPDATA%\UpkeepMe\settings.json`. Write a new file, then swap it in.
@@ -65,7 +65,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9b only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Settings" in section 8 of `docs/PLAN.md`, and `crates/app/src/demo_settings.rs`.
+> Do step 9b only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Settings" in section 8 of `docs/PLAN.md`, and `crates/app/src/demo_settings.rs`.
 >
 > 1. Make `crates/app/src/real_settings.rs`. Connect the theme (Windows, light, dark), the row density, the scan sources and the extra program folders.
 > 2. Add a menu to the Apps heading that shows or hides the version, source and install date columns. The choice is saved too.
@@ -84,7 +84,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9c only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/exclusions.rs` and `exclusions_text.rs`, and rule 10 in section 7 of `docs/PLAN.md`.
+> Do step 9c only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/exclusions.rs` and `exclusions_text.rs`, and rule 10 in section 7 of `docs/PLAN.md`.
 >
 > 1. Show Mole's defaults, locked, and the user's own folders. Add and remove only the user's own.
 > 2. Write the file through `safety`, then read it back and compare. If it differs, restore the old one and say so.
@@ -103,7 +103,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9d only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Get-SearchPaths` in `ref/mole/bin/purge.ps1`, and `crates/app/src/real_settings.rs`.
+> Do step 9d only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Get-SearchPaths` in `ref/mole/bin/purge.ps1`, and `crates/app/src/real_settings.rs`.
 >
 > 1. Connect the project folders and the log folder. The log folder only opens in Explorer. It cannot be changed.
 > 2. Hide "parallel uninstalls" until step 9k has been decided.
@@ -120,7 +120,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9e only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Activity" in section 8 of `docs/PLAN.md`, `crates/app/src/demo_activity.rs`, and `read_log` in `crates/safety/src/op_log_write.rs`.
+> Do step 9e only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Activity" in section 8 of `docs/PLAN.md`, `crates/app/src/demo_activity.rs`, and `read_log` in `crates/safety/src/op_log_write.rs`.
 >
 > 1. Make `crates/app/src/real_activity.rs`. Read the log and its older file, group by run, then by day.
 > 2. Opening a run lists every item with its result. Say how many lines were damaged, if any.
@@ -139,7 +139,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9f only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Home" in section 8 of `docs/PLAN.md`, and `crates/app/src/real_home.rs`.
+> Do step 9f only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Home" in section 8 of `docs/PLAN.md`, and `crates/app/src/real_home.rs`.
 >
 > 1. Suggest only from finished scans and real readings: an almost full drive, a large cache, large apps not used for long, old installers, a failed run.
 > 2. Each suggestion opens the right page with the right filter. It never starts anything.
@@ -157,7 +157,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9g only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `BulkCrapUninstaller/Forms/Windows/` in `ref/bcu/source` for the list of actions, and step 7h.
+> Do step 9g only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `BulkCrapUninstaller/Forms/Windows/` in `ref/bcu/source` for the list of actions, and step 7h.
 >
 > 1. Add a menu and the same buttons in the details: Open folder, Show in Registry Editor, Copy name, Copy uninstall command, Search the web.
 > 2. Each opens one fixed Windows program with one checked value. Extend the one-starter test for exactly these calls.
@@ -175,7 +175,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9h only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/command.rs` and `one_app.rs`.
+> Do step 9h only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/command.rs` and `one_app.rs`.
 >
 > 1. Build the command from the entry's modify command with the same rules as an uninstall command. For MSI, use `msiexec /i` with the product code.
 > 2. It uses the same start, checks and administrator rules as an uninstall. It is refused during a run.
@@ -193,7 +193,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9i only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read the last row of section 5 in `docs/PLAN.md`, and `unlocked` in `crates/apps/src/uninstall/one_app.rs`.
+> Do step 9i only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read the last row of section 5 in `docs/PLAN.md`, and `unlocked` in `crates/apps/src/uninstall/one_app.rs`.
 >
 > 1. Unlock works only from the app's details. Say what may stop working. It lasts until the next scan and is never saved.
 > 2. A Store package that Windows depends on never unlocks.
@@ -211,7 +211,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9j only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `BulkCrapUninstaller/Functions/Tools/SystemRestore.cs` in `ref/bcu/source`, and "Restore point" in section 5 of `docs/PLAN.md`.
+> Do step 9j only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `BulkCrapUninstaller/Functions/Tools/SystemRestore.cs` in `ref/bcu/source`, and "Restore point" in section 5 of `docs/PLAN.md`.
 >
 > 1. Add one helper request that makes a restore point through `SRSetRestorePointW`. Check afterwards that it really exists, because Windows may skip one within 24 hours of the last.
 > 2. Show the switch in Review again. It is off by default, and the choice is remembered.
@@ -234,7 +234,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9k only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `UninstallTools/Uninstaller/BulkUninstallTask.cs` in `ref/bcu/source`, and `crates/apps/src/uninstall/queue.rs`.
+> Do step 9k only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `UninstallTools/Uninstaller/BulkUninstallTask.cs` in `ref/bcu/source`, and `crates/apps/src/uninstall/queue.rs`.
 >
 > 1. First ask me whether I want this. Stop until I answer.
 > 2. If I do: port BCU's collision rules. Two MSI uninstalls never run together, nor two apps with the same publisher or folder. Only quiet ones run side by side.
@@ -253,7 +253,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9l only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PARITY.md` and `crates/app/src/main.rs`.
+> Do step 9l only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PARITY.md` and `crates/app/src/main.rs`.
 >
 > 1. Remove `mark_pages_not_ready` and everything that says "arrives in the next phase".
 > 2. Add a test that normal mode cannot reach any `demo_` file, and that demo mode cannot reach any `real_` file.
@@ -269,7 +269,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Risk:** Low
 
-**Prompt:** use the prompts in `docs/PHASE9-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
+**Prompt:** use the prompts in `docs/phases/review/PHASE9-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
 ## Step 9n: Use it for a day
 
@@ -289,10 +289,10 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 9n only, from `ref/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
+> Do step 9n only, from `docs/phases/steps/PHASE9-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
 > 1. Here is what I found: (paste it).
-> 2. Put it in the results part of `docs/PHASE9-REVIEW.md`. Fix each problem with a failing test first.
+> 2. Put it in the results part of `docs/phases/review/PHASE9-REVIEW.md`. Fix each problem with a failing test first.
 > 3. When nothing is left, set Phase 9 to Done here and in `docs/PROGRESS.md`. Ask me to approve it.
 >
 > Then finish the step as `AGENTS.md` says, and stop.

@@ -55,7 +55,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4a only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `ref/mole/bin/uninstall.ps1` (`Get-UninstallLaunch`).
+> Do step 4a only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `ref/mole/bin/uninstall.ps1` (`Get-UninstallLaunch`).
 >
 > 1. Port Mole's rules for MSI, Inno Setup, NSIS and Steam. Never use a shell. Return the exact program and arguments, or the reason there is none.
 >
@@ -75,7 +75,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4b only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `ref/bcu/source/UninstallTools/Uninstaller/BulkUninstallEntry.cs`.
+> Do step 4b only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `ref/bcu/source/UninstallTools/Uninstaller/BulkUninstallEntry.cs`.
 >
 > 1. Start a program in a Windows job object, and report how many of its programs still run and how busy they are.
 >
@@ -98,7 +98,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4c only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read the Phase 4 part of `docs/PLAN.md`.
+> Do step 4c only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read the Phase 4 part of `docs/PLAN.md`.
 >
 > 1. Read the entry again, compare the command with the reviewed one, start it once, follow it, then check the entry.
 >
@@ -118,7 +118,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4d only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `SortIntelligently` in `ref/bcu/source/BulkCrapUninstaller/Functions/AppUninstaller.cs`.
+> Do step 4d only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `SortIntelligently` in `ref/bcu/source/BulkCrapUninstaller/Functions/AppUninstaller.cs`.
 >
 > 1. Port BCU's order. Run one app at a time. Stop finishes the current app and starts no other.
 >
@@ -140,7 +140,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4e only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-RemovableAppxManifest` in `ref/mole/bin/uninstall.ps1`.
+> Do step 4e only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-RemovableAppxManifest` in `ref/mole/bin/uninstall.ps1`.
 >
 > 1. Remove a Store app by its exact full package name, for the current user. Turn a feature off with `Dism.exe`. Read the package again just before.
 >
@@ -164,7 +164,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4f only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Administrator rights" in section 6 of `docs/PLAN.md`.
+> Do step 4f only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Administrator rights" in section 6 of `docs/PLAN.md`.
 >
 > 1. Build the helper and its pipe as section 6 describes. Both sides check who is at the other end.
 >
@@ -186,7 +186,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4g-1 only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/one_app.rs`, and "The tray, Review and Run" in section 8 of `docs/PLAN.md`.
+> Do step 4g-1 only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/one_app.rs`, and "The tray, Review and Run" in section 8 of `docs/PLAN.md`.
 >
 > 1. Check every ticked app with `Approved::review` on a worker thread. Show approved apps in run order, and the others with their reason.
 >
@@ -208,7 +208,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4g-2 only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/queue.rs` and `result.rs`.
+> Do step 4g-2 only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/queue.rs` and `result.rs`.
 >
 > 1. Run the approved apps on one new thread with one `Outside`. Send each event to the window in order, and drop events from an older run.
 >
@@ -229,7 +229,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4g-3 only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/op_log.rs` and `crates/app/src/real_run.rs`.
+> Do step 4g-3 only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/safety/src/op_log.rs` and `crates/app/src/real_run.rs`.
 >
 > 1. Show the results, write one log record for each app, and scan again when the run ends.
 >
@@ -249,7 +249,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4g-4 only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `apply` and `push_tray` in `crates/app/src/real_apps.rs`, and `open`, `deliver`, `try_window`, `deliver_try` and `run_button` in `crates/app/src/real_review.rs`.
+> Do step 4g-4 only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `apply` and `push_tray` in `crates/app/src/real_apps.rs`, and `open`, `deliver`, `try_window`, `deliver_try` and `run_button` in `crates/app/src/real_review.rs`.
 >
 > 1. Every scan update calls `push_tray`, which switches the Run button off and changes the sheet's label and totals. While the Review sheet is open, a scan update may change only the tray. Test it: open Review, scan again, and check that the rows, the total and the Run button are the same.
 > 2. If the user closes the sheet while "Try with its own window" is still checking, `deliver_try` opens it again. Give every check a number, in `open` and in `try_window`. An answer that is not for the newest check, or that arrives after the sheet was closed, is dropped. Test both.
@@ -268,7 +268,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4g-5 only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/main.rs`, `demo_state.rs`, `RealApps::start` in `real_apps.rs`, and `no_this_pc_for_window_anywhere_in_the_app_crate` in `real_run_tests.rs`.
+> Do step 4g-5 only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/main.rs`, `demo_state.rs`, `RealApps::start` in `real_apps.rs`, and `no_this_pc_for_window_anywhere_in_the_app_crate` in `real_run_tests.rs`.
 >
 > 1. Make `crates/app/src/allowed.rs` with an enum `Feature` with one value, `Uninstall`, written `uninstall`, and a constant list `ON_BY_DEFAULT`, which is empty. Test that the list is exactly that.
 > 2. Add `--try <name>`, which can be given more than once. It switches one feature on for this start only. An unknown name, or `--try` together with `--demo`, stops the app with a message.
@@ -289,7 +289,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4g-6 only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/real_apps.rs`, `real_run.rs`, `real_review.rs` and `real_run_tests.rs`.
+> Do step 4g-6 only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/real_apps.rs`, `real_run.rs`, `real_review.rs` and `real_run_tests.rs`.
 >
 > 1. These files are much longer than 500 lines. Split them by subject, such as the Finished screen out of `real_run.rs`, and the tests by part.
 > 2. Only move code. Change no behaviour, no text and no test's meaning. The number of tests stays the same.
@@ -305,7 +305,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Risk:** Low
 
-**Prompt:** use the prompts in `docs/PHASE4-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
+**Prompt:** use the prompts in `docs/phases/review/PHASE4-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
 ## Step 4i: Real uninstalls in a virtual machine
 
@@ -326,10 +326,10 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4i only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
+> Do step 4i only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
 > 1. Here are the results of my virtual machine test: (paste them).
-> 2. Put them in the results part of `docs/PHASE4-REVIEW.md`. Use kinds of app, not names.
+> 2. Put them in the results part of `docs/phases/review/PHASE4-REVIEW.md`. Use kinds of app, not names.
 > 3. For each difference between what UpkeepMe said and what happened, find the cause in the code. Write a failing test with a pretend PC, then fix it.
 > 4. Do not set this step to Done if an app was called removed and was not. Tell me to test again.
 >
@@ -345,7 +345,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4j only, from `ref/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 4i in `docs/PHASE4-REVIEW.md`, and `crates/app/src/allowed.rs`.
+> Do step 4j only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 4i in `docs/phases/review/PHASE4-REVIEW.md`, and `crates/app/src/allowed.rs`.
 >
 > 1. Check that step 4i is Done and that its results show all five kinds removed. If not, stop.
 > 2. Add `Feature::Uninstall` to `ON_BY_DEFAULT`, and change its test. Remove the words "not switched on yet".

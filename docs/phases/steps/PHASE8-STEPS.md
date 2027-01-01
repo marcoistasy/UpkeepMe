@@ -53,7 +53,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8a only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Tune-up" in section 8 of `docs/PLAN.md`, and `ref/mole/.claude/rules/optimize.md`.
+> Do step 8a only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Tune-up" in section 8 of `docs/PLAN.md`, and `ref/mole/.claude/rules/optimize.md`.
 >
 > 1. In `crates/care`, define a task: name, what it does, usual time, needs administrator rights, and whether it only reads or changes something.
 > 2. Add the tasks of this phase without their work. Results are: fine, found a problem, skipped with a reason, failed, unknown.
@@ -71,7 +71,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8b only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-DiskHealth`, `Test-MoleDiskPowerReady` and `Get-MoleExtraTrimVolumes` in `ref/mole/bin/optimize.ps1`; `crates/platform/src/features.rs` for how we use WMI.
+> Do step 8b only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-DiskHealth`, `Test-MoleDiskPowerReady` and `Get-MoleExtraTrimVolumes` in `ref/mole/bin/optimize.ps1`; `crates/platform/src/features.rs` for how we use WMI.
 >
 > 1. Read drives, disks and partitions through WMI (`ROOT\Microsoft\Windows\Storage`), and batteries as Mole does. Reuse the WMI code we have.
 > 2. Port the three functions as pure rules over those readings. No battery means a desktop. Unknown power means "not plugged in".
@@ -89,7 +89,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8c only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-WindowsUpdate` and `Test-SystemImage` in `ref/mole/bin/optimize.ps1`.
+> Do step 8c only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-WindowsUpdate` and `Test-SystemImage` in `ref/mole/bin/optimize.ps1`.
 >
 > 1. Windows Update: ask the local list only, never online, and give up after 5 seconds. Incomplete means unknown, not "no updates".
 > 2. System image: only the quick health check. It needs the helper. If a repair is needed, show the command and explain it. Never run it.
@@ -106,7 +106,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8d only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-DnsCache` and `Optimize-Network` in `ref/mole/bin/optimize.ps1`, and `crates/platform/src/tool_run.rs` from step 6j.
+> Do step 8d only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-DnsCache` and `Optimize-Network` in `ref/mole/bin/optimize.ps1`, and `crates/platform/src/tool_run.rs` from step 6j.
 >
 > 1. DNS: `ipconfig.exe /flushdns` from the system folder, as a normal user. ARP: `netsh.exe interface ip delete arpcache`, in the helper.
 > 2. Both are fixed commands through `tool_run.rs`. Judge by the exit code, because the text is translated.
@@ -124,7 +124,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8e only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Optimize-DiskDrive` and `Invoke-MoleExtraRetrim` in `ref/mole/bin/optimize.ps1`, and step 8b.
+> Do step 8e only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Optimize-DiskDrive` and `Invoke-MoleExtraRetrim` in `ref/mole/bin/optimize.ps1`, and step 8b.
 >
 > 1. In the helper, call Windows' own `Optimize` on the system drive, and only a retrim on other drives that pass `Get-MoleExtraTrimVolumes`.
 > 2. Never start it on a drive with a known problem, or on battery. The helper repeats both checks.
@@ -142,7 +142,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8f only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-SystemFiles`, `Get-CbsLogLength`, `Read-SfcCbsVerdict` and `ConvertTo-SfcCbsVerdict` in `ref/mole/bin/optimize.ps1`.
+> Do step 8f only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-SystemFiles`, `Get-CbsLogLength`, `Read-SfcCbsVerdict` and `ConvertTo-SfcCbsVerdict` in `ref/mole/bin/optimize.ps1`.
 >
 > 1. Run `sfc.exe /scannow` in the helper. Read the result only from the `[SR]` lines that `CBS.log` gained since the start.
 > 2. A log that is shorter than before, unreadable or without a finished pass proves nothing. Say "could not tell".
@@ -160,7 +160,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8g only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/demo_tuneup.rs` and steps 8a to 8f.
+> Do step 8g only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/demo_tuneup.rs` and steps 8a to 8f.
 >
 > 1. Make `crates/app/src/real_tuneup.rs`. Tasks that change something need `Feature::TuneUp`, written `tuneup`, which is off by default. Checks that only read work without it.
 > 2. One task at a time, on a worker thread. Each result is a sentence.
@@ -178,7 +178,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8h only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Normal/StartupEntryFactory.cs`, `Normal/NewStartupDisable.cs` and `Normal/StartupEntry.cs` in `ref/bcu/source/UninstallTools/Startup`.
+> Do step 8h only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Normal/StartupEntryFactory.cs`, `Normal/NewStartupDisable.cs` and `Normal/StartupEntry.cs` in `ref/bcu/source/UninstallTools/Startup`.
 >
 > 1. Read the Run and RunOnce keys and both startup folders. Read the on/off state from the `StartupApproved` keys: a first byte of 2, or no value, means on.
 > 2. Show the name, the command, the program's publisher, and where it starts from. Mark an item whose program is gone.
@@ -196,7 +196,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8i only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Task/TaskEntryFactory.cs` in `ref/bcu/source/UninstallTools/Startup`.
+> Do step 8i only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Task/TaskEntryFactory.cs` in `ref/bcu/source/UninstallTools/Startup`.
 >
 > 1. Read the tasks through the Windows Task Scheduler interface in `platform`. Show only tasks that run at sign-in or start-up and are not Microsoft's.
 > 2. BCU reads only the top folder. Read the folders below it too, and note the difference in `docs/PARITY.md`.
@@ -213,7 +213,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8j only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Service/ServiceEntryFactory.cs` in `ref/bcu/source/UninstallTools/Startup`.
+> Do step 8j only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Service/ServiceEntryFactory.cs` in `ref/bcu/source/UninstallTools/Startup`.
 >
 > 1. Read the services through the Windows service functions in `platform`, with their start type. Leave out drivers and services whose program is in the Windows folder.
 > 2. A service whose program has Microsoft as its publisher is not shown.
@@ -230,7 +230,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8k only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `GetStartupApprovedKey` and `SetDisabled` in `Normal/NewStartupDisable.cs`.
+> Do step 8k only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `GetStartupApprovedKey` and `SetDisabled` in `Normal/NewStartupDisable.cs`.
 >
 > 1. In `safety`, add the only function that writes a `StartupApproved` value. It writes BCU's 12 bytes for on and off, and nothing else.
 > 2. Read the item again first. If it changed, do nothing and say so. Never delete or change the Run value itself.
@@ -249,7 +249,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8l only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Task/TaskEntry.cs` and `Service/ServiceEntryFactory.cs` in `ref/bcu/source/UninstallTools/Startup`.
+> Do step 8l only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Task/TaskEntry.cs` and `Service/ServiceEntryFactory.cs` in `ref/bcu/source/UninstallTools/Startup`.
 >
 > 1. A task is enabled or disabled. It is never deleted. A service changes its start type to Disabled. Save the old start type first, so that Undo restores exactly that one.
 > 2. Never stop a running service. Say "Takes effect after a restart".
@@ -268,7 +268,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8m only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/demo_startup.rs` and steps 8h to 8l.
+> Do step 8m only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/demo_startup.rs` and steps 8h to 8l.
 >
 > 1. Make `crates/app/src/real_startup.rs`. The switches need `Feature::Startup`, written `startup`, which is off by default.
 > 2. A switch changes only after Windows has accepted it. Offer Undo. Nothing asks for confirmation.
@@ -286,7 +286,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8n only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `cmd/status/metrics_windows.go` and `metrics.go` in `ref/mole`.
+> Do step 8n only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `cmd/status/metrics_windows.go` and `metrics.go` in `ref/mole`.
 >
 > 1. In `platform`, read processor, memory, disk and network activity. In `crates/care`, turn two readings into a rate.
 > 2. A first reading has no rate. A counter that went backwards gives "unknown", not a huge number. Two readings closer than 100 ms give no rate.
@@ -304,7 +304,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8o only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `collection.go`, `process_watch.go` and `metrics_windows.go` in `ref/mole/cmd/status`.
+> Do step 8o only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `collection.go`, `process_watch.go` and `metrics_windows.go` in `ref/mole/cmd/status`.
 >
 > 1. Read the programs every second and the slow readings every 30 seconds, as `collection.go` plans it.
 > 2. Stop all readings while the window is minimised or another page is open.
@@ -322,7 +322,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8p only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `cmd/status/metrics_health.go` and `metrics_health_test.go` in `ref/mole`.
+> Do step 8p only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `cmd/status/metrics_health.go` and `metrics_health_test.go` in `ref/mole`.
 >
 > 1. Port `calculateHealthScore` and `batteryHealthLabel` exactly, in `upkeepme-core`. Copy every number from the file.
 > 2. Turn each of Mole's tests for the score into a Rust test with the same numbers.
@@ -340,7 +340,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8q only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Home" in section 8 of `docs/PLAN.md`, and `crates/app/src/demo_home.rs`.
+> Do step 8q only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Home" in section 8 of `docs/PLAN.md`, and `crates/app/src/demo_home.rs`.
 >
 > 1. Make `crates/app/src/real_home.rs`: the sentence, the readings with 60 seconds of history, the five busiest programs, and the score with its reasons.
 > 2. Suggestions come only from finished scans and real readings. At most four. With nothing to say, show none.
@@ -356,7 +356,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Risk:** Low
 
-**Prompt:** use the prompts in `docs/PHASE8-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
+**Prompt:** use the prompts in `docs/phases/review/PHASE8-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
 ## Step 8s: Try it in a virtual machine
 
@@ -377,10 +377,10 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8s only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
+> Do step 8s only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
 > 1. Here are the results of my virtual machine test: (paste them).
-> 2. Put them in the results part of `docs/PHASE8-REVIEW.md`. Fix each problem with a failing test first.
+> 2. Put them in the results part of `docs/phases/review/PHASE8-REVIEW.md`. Fix each problem with a failing test first.
 > 3. If something could not be switched on again, do not set this step to Done. Tell me to test again.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
@@ -395,7 +395,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 8t only, from `ref/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 8s in `docs/PHASE8-REVIEW.md`, and `crates/app/src/allowed.rs`.
+> Do step 8t only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 8s in `docs/phases/review/PHASE8-REVIEW.md`, and `crates/app/src/allowed.rs`.
 >
 > 1. Check that step 8s is Done. If not, stop.
 > 2. Add `TuneUp` and `Startup` to `ON_BY_DEFAULT`, and change its test.

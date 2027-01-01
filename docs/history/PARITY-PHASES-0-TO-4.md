@@ -230,7 +230,7 @@ a different user's apps, so the permission must not be
 wired to the helper until that is solved (see
 `docs/PROGRESS.md`).
 
-Phase 2 was then reviewed (`docs/PHASE2-REVIEW.md`):
+Phase 2 was then reviewed (`docs/phases/review/PHASE2-REVIEW.md`):
 every rule has a refused and an allowed test, mutation
 testing caught each rule, and the review added reserved
 device name refusal, an owner re-proof before each entry,
@@ -239,7 +239,7 @@ one-door scan and attack tests for junctions, swaps,
 locks, the log and large trees.
 
 A second outside review of the program-folder and registry
-code (Part 5 of `docs/PHASE2-REVIEW.md`) was then fixed:
+code (Part 5 of `docs/phases/review/PHASE2-REVIEW.md`) was then fixed:
 32-bit uninstall roots open the plain `Uninstall` path with
 the view flag (Mole's fingerprint opening), state checks
 share the enumeration subpath, Store packages read

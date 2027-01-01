@@ -81,7 +81,7 @@ upkeepme-core tests, plus doc-tests).
 | 3a | Fake resolver that only knows paths that exist | `crates/safety/src/program_folder_tests.rs` (fake resolver) | `crates/safety/src/program_folder_tests.rs::short_name_rundll_command_with_suffix_points_inside` |
 | 3a | Turn the correction off, confirm all three tests fail, restore it | — (mutation, recorded in `docs/PROGRESS.md`, step 3a commit 1) | no test |
 | 3a | Read-only `real_every_registered_install_folder_is_readable`; prints name and reason; must not fail on them | `crates/safety/src/program_folder_tests.rs::real_every_registered_install_folder_is_readable` | `crates/safety/src/program_folder_tests.rs::real_every_registered_install_folder_is_readable` |
-| 3a | Record user approval of Phase 2 in `docs/PHASE2-REVIEW.md` and `docs/PROGRESS.md` | — (document) | no test |
+| 3a | Record user approval of Phase 2 in `docs/phases/review/PHASE2-REVIEW.md` and `docs/PROGRESS.md` | — (document) | no test |
 | 3a | Define the app record in `upkeepme-core` with plain types: stable ID, name, publisher, version, size, install date, install folder, uninstall/quiet/modify commands, icon source, source, uninstaller type, 32/64-bit, web link | `crates/upkeepme-core/src/app.rs::App` | `crates/upkeepme-core/src/app.rs::a_registry_app_defaults_to_unread_fields_not_to_empty_or_zero` |
 | 3a | Flags: update, system component, protected, not registered, only the current user's | `crates/upkeepme-core/src/app.rs::App` | `crates/upkeepme-core/src/app.rs::a_current_user_registry_app_is_marked_as_only_the_current_users` |
 | 3a | Keep **every** registry key and package name an app was found under | `crates/upkeepme-core/src/app.rs::App` | `crates/upkeepme-core/src/app.rs::every_registry_key_and_package_name_is_kept` |

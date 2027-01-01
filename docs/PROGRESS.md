@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling
-- **Next step:** 4g-5, in `ref/PHASE4-STEPS.md`
+- **Next step:** 4g-5, in `docs/phases/steps/PHASE4-STEPS.md`
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** nothing yet. The app finds and exports apps, and changes nothing
 

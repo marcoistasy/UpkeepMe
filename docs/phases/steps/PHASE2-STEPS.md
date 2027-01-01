@@ -33,7 +33,7 @@ Everything here is done and approved. The prompts are short versions, kept as a 
 
 **Prompt:**
 
-> Do step 2a only, from `ref/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `lib/core/file_ops.ps1` and `lib/core/base.ps1` in `ref/mole`.
+> Do step 2a only, from `docs/phases/steps/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `lib/core/file_ops.ps1` and `lib/core/base.ps1` in `ref/mole`.
 >
 > 1. In `platform`, wrap: file identity, final path, deleting one entry by its handle, and moving one item to the Recycle Bin. These functions check no rules.
 > 2. A link above the target is refused. A failed recycle never turns into a delete.
@@ -50,7 +50,7 @@ Everything here is done and approved. The prompts are short versions, kept as a 
 
 **Prompt:**
 
-> Do step 2b only, from `ref/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read rules 2 to 5 and 7 in section 7 of `docs/PLAN.md`; `Test-ProtectedPath` in `ref/mole/lib/core/base.ps1`.
+> Do step 2b only, from `docs/phases/steps/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read rules 2 to 5 and 7 in section 7 of `docs/PLAN.md`; `Test-ProtectedPath` in `ref/mole/lib/core/base.ps1`.
 >
 > 1. In `safety`, port Mole's protected lists in full. Judge both the written path and the final one.
 > 2. Give every rule one refused test and one similar allowed test.
@@ -67,7 +67,7 @@ Everything here is done and approved. The prompts are short versions, kept as a 
 
 **Prompt:**
 
-> Do step 2c only, from `ref/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read rule 10 in section 7 of `docs/PLAN.md`.
+> Do step 2c only, from `docs/phases/steps/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read rule 10 in section 7 of `docs/PLAN.md`.
 >
 > 1. Add Mole's 16 default exclusions and the user's own file. If the file cannot be read, nothing may be deleted.
 >
@@ -83,7 +83,7 @@ Everything here is done and approved. The prompts are short versions, kept as a 
 
 **Prompt:**
 
-> Do step 2d only, from `ref/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read rules 1, 6, 8, 9, 11 and 12 in section 7 of `docs/PLAN.md`.
+> Do step 2d only, from `docs/phases/steps/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read rules 1, 6, 8, 9, 11 and 12 in section 7 of `docs/PLAN.md`.
 >
 > 1. Build `remove_item`. Walk without entering links, check every entry, then remove from deepest to shallowest. Keep anything that changed since the walk.
 > 2. Add a test that fails if any other crate deletes something.
@@ -100,7 +100,7 @@ Everything here is done and approved. The prompts are short versions, kept as a 
 
 **Prompt:**
 
-> Do step 2e only, from `ref/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read rule 13 in section 7 of `docs/PLAN.md`.
+> Do step 2e only, from `docs/phases/steps/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read rule 13 in section 7 of `docs/PLAN.md`.
 >
 > 1. Write one line for each removal, with Mole's escaping and 5 MB rotation. A failed log never fails a removal.
 >
@@ -116,7 +116,7 @@ Everything here is done and approved. The prompts are short versions, kept as a 
 
 **Prompt:**
 
-> Do step 2f only, from `ref/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read the first exception in section 7 of `docs/PLAN.md`; `Test-MoleLeftoverOwnership` in `ref/mole/bin/uninstall.ps1`.
+> Do step 2f only, from `docs/phases/steps/PHASE2-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read the first exception in section 7 of `docs/PLAN.md`; `Test-MoleLeftoverOwnership` in `ref/mole/bin/uninstall.ps1`.
 >
 > 1. Add a permission type that only the ownership check can create. Use it for one recycle, and repeat the check just before.
 >

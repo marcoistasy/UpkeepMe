@@ -1,4 +1,4 @@
-# Phase 6 review: Clean, Projects and Installers
+# Phase 5 review: Leftovers
 
 **Status:** To Do
 
@@ -12,93 +12,93 @@
 
 ## Parts
 
-### Part 1: Rules and tests, steps 6a to 6c
+### Part 1: Rules and tests, steps 5a to 5c
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 1 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 1 only.
 >
-> 1. Open steps 6a to 6c in `ref/PHASE6-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 5a to 5c in `docs/phases/steps/PHASE5-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 2: Rules and tests, steps 6d to 6f
+### Part 2: Rules and tests, steps 5d to 5f
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 2 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 2 only.
 >
-> 1. Open steps 6d to 6f in `ref/PHASE6-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 5d to 5f in `docs/phases/steps/PHASE5-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 3: Rules and tests, steps 6g to 6i
+### Part 3: Rules and tests, steps 5g to 5i
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 3 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 3 only.
 >
-> 1. Open steps 6g to 6i in `ref/PHASE6-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 5g to 5i in `docs/phases/steps/PHASE5-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 4: Rules and tests, steps 6j to 6l
+### Part 4: Rules and tests, steps 5j to 5l
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 4 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 4 only.
 >
-> 1. Open steps 6j to 6l in `ref/PHASE6-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 5j to 5l in `docs/phases/steps/PHASE5-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 5: Rules and tests, steps 6m to 6o
+### Part 5: Rules and tests, steps 5m to 5o
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 5 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 5 only.
 >
-> 1. Open steps 6m to 6o in `ref/PHASE6-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 5m to 5o in `docs/phases/steps/PHASE5-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 6: Rules and tests, steps 6s to 6v
+### Part 6: Rules and tests, steps 5p to 5r
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 6 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 6 only.
 >
-> 1. Open steps 6s to 6v in `ref/PHASE6-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 5p to 5r in `docs/phases/steps/PHASE5-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 7: Rules and tests, steps 6s to 6v
+### Part 7: Rules and tests, steps 5s to 5t
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 7 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 7 only.
 >
-> 1. Open steps 6s to 6v in `ref/PHASE6-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 5s to 5t in `docs/phases/steps/PHASE5-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
@@ -109,14 +109,14 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 8 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 8 only.
 >
 > For each rule below: change the code so that the rule is broken, run that crate's tests, write down which test failed, and put back only that file with `git checkout -- <file>`. If nothing failed, write a better test and commit it before the next rule.
 >
-> - An unreadable list of programs counts as running
-> - A lock file that is held keeps the cache
-> - A file newer than the limit stays
-> - No row points at cookies, logins or history
+> - A name of 4 characters never matches
+> - A folder that another app uses gets the penalty for it
+> - `C:\Games\Foo` does not match `C:\Games\Foobar`
+> - An incomplete list of apps means no tick box
 >
 > At the end, `git status` must show no broken code left.
 
@@ -126,15 +126,15 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 9 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 9 only.
 >
 > For each rule below: change the code so that the rule is broken, run that crate's tests, write down which test failed, and put back only that file with `git checkout -- <file>`. If nothing failed, write a better test and commit it before the next rule.
 >
-> - A tool that failed is not replaced by deleting
-> - A script is never started
-> - `target` without `Cargo.toml` or `pom.xml` is not offered
-> - A folder tracked by Git is kept
-> - The helper refuses a name that is not in the table
+> - No backup means no registry delete
+> - An item that changed since the list was shown is kept
+> - The helper refuses when its user is a different one
+> - Questionable items are never ticked beforehand
+> - Nothing is removed while `Feature::Leftovers` is off
 >
 > At the end, `git status` must show no broken code left.
 
@@ -144,18 +144,18 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 10 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 10 only.
 >
 > Write a test for each case below, with fakes or a temporary folder. Each must end well: a clear message, nothing lost, no crash, no freeze.
 >
-> - A browser that starts between the scan and the clean
-> - A cache folder that is a junction
-> - A temp file that is open
-> - A profile folder with 129 profiles
-> - A project inside another project
-> - A `node_modules` with very long paths
-> - An `.exe` renamed to `.msi`
-> - An exclusion that covers half of a cache
+> - An app named `Data`, and one named `Common`
+> - A publisher with the same name as its app
+> - An app reinstalled while its leftovers are shown
+> - A leftover folder that is a junction into Documents
+> - A registry key with a name that holds a backslash in text, and a value without a name
+> - A registry key that points to another key
+> - A `.reg` backup on a full drive
+> - 5,000 leftovers
 >
 > Add two cases of your own. Commit each failing test together with its fix.
 
@@ -165,14 +165,14 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 11 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 11 only.
 >
 > Search all code that is not a test. For each line below, list every place you find, with file and line.
 >
-> - `remove_item` in `crates/care`: always with a row of the table
-> - `DeletePermanently`: only for caches and projects
-> - `tool_run`: only from `crates/care/src/tools.rs`
-> - Text from the UI used as a path: none
+> - `RegDelete`: only in the one function in `safety`
+> - `RegSetValue` and `RegCreateKey`: only in tests, on test keys
+> - `recycle(` outside `safety`: none
+> - A removal that does not write a log record: none
 >
 > A place that is not allowed is a fault. Stop and tell me before you fix it.
 
@@ -182,7 +182,7 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE6-REVIEW.md`. Do part 12 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE5-REVIEW.md`. Do part 12 only.
 >
 > 1. Run `.\scripts\ci.ps1` three times without switches. Write down all three results, also a failed one. Do not raise a time limit to make a test pass.
 > 2. Check each "Done when" line of this phase in `docs/PLAN.md`. Say which are met and which are not.

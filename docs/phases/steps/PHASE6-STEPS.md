@@ -59,7 +59,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6a only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `.claude/rules/clean.md`, and "Clean" in section 8 of `docs/PLAN.md`.
+> Do step 6a only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `.claude/rules/clean.md`, and "Clean" in section 8 of `docs/PLAN.md`.
 >
 > 1. In `crates/care`, define one row: name, group, place, owning programs, lock file, age limit, how much of it goes (contents, or old files only), a risk note, and whether it starts ticked.
 > 2. A place starts with a named folder, such as Local AppData, never with fixed text like `C:\Users`.
@@ -78,7 +78,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6b only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `lib/clean/cache_guard.ps1`, and `OwnerCheck` in `crates/safety/src/removal.rs`.
+> Do step 6b only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `lib/clean/cache_guard.ps1`, and `OwnerCheck` in `crates/safety/src/removal.rs`.
 >
 > 1. In `platform`, list the running programs by name. A list that is not complete is an error.
 > 2. Port `Test-MoleCacheOwnerIdle`: no named program runs, and the lock file, if there is one, can be opened alone.
@@ -97,7 +97,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6c only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Remove-OldFiles` and `Clear-DirectoryContents` in `lib/core/file_ops.ps1`; `Get-MoleCacheProfiles` in `lib/clean/cache_guard.ps1`.
+> Do step 6c only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Remove-OldFiles` and `Clear-DirectoryContents` in `lib/core/file_ops.ps1`; `Get-MoleCacheProfiles` in `lib/clean/cache_guard.ps1`.
 >
 > 1. Measure what would really go: the contents but not the folder itself, or only the files older than the limit directly in the folder.
 > 2. Find browser-style profiles one level deep, at most 128 folders and 2 seconds. An incomplete list gives nothing.
@@ -116,7 +116,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6d only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `lib/clean/user.ps1`.
+> Do step 6d only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `lib/clean/user.ps1`.
 >
 > 1. Add every target in this file as a row: temp files, Squirrel and Electron updater files, crash reports and logs. The age limit is 7 days.
 > 2. Crash reports count by the newest file in the whole report.
@@ -134,7 +134,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6e only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-BrowserCaches` in `lib/clean/caches.ps1`.
+> Do step 6e only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-BrowserCaches` in `lib/clean/caches.ps1`.
 >
 > 1. Add every browser in this function with its programs, lock file, profile folders and root folders.
 > 2. Test that no row ever points at cookies, logins, history, storage or a whole profile.
@@ -151,7 +151,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6f only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-AppCaches` and `Clear-FeishuProfileCaches` in `lib/clean/caches.ps1`.
+> Do step 6f only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-AppCaches` and `Clear-FeishuProfileCaches` in `lib/clean/caches.ps1`.
 >
 > 1. Add every app in these two functions. Keep Mole's program names, even where one app has two.
 > 2. Logs count only from 7 days old.
@@ -168,7 +168,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6g only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-OfficeCache`, `Clear-OneDriveCache`, `Clear-GoogleDriveCache`, `Clear-AdobeData` and `Clear-AutodeskData` in `lib/clean/apps.ps1`.
+> Do step 6g only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-OfficeCache`, `Clear-OneDriveCache`, `Clear-GoogleDriveCache`, `Clear-AdobeData` and `Clear-AutodeskData` in `lib/clean/apps.ps1`.
 >
 > 1. Add every target in these five functions, with its owning programs.
 > 2. Adobe Team Projects is never a target.
@@ -185,7 +185,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6h only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-GamingPlatformCaches` and `Clear-GameMediaFiles` in `lib/clean/apps.ps1`; `Clear-GPUShaderCaches` in `lib/clean/caches.ps1`.
+> Do step 6h only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-GamingPlatformCaches` and `Clear-GameMediaFiles` in `lib/clean/apps.ps1`; `Clear-GPUShaderCaches` in `lib/clean/caches.ps1`.
 >
 > 1. Add the launchers. They start ticked.
 > 2. Add shader caches. They start unticked, with "Games will rebuild these, so the next launch may be slow".
@@ -203,7 +203,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6i only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-NodeBuildCaches`, `Clear-EditorCaches`, `Clear-IdeCaches` and `Clear-GitCaches` in `lib/clean/dev.ps1`.
+> Do step 6i only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-NodeBuildCaches`, `Clear-EditorCaches`, `Clear-IdeCaches` and `Clear-GitCaches` in `lib/clean/dev.ps1`.
 >
 > 1. Add every target in these four functions. Read only these functions. The file is too long to read whole.
 > 2. `.gitconfig.lock` is never deleted.
@@ -220,7 +220,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6j only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Invoke-MoleOwnerProcess` and `Invoke-MoleOwnerCacheCleanup` in `lib/clean/dev.ps1`; `crates/safety/src/one_starter_tests.rs`.
+> Do step 6j only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Invoke-MoleOwnerProcess` and `Invoke-MoleOwnerCacheCleanup` in `lib/clean/dev.ps1`; `crates/safety/src/one_starter_tests.rs`.
 >
 > 1. Add `crates/platform/src/tool_run.rs`. It starts one `.exe` with no window, a list of arguments, a time limit and the drive root as its folder, and returns the exit code and output. Past the limit it ends the program and everything it started.
 > 2. Find the tool only as an `.exe` in the folders of `PATH`. Never start a script (`.cmd`, `.bat`, `.ps1`) and never use a shell.
@@ -240,7 +240,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6k only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-NpmCache`, `Clear-PythonCaches`, `Clear-UvCache` and `Clear-DotNetDevCaches` in `lib/clean/dev.ps1`.
+> Do step 6k only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-NpmCache`, `Clear-PythonCaches`, `Clear-UvCache` and `Clear-DotNetDevCaches` in `lib/clean/dev.ps1`.
 >
 > 1. For each tool, port Mole's checks and time limits, and its own command through step 6j.
 > 2. npm, Yarn and pnpm are scripts on Windows. Do not start them. Do only what Mole does when the tool is missing. If that is nothing, show the item as "Kept" with the reason.
@@ -258,7 +258,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6l only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-GoCaches`, `Clear-MiseCache`, `Clear-RustCaches`, `Clear-ElixirCaches`, `Clear-HaskellCaches` and `Clear-OCamlCaches` in `lib/clean/dev.ps1`.
+> Do step 6l only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-GoCaches`, `Clear-MiseCache`, `Clear-RustCaches`, `Clear-ElixirCaches`, `Clear-HaskellCaches` and `Clear-OCamlCaches` in `lib/clean/dev.ps1`.
 >
 > 1. Port these six functions as in step 6k.
 > 2. Maven and Gradle are left alone, as in Mole.
@@ -275,7 +275,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6m only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-DockerCaches`, `Clear-CloudCliCaches` and everything named `Ai`, `Claude`, `Codex`, `Cursor` or `Copilot` in `lib/clean/dev.ps1`; `tests/AiCliOldVersions.Tests.ps1`.
+> Do step 6m only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Clear-DockerCaches`, `Clear-CloudCliCaches` and everything named `Ai`, `Claude`, `Codex`, `Cursor` or `Copilot` in `lib/clean/dev.ps1`; `tests/AiCliOldVersions.Tests.ps1`.
 >
 > 1. Port these functions. Turn each of Mole's tests in that file into a Rust test with a temporary folder.
 > 2. Any read error keeps everything. The version in use is never offered.
@@ -292,7 +292,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6n only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Clean" in section 8 of `docs/PLAN.md`, `crates/app/src/demo_clean.rs`, and `real_apps.rs` as the example for a real page.
+> Do step 6n only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Clean" in section 8 of `docs/PLAN.md`, `crates/app/src/demo_clean.rs`, and `real_apps.rs` as the example for a real page.
 >
 > 1. Make `crates/app/src/real_clean.rs`. Scan on a worker thread, number each scan, and drop old answers.
 > 2. Groups have a partial tick box, and open to show items and paths. Items whose app runs cannot be ticked, and say "Close Chrome to clean this" with Check again.
@@ -311,7 +311,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6o only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 3 of `docs/PLAN.md`, `crates/app/src/basket.rs` and `real_review.rs`.
+> Do step 6o only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 3 of `docs/PLAN.md`, `crates/app/src/basket.rs` and `real_review.rs`.
 >
 > 1. Let the real tray hold items from more than one page. Each item keeps its page, its stable ID, its size and how it will go.
 > 2. Ticks survive moving between pages and rescans. An item that is gone leaves the tray.
@@ -330,7 +330,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6p only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/real_run.rs`, `crates/safety/src/removal.rs`, and steps 6b and 6o.
+> Do step 6p only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/real_run.rs`, `crates/safety/src/removal.rs`, and steps 6b and 6o.
 >
 > 1. Add `Feature::Clean`, written `clean`. It is off by default.
 > 2. Make one plan from the tray: uninstalls, then leftover search, then caches, then files. Pause and Stop work between items.
@@ -350,7 +350,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6q only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Get-SearchPaths`, `Get-PurgeProjectDirectories`, `Find-Projects`, `Find-ProjectArtifacts` and `$script:ArtifactPatterns` in `bin/purge.ps1`.
+> Do step 6q only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Get-SearchPaths`, `Get-PurgeProjectDirectories`, `Find-Projects`, `Find-ProjectArtifacts` and `$script:ArtifactPatterns` in `bin/purge.ps1`.
 >
 > 1. Port the search folders, the names and the limits. `.idea` is never one.
 > 2. Port `Test-PurgeArtifactKind`: `target` needs `Cargo.toml` or `pom.xml` beside it, `bin` and `obj` need a project file, and so on.
@@ -368,7 +368,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6r only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-PurgeNestedGit`, `Test-PurgeArtifactContent`, `Invoke-PurgeGit` and `Get-PurgeArtifactHold` in `bin/purge.ps1`; `.claude/rules/purge.md`; `tests/PurgeBoundary.Tests.ps1`.
+> Do step 6r only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `Test-PurgeNestedGit`, `Test-PurgeArtifactContent`, `Invoke-PurgeGit` and `Get-PurgeArtifactHold` in `bin/purge.ps1`; `.claude/rules/purge.md`; `tests/PurgeBoundary.Tests.ps1`.
 >
 > 1. Port the four functions. Git runs through step 6j, with the two read-only commands Mole uses and its clean environment.
 > 2. Every failed check keeps the folder, with a reason.
@@ -386,7 +386,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6s only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/demo_clean.rs` (Projects), `real_clean.rs`, and steps 6o to 6r.
+> Do step 6s only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/demo_clean.rs` (Projects), `real_clean.rs`, and steps 6o to 6r.
 >
 > 1. Show the real projects. Nothing starts ticked. A kept folder is listed with its reason and no tick box.
 > 2. Add `Feature::Projects`, written `projects`, off by default. Removal is permanent, through `safety`, after the proof of step 6r is repeated.
@@ -404,7 +404,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6t only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `bin/installer.ps1`, `tests/InstallerBoundary.Tests.ps1`, and `crates/app/src/demo_installers.rs`.
+> Do step 6t only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `bin/installer.ps1`, `tests/InstallerBoundary.Tests.ps1`, and `crates/app/src/demo_installers.rs`.
 >
 > 1. Port the search: `.msi` files directly in Downloads, there for at least 14 days, at most 4,096 entries read and 128 files opened. An `.exe` is never offered.
 > 2. Port `Test-InstallerMsiStream`, so that the name alone is not enough. A file that is open elsewhere is kept.
@@ -423,7 +423,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6u only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `lib/clean/system.ps1`, and `crates/apps/src/uninstall/message.rs`.
+> Do step 6u only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `lib/clean/system.ps1`, and `crates/apps/src/uninstall/message.rs`.
 >
 > 1. Add one helper request: clean one row of the System group, named by its place in the table. It never takes a path.
 > 2. Port `Clear-WindowsLogs`, `Clear-NvidiaDriverInstallers` and `Clear-NvidiaOtaArtifacts` with their checks. The helper repeats every check.
@@ -443,7 +443,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6v only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PARITY.md`, and the function lists in `lib/clean/*.ps1`.
+> Do step 6v only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PARITY.md`, and the function lists in `lib/clean/*.ps1`.
 >
 > 1. List every function in `lib/clean` whose name starts with `Clear-`. Write next to each: the row or function in UpkeepMe, or the reason it is missing.
 > 2. Test that every row's place passes `safety`, or is marked as needing the helper.
@@ -459,7 +459,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Risk:** Low
 
-**Prompt:** use the prompts in `docs/PHASE6-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
+**Prompt:** use the prompts in `docs/phases/review/PHASE6-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
 ## Step 6x: Cleaning in a virtual machine
 
@@ -480,10 +480,10 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6x only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
+> Do step 6x only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
 > 1. Here are the results of my virtual machine test: (paste them).
-> 2. Put them in the results part of `docs/PHASE6-REVIEW.md`.
+> 2. Put them in the results part of `docs/phases/review/PHASE6-REVIEW.md`.
 > 3. For each problem, find the cause. Write a failing test, then fix it.
 > 4. If a sign-in, a setting or a personal file was lost, do not set this step to Done. Tell me to test again.
 >
@@ -499,7 +499,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 6y only, from `ref/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 6x in `docs/PHASE6-REVIEW.md`, and `crates/app/src/allowed.rs`.
+> Do step 6y only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 6x in `docs/phases/review/PHASE6-REVIEW.md`, and `crates/app/src/allowed.rs`.
 >
 > 1. Check that step 6x is Done. If not, stop.
 > 2. Add `Clean`, `Projects` and `Installers` to `ON_BY_DEFAULT`, and change its test.

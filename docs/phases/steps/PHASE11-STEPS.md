@@ -41,7 +41,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11a only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read sections 1 and 4 of `docs/PLAN.md`, and `CREDITS.md`.
+> Do step 11a only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read sections 1 and 4 of `docs/PLAN.md`, and `CREDITS.md`.
 >
 > 1. Add an icon of our own and version details to both programs. Never use the Mole, BCU or PatchCleanerPS name or logo as ours.
 > 2. About lists the version, the licence, and every project in `CREDITS.md`, including PatchCleanerPS.
@@ -59,7 +59,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11b only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/real.rs` and `elevated_rules()`.
+> Do step 11b only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/apps/src/uninstall/real.rs` and `elevated_rules()`.
 >
 > 1. In a release build, start the helper only if its folder is inside Program Files. Otherwise every app uses Windows' own prompt, as `NeedsOwnPrompt` does now. Features that need the helper say "Install UpkeepMe to use this".
 > 2. Debug builds may start it from anywhere.
@@ -78,7 +78,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11c only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `scripts/ci.ps1`.
+> Do step 11c only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `scripts/ci.ps1`.
 >
 > 1. Add `scripts/package.ps1`. It runs the full checks, builds a release, and puts both programs, the licences and the README in a zip with the version in its name.
 > 2. Find out whether the programs need Microsoft's Visual C++ Redistributable. If they do, say so in the README.
@@ -95,7 +95,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11d only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 11b and `scripts/package.ps1`.
+> Do step 11d only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 11b and `scripts/package.ps1`.
 >
 > 1. First suggest one tool for making the installer, with its licence. Stop until I agree.
 > 2. Install for all users in Program Files, with a Start menu shortcut and an uninstall entry. Removing it asks whether to keep settings, log and held installer files.
@@ -114,7 +114,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11e only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PLAN.md`, sections 1, 3, 4 and 7.
+> Do step 11e only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PLAN.md`, sections 1, 3, 4 and 7.
 >
 > 1. Write the README: what it does, what it never touches, how to install it, and how to get something back.
 > 2. Say that it is not signed, so Windows SmartScreen may warn. Use screenshots of the demo only.
@@ -131,7 +131,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11f only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 8 of `docs/PLAN.md`.
+> Do step 11f only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read section 8 of `docs/PLAN.md`.
 >
 > 1. Take demo screenshots of every page in light and dark, at 900 by 600 and 1180 by 760. Check clipped text, spacing, missing focus rings and faint text.
 > 2. Fix what is wrong. Then ask me to look at the real app at 100, 150 and 200 percent scaling.
@@ -148,7 +148,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11g only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Accessibility" in section 8 of `docs/PLAN.md`.
+> Do step 11g only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read "Accessibility" in section 8 of `docs/PLAN.md`.
 >
 > 1. Go through every page with the keyboard only, in `keyboard_tests.rs`. Every control can be reached, used and left.
 > 2. Every button that shows only an icon has a name for screen readers. Test that none is missing.
@@ -163,7 +163,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Risk:** Low
 
-**Prompt:** use the prompts in `docs/PHASE11-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
+**Prompt:** use the prompts in `docs/phases/review/PHASE11-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
 ## Step 11i: Twenty apps
 
@@ -183,10 +183,10 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11i only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
+> Do step 11i only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
 > 1. Here are my results from both tests: (paste them).
-> 2. Put them in the results part of `docs/PHASE11-REVIEW.md`, without app names. Fix each problem with a failing test first.
+> 2. Put them in the results part of `docs/phases/review/PHASE11-REVIEW.md`, without app names. Fix each problem with a failing test first.
 > 3. If anything outside the plan changed, do not set this step to Done. Tell me to test again.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
@@ -201,7 +201,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 11j only, from `ref/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PARITY.md`, `docs/PROGRESS.md` and every `docs/PHASE*-REVIEW.md`.
+> Do step 11j only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PARITY.md`, `docs/PROGRESS.md` and every `docs/phases/review/PHASE*-REVIEW.md`.
 >
 > 1. List everything that is still open, in plain words. Ask me which of it must be fixed first.
 > 2. When I agree, set the version to 1.0.0, run `scripts/package.ps1`, and set Phase 11 to Done. I publish it myself.

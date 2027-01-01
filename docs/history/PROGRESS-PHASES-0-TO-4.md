@@ -14,7 +14,7 @@ page to the engine, part 2 covers missing results
 and unknown values, and part 3 (below) added export
 to CSV/JSON and the light/dark screenshots. Step 3i
 is done: items 1, 2, 4, 5 and 6 are recorded in
-`docs/PHASE3-REVIEW.md`; item 3 was done outside
+`docs/phases/review/PHASE3-REVIEW.md`; item 3 was done outside
 this PC. Phase 3 is approved by the user on
 2027-01-01, after the user ran the real app
 without `--demo` (`cargo run --release`, step 3h
@@ -22,7 +22,7 @@ ending). Phase 4 is current: steps 4a to 4d in
 `docs/PHASE4-STEPS.md` were written outside and
 are in the code but not connected to the app.
 Phase 2 is approved by the user
-(see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
+(see `docs/phases/review/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
 approved. Steps 2a (file wrappers
 in `platform`), 2b (path checks in `safety`, rules 2 to 5 and 7),
@@ -216,7 +216,7 @@ with no switches passed: app 140, apps 266 passed
 
 ## Step 3i, items 5 and 6: read-only proof and safety still holds
 
-Part 4 of `docs/PHASE3-REVIEW.md` has the full
+Part 4 of `docs/phases/review/PHASE3-REVIEW.md` has the full
 evidence, file and line for every hit.
 
 **Item 5.** Added-line audit of
@@ -308,7 +308,7 @@ changed between the runs to make it pass.
 
 Three commits, each with its failing tests and fix
 together, full `scripts/ci.ps1` before each. See Part 3
-of `docs/PHASE3-REVIEW.md` for every case, test name and
+of `docs/phases/review/PHASE3-REVIEW.md` for every case, test name and
 result. Problems found and fixed:
 
 1. Merging was quadratic with an allocating comparison
@@ -344,7 +344,7 @@ result. Problems found and fixed:
 
 ## Step 3i, items 1 and 2 only
 
-`docs/PHASE3-REVIEW.md` now has one row for every line in
+`docs/phases/review/PHASE3-REVIEW.md` now has one row for every line in
 Phase 3 of `PLAN.md` and every rule in `PHASE3-STEPS.md`,
 with the function and the exact test name (each name was
 searched for and confirmed before being written down; rules
@@ -1415,11 +1415,11 @@ prints it with its reason; do not weaken `owner_spellings`
 to make the list empty.
 
 Phase 2 approval: the user has approved Phase 2, recorded
-in `docs/PHASE2-REVIEW.md` Part 6.
+in `docs/phases/review/PHASE2-REVIEW.md` Part 6.
 
 ## Phase 2 review
 
-`docs/PHASE2-REVIEW.md` is the review record: one row per
+`docs/phases/review/PHASE2-REVIEW.md` is the review record: one row per
 rule with refused and allowed tests, mutation results for
 every row, attack tests, the one-door audit, and the
 problems found. Four things were fixed: reserved device
@@ -1452,7 +1452,7 @@ in this session; the user has not approved the review.
 
 Eleven problems found by an outside review are fixed, one
 commit per item, each with its failing test written first
-(see `docs/PHASE2-REVIEW.md`, Part 5, for the PowerShell
+(see `docs/phases/review/PHASE2-REVIEW.md`, Part 5, for the PowerShell
 evidence, the Mole comparison and the mutation results).
 In short: the 32-bit uninstall view now opens the plain
 `Uninstall` path with the view flag, as Mole's fingerprint
@@ -2417,14 +2417,14 @@ Setup fixes after Phase 0:
   not deselect" could not be reproduced in six full
   `cargo test --workspace` runs and 12 `apps` runs
   (step 3i item 4, Part 3 of
-  `docs/PHASE3-REVIEW.md`); it is not identified. The
+  `docs/phases/review/PHASE3-REVIEW.md`); it is not identified. The
   one reproduced case, `nothing_from_an_older_scan_…`,
   was fixed by making the test wait for the first worker
   to enter. The failure in one of the three full runs for
   items 5 and 6 is explained and fixed (see "Outside check
   of the review").
 - Not proved, recorded in Part 2 of
-  `docs/PHASE3-REVIEW.md`: the quiet-command fallback
+  `docs/phases/review/PHASE3-REVIEW.md`: the quiet-command fallback
   wiring in `registry_raw.rs`, the Store async-wait /
   time-limit shape, leaving `read_store_packages`
   unchanged (checked by diff, not by a test), never
@@ -2433,7 +2433,7 @@ Setup fixes after Phase 0:
   the reader by diff and by the safety suite (199 tests),
   not by a new test.
 - Not tested on a real machine, recorded in Part 3 of
-  `docs/PHASE3-REVIEW.md`: a 10,000-character folder
+  `docs/phases/review/PHASE3-REVIEW.md`: a 10,000-character folder
   name on disk (Windows path limit), per-SID partial
   failure of `platform::msi_product_files`, a real
   disconnected drive, and an app uninstalled during a

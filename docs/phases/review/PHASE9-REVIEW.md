@@ -1,4 +1,4 @@
-# Phase 10 review: Unused Windows Installer files
+# Phase 9 review: Activity, Settings and joining up
 
 **Status:** To Do
 
@@ -12,54 +12,54 @@
 
 ## Parts
 
-### Part 1: Rules and tests, steps 10a to 10c
+### Part 1: Rules and tests, steps 9a to 9c
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 1 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 1 only.
 >
-> 1. Open steps 10a to 10c in `ref/PHASE10-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 9a to 9c in `docs/phases/steps/PHASE9-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 2: Rules and tests, steps 10d to 10f
+### Part 2: Rules and tests, steps 9d to 9f
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 2 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 2 only.
 >
-> 1. Open steps 10d to 10f in `ref/PHASE10-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 9d to 9f in `docs/phases/steps/PHASE9-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 3: Rules and tests, steps 10g to 10i
+### Part 3: Rules and tests, steps 9g to 9i
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 3 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 3 only.
 >
-> 1. Open steps 10g to 10i in `ref/PHASE10-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 9g to 9i in `docs/phases/steps/PHASE9-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
 
-### Part 4: Rules and tests, steps 10j to 10l
+### Part 4: Rules and tests, steps 9j to 9l
 
 **Status:** To Do
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 4 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 4 only.
 >
-> 1. Open steps 10j to 10l in `ref/PHASE10-STEPS.md`. Every numbered line in their prompts is a rule.
+> 1. Open steps 9j to 9l in `docs/phases/steps/PHASE9-STEPS.md`. Every numbered line in their prompts is a rule.
 > 2. For each rule, find the function and a test that fails if the rule is broken. Search for the test's exact name before you write it down.
 > 3. If a rule has no such test, write one. If the rule is not built, say so.
 > 4. In the results, write only the rules that had a problem, and how many were fine.
@@ -70,14 +70,14 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 5 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 5 only.
 >
 > For each rule below: change the code so that the rule is broken, run that crate's tests, write down which test failed, and put back only that file with `git checkout -- <file>`. If nothing failed, write a better test and commit it before the next rule.
 >
-> - A failed product list offers nothing
-> - A failed patch list offers nothing
-> - A failed registry list offers nothing
-> - A match by file name alone keeps the file
+> - A damaged settings file is kept as a backup
+> - Unreadable exclusions stop every deletion
+> - A new exclusion works at once
+> - Recycled items are not counted as freed
 >
 > At the end, `git status` must show no broken code left.
 
@@ -87,15 +87,14 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 6 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 6 only.
 >
 > For each rule below: change the code so that the rule is broken, run that crate's tests, write down which test failed, and put back only that file with `git checkout -- <file>`. If nothing failed, write a better test and commit it before the next rule.
 >
-> - A superseded patch keeps its file
-> - A file without a saved record is not moved
-> - The permission works for one file and one move
-> - Put back never overwrites
-> - The helper repeats the whole check before a move
+> - Unlocking one app leaves the others locked
+> - An unlock is not saved
+> - Nothing runs before the answer about a missing restore point
+> - A suggestion never starts anything
 >
 > At the end, `git status` must show no broken code left.
 
@@ -105,18 +104,18 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 7 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 7 only.
 >
 > Write a test for each case below, with fakes or a temporary folder. Each must end well: a clear message, nothing lost, no crash, no freeze.
 >
-> - A file that becomes used between the check and the move
-> - The holding folder is a link
-> - The holding folder is on a full drive
-> - Two files with the same name in different cases
-> - An `.msp` that targets ten products, one of them installed
-> - A file name such as `..\x.msi`
-> - The PC loses power between the record and the move
-> - An installation that starts during the check
+> - A settings file of 50 MB
+> - Two copies of UpkeepMe saving at once
+> - An exclusion for a folder that does not exist yet
+> - An exclusion on a drive that is not connected
+> - A log with 100,000 lines
+> - An app name with `&` in a web search
+> - Copying a name with line breaks
+> - Changing the theme during a run
 >
 > Add two cases of your own. Commit each failing test together with its fix.
 
@@ -126,14 +125,14 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 8 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 8 only.
 >
 > Search all code that is not a test. For each line below, list every place you find, with file and line.
 >
-> - Paths below `C:\Windows\Installer`: only in the one check and the one move
-> - Any copy followed by a delete: none
-> - `Win32_Product`: none
-> - Use of the permission type: only for the move and the return
+> - Files written outside `safety`: none
+> - Network use: only the browser, opened by the user
+> - Programs started: only the ones in the one-starter test
+> - Invented data in normal mode: none
 >
 > A place that is not allowed is a fault. Stop and tell me before you fix it.
 
@@ -143,7 +142,7 @@
 
 **Prompt:**
 
-> Read `AGENTS.md` and "How to review" in `docs/PHASE10-REVIEW.md`. Do part 9 only.
+> Read `AGENTS.md` and "How to review" in `docs/phases/review/PHASE9-REVIEW.md`. Do part 9 only.
 >
 > 1. Run `.\scripts\ci.ps1` three times without switches. Write down all three results, also a failed one. Do not raise a time limit to make a test pass.
 > 2. Check each "Done when" line of this phase in `docs/PLAN.md`. Say which are met and which are not.

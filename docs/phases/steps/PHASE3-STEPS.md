@@ -37,7 +37,7 @@ Everything here is done and approved. The details are the original ones, because
 
 **Prompt:**
 
-> Do step 3a only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3a.
+> Do step 3a only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3a.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -55,7 +55,7 @@ For every drive path found anywhere in the command, resolve its longest existing
 
 Add one read-only test, `real_every_registered_install_folder_is_readable`. It prints every real entry whose install folder `safety` cannot resolve, by name and reason. It must not fail because of them. One such entry currently blocks every program folder, so put the list in `docs/PROGRESS.md` for the user.
 
-Record in `docs/PHASE2-REVIEW.md` and `docs/PROGRESS.md` that the user has approved Phase 2.
+Record in `docs/phases/review/PHASE2-REVIEW.md` and `docs/PROGRESS.md` that the user has approved Phase 2.
 
 **Commit 2: the app record.**
 
@@ -77,7 +77,7 @@ Read: `ApplicationUninstallerEntry.cs`, `UninstallerType.cs`.
 
 **Prompt:**
 
-> Do step 3b only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3b.
+> Do step 3b only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3b.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -107,7 +107,7 @@ Tests: malformed values, text where a number belongs, missing names, hidden comm
 
 **Prompt:**
 
-> Do step 3c only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3c.
+> Do step 3c only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3c.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -135,7 +135,7 @@ Tests: each merge rule with one case that merges and a similar one that must not
 
 **Prompt:**
 
-> Do step 3d only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3d.
+> Do step 3d only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3d.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -161,7 +161,7 @@ Tests use a fake package list. Add a read-only `real_` test that prints how many
 
 **Prompt:**
 
-> Do step 3e only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3e.
+> Do step 3e only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3e.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -186,7 +186,7 @@ Make one commit per source. BCU runs helper programs for these. We read files or
 
 **Prompt:**
 
-> Do step 3f only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3f.
+> Do step 3f only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3f.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -214,7 +214,7 @@ Tests use a temporary folder tree: exactly 40 and 41 programs, levels 2 and 3, a
 
 **Prompt:**
 
-> Do step 3g only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3g.
+> Do step 3g only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3g.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -240,7 +240,7 @@ Tests use fake scanners: one fails, one hangs, one panics, cancelling midway, an
 
 **Prompt:**
 
-> Do step 3h only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3h.
+> Do step 3h only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3h.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -268,13 +268,13 @@ Stop and ask the user to run `cargo run --release` without `--demo`.
 
 **Prompt:**
 
-> Do step 3i only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3i.
+> Do step 3i only, from `docs/phases/steps/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3i.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
 **Details:**
 
-Assume the code is wrong until a test proves otherwise. Add no features. Create `docs/PHASE3-REVIEW.md`.
+Assume the code is wrong until a test proves otherwise. Add no features. Create `docs/phases/review/PHASE3-REVIEW.md`.
 
 1. **Table.** One row for every line in Phase 3 of `PLAN.md` and every rule in this file, with the function and the exact test name.
 2. **Prove the tests work.** For each rule about merging, hiding, protecting, sizes, the cache and "real apps cannot be removed", break the code, record which test failed, then restore it. If none failed, write a better test. Never commit a broken rule.
