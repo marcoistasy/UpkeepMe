@@ -1,13 +1,15 @@
-# Phase 3 review — steps 3i items 1, 2 and 4
+# Phase 3 review — steps 3i items 1, 2, 4, 5 and 6
 
 Scope for the first session: item 1 (this table) and item 2
 (breaking the code and recording which test failed). Item 3,
 the BCU comparison, was already done outside this PC and is
 recorded in `docs/PROGRESS.md` under "Comparison with BCU
-(step 3i, item 3)"; it is not repeated here. This session
-adds item 4 only (Part 3 below). Items 5 and 6 were not
-started. No features were added. The code was assumed wrong
-until a test proved otherwise.
+(step 3i, item 3)"; it is not repeated here. The second
+session adds item 4 (Part 3 below). The third session adds
+items 5 and 6 only (Part 4 below). No features were added.
+The code was assumed wrong until a test proved otherwise.
+Phase 3 is not marked approved here; that is the user's
+decision, and Phase 4 has not been started.
 
 Method for Part 1: every test name below was searched for
 with `fn <name>(` under `crates/` and confirmed present
@@ -238,8 +240,8 @@ upkeepme-core tests, plus doc-tests).
 | 3i.2 | Prove the tests work: for each rule about merging, hiding, protecting, sizes, the cache and "real apps cannot be removed", break the code, record which test failed, restore it. If none failed, write a better test. Never commit a broken rule | Part 2 below | no test |
 | 3i.3 | Compare with BCU — already done, recorded in `docs/PROGRESS.md` and `docs/PARITY.md`; not repeated here | — | no test |
 | 3i.4 | Try to break it (5,000 entries, 10,000-character name, right-to-left names, `C:\`, junction containing itself, app uninstalled during scan, disconnected drive, damaged cache, ten more ideas) | Part 3 below | Part 3 below (22 cases, 3 fixed) |
-| 3i.5 | Read-only proof: list every place added in Phase 3 that can write a file, start a program or change the registry. Only file writers allowed: cache and export | — | not started in this session |
-| 3i.6 | Phase 2 still holds: rerun all `safety` tests. Confirm reader changes did not alter what `safety` receives | `crates/safety/src/program_folder_tests.rs` | not started in this session |
+| 3i.5 | Read-only proof: list every place added in Phase 3 that can write a file, start a program or change the registry. Only file writers allowed: cache and export | Part 4, Table 5.1 (production) and Table 5.2 (test-only) | `crates/safety/src/one_door_tests.rs::only_three_safety_files_swap_a_file_and_the_cache_takes_no_path` (rerun in Part 4) |
+| 3i.6 | Phase 2 still holds: rerun all `safety` tests. Confirm reader changes did not alter what `safety` receives | `crates/platform/src/registry_apps.rs` (reader diff, Part 4.2) | `crates/safety/src/program_folder_tests.rs::real_app_list_can_be_read_without_changing_anything` (199 safety tests rerun, Part 4.2) |
 
 ### Rules that had no test (from the table above)
 
@@ -419,8 +421,9 @@ was weakened.
   (`belongs_to_an_installed_app`) for directory candidates;
   only a coarser break (file names, or an empty set) is
   caught. Recorded here rather than hidden.
-- Steps 3i items 5 and 6 were not started, per the
-  instruction for this session. Item 4 is Part 3 below.
+- Steps 3i items 5 and 6 were not started in that
+  session; they are now Part 4 below. Item 4 is
+  Part 3.
 
 ---
 
@@ -537,4 +540,207 @@ modes I could demonstrate or pin down by inspection.
   serialization shape; no export of a real app list was
   made, per the step 3h rule.
 
-Items 5 and 6 of step 3i are still not started.
+Items 5 and 6 of step 3i are in Part 4 below.
+
+---
+
+## Part 4 — items 5 and 6 (third session)
+
+Baseline for "added in Phase 3": `git diff f6e0c63..HEAD`
+(the commit before step 3a commit 1, `87ea00c`). Method:
+(1) a script parsed every added line of that diff and
+flagged `fs::write` / `File::create` / `OpenOptions` /
+`write_all` / `fs::rename` / `create_dir` / `remove_dir` /
+`remove_file` / `fs::copy` / `set_permissions`,
+`Command::new` / `CreateProcess` / `ShellExecute` / `WinExec`,
+registry-write calls (`RegSetValue`, `RegCreateKey`,
+`RegDelete*`, `set_value`, `delete_value`, `CreateSubKey`,
+`KEY_WRITE`) and `thread::spawn`; (2) a second pass over
+the current production code (test files and `test_support`
+excluded) with `rg` for the Win32 / COM / MSI / WMI spellings
+(`CreateFile*`, `WriteFile`, `MoveFile*`, `DeleteFile`,
+`RemoveDirectory`, `SetFileInformation*`, `Msi*`,
+`RemovePackage`, `ExecMethod`, `PackageManager` removal);
+(3) inspection of every remaining hit in context. Nothing
+was taken from memory or from the Part 1 table.
+
+### Item 5 — read-only proof
+
+**Result: no production place added in Phase 3 writes a
+file, starts a program or changes the registry, except
+the two allowed writers below.** No registry-write token
+appears in any added line, and every registry open added
+or changed uses `KEY_READ` (see 4.2).
+
+#### Table 5.1 — production writers added in Phase 3
+
+| Place (file:line) | What it does | Allowed because |
+|---|---|---|
+| `crates/safety/src/app_cache_file.rs:109` — `AppCacheFile::write` (write at :117 `create_dir_all`, :121–127 `OpenOptions` create/write/truncate + `write_all`, :132 `std::fs::rename` of the temporary file) | Writes UpkeepMe's own app-list cache, one fixed file `%LOCALAPPDATA%\UpkeepMe\app-list.json`, from text only (never a path) | The cache (step 3g) |
+| `crates/safety/src/export_file.rs:43` — `write_export_file` (probe open at :51, temporary-file `OpenOptions` at :56–62, `std::fs::rename` at :69) | Writes the one export the user picked in the save dialog, via a temporary file beside the target | The export (step 3h) |
+
+Callers only delegate; they open no file themselves:
+
+- Cache: `crates/apps/src/engine/coordinator.rs:399`
+  (`self.inputs.cache.write(&text)`), through the
+  `CacheStore` trait at `crates/apps/src/engine/cache.rs:78–81`,
+  whose only production implementation is
+  `crates/apps/src/engine/real.rs:186–193`
+  (`DiskCache::write` → `AppCacheFile::write` at :192).
+  `crates/apps/src/engine/cache.rs:137,151,156,164,166,175,317`
+  are `write!` into an in-memory `String`, not a file.
+- Export: `crates/app/src/real_apps.rs:200`
+  (`safety::write_export_file(&path, &bytes)`).
+  `crates/platform/src/save_dialog.rs:160–187` only sets
+  dialog state (`SetFileTypes`, `SetFileName`, …) and
+  returns the picked path; it writes no file.
+
+No other production write was found. In particular:
+
+- No production `Command::new`, `CreateProcess*`,
+  `ShellExecute*` or `WinExec` was added. The
+  `std::thread::spawn` calls added
+  (`crates/apps/src/engine/coordinator/start.rs:47,108,149`,
+  `crates/apps/src/engine/mod.rs:225`,
+  `crates/platform/src/features.rs:90`,
+  `crates/platform/src/store_packages.rs:176`) start
+  Rust threads, not programs. `std::process::exit(2)` at
+  `crates/app/src/main.rs:54` ends the current process;
+  it starts nothing. The `powershell.exe … scoop.ps1`,
+  `Dism.exe …`, `choco.exe …` and `Steam.exe …` strings
+  in `crates/apps/src/scan_other.rs:133–171` (and the
+  registry values read by `crates/platform/src/registry_raw.rs`)
+  are uninstall-command *data* stored in the `App` record
+  for Phase 4; Phase 3 never launches them. Chocolatey
+  and Scoop are read from files instead of running
+  `choco` / `scoop` (`crates/platform/src/chocolatey.rs:15`,
+  `crates/platform/src/scoop.rs`).
+- No registry change was added. Every `RegOpenKeyExW` /
+  `RegQueryValueExW` / `RegEnumKeyExW` / `RegEnumValueW`
+  hit in production (see 4.2) opens with `KEY_READ`
+  (plus a WOW64 view flag); the new reader
+  `crates/platform/src/registry_raw.rs:139,170` is
+  `KEY_READ` only. The MSI facts come from reading
+  Installer registry keys (`crates/platform/src/msi_folders.rs:98,146`),
+  deliberately not from `Msi*` calls that could start a
+  repair; Windows Features uses a read-only WMI
+  `ExecQuery` (`crates/platform/src/features.rs:177`);
+  Store packages use `FindPackagesByUserSecurityIdWithPackageTypes`
+  (`crates/platform/src/store_packages.rs:91,147`) —
+  no `RemovePackage` anywhere.
+- The `one_door_tests` scan agrees: after Phase 3 the
+  only production files that swap a file are
+  `app_cache_file.rs`, `export_file.rs` and the
+  pre-existing Phase 2 `op_log_write.rs` (untouched in
+  Phase 3, as are `crates/platform/src/win32.rs` and
+  `crates/platform/src/delete_entry.rs`).
+
+#### Table 5.2 — test-only writes and process starts
+
+These are in `*_tests.rs` files (plus the shared
+`test_support` helpers, `#[cfg(test)]`), which the
+one-door scan excludes by design: they build fixtures
+only in a new temporary folder the test created
+(`std::env::temp_dir().join(…)`), and the `Command`
+calls only make junctions (`cmd /c mklink /J`) or
+deny access (`icacls`) inside such a tree. They are
+not production writers and start no program on the
+real machine's behalf.
+
+| File:lines | Kind |
+|---|---|
+| `crates/app/src/export_tests.rs:54,55,287` | temp-folder create / remove |
+| `crates/apps/src/directory_roots_tests.rs:75,83,84,100` | temp-folder create / write / remove |
+| `crates/apps/src/directory_tests.rs:29,43,50,52,63` | temp-tree create / write / remove |
+| `crates/apps/src/directory_tests.rs:336,353,420,429,438` | `cmd` / `icacls` (junction, access denial) |
+| `crates/apps/src/engine_details_tests.rs:200,201,203,223,291,293,294,316` | temp-folder create / write / remove |
+| `crates/apps/src/engine_icons_tests.rs:15,16,22,23,34` | temp-folder create / write / remove |
+| `crates/apps/src/engine_sizes_tests.rs:219,220,226,227,241` | temp-folder create / write / remove |
+| `crates/apps/src/engine_sizes_tests.rs:261` | `cmd /c mklink /J` |
+| `crates/platform/src/icon_tests.rs:13,14,20,27` | temp-folder create / write / remove |
+| `crates/safety/src/app_cache_file_tests.rs:89,91` | seeds through the cache's own test folder |
+| `crates/safety/src/export_file_tests.rs:34,38,72,107,110,113` | temp-folder seeds / held file |
+| `crates/safety/src/one_door_tests.rs:340,352,353,362,365,367` | string searches for the writer tokens (no file write) |
+| `crates/platform/src/test_support.rs:76,88` and `crates/safety/src/test_support.rs:128,137` | shared test-only `cmd /c mklink` / `rmdir` helpers (pre-existing in Phase 2; only the unique-folder naming changed in Phase 3) |
+
+Nothing in Table 5.2 was found outside a test file.
+
+### Item 6 — Phase 2 still holds
+
+**Safety tests, rerun in full:**
+`cargo test -p safety --no-fail-fast` — **199 passed,
+0 failed** (27.11 s), including
+`program_folder_tests::real_app_list_can_be_read_without_changing_anything`
+and all five `one_door_tests`. Supporting reruns:
+`cargo test -p platform registry_apps` — 5 passed;
+`cargo test -p platform registry_raw` — 13 passed.
+
+**What the reader changes did, and did not, change.**
+`safety` reaches the reader only through
+`platform::read_uninstall_entries`,
+`platform::read_store_packages`,
+`platform::uninstall_entry_state` and
+`platform::uninstall_root_counts` (via
+`crates/safety/src/program_folder_inventory.rs`, which
+Phase 3 did not touch, as it did not touch
+`program_folder_recycle.rs` or `program_folder_content.rs`).
+
+Unchanged for `safety`:
+
+- `UninstallEntryRecord` still carries exactly `key`,
+  `install_location`, `display_icon`, `uninstall_string`
+  and `quiet_uninstall_string`, read with the same
+  four value names; `read_uninstall_entries` still
+  loops all four hive/view combinations and any error
+  fails the whole list (`?`), a missing root still
+  contributes nothing. The only diff in those lines is
+  `Some("…")` wrapping of the value names.
+- `read_store_packages` is unchanged apart from the
+  same `Some("PackageRootFolder")` wrapping: same
+  `PackageRootFolder` refusal behaviour.
+- `uninstall_entry_state` still reads the same three
+  values and returns `NotFound` only when the key
+  itself is missing; `uninstall_root_counts` still
+  counts the same four roots the same way.
+- The new `platform::registry_raw` reader is used by
+  `apps` only (`crates/safety` contains no
+  `registry_raw` reference): `KEY_READ` only, and one
+  bad entry is a problem for the scan while `safety`
+  still refuses on any error — the deliberate
+  difference from step 3b.
+
+Changed, and this must not be glossed over: the
+**HKCU 32-bit opening method**. Before Phase 3,
+HKCU View32 opened the plain `Uninstall` path with
+`KEY_WOW64_32KEY`; after, it opens the literal
+`SOFTWARE\WOW6432Node\…\Uninstall` path with
+`KEY_WOW64_64KEY` (`crates/platform/src/registry_apps.rs:182–205`,
+call sites at :429, :458, :474, :588). HKLM is
+unchanged (plain path, flag differs). The reason is
+proved by `registry_apps_tests::real_hkcu_views_return_the_same_key_names`:
+`Software` under HKCU is shared between views, so
+the plain path returns the *same* key names under
+either flag, and the old code returned each HKCU
+key twice in `read_uninstall_entries`. `safety`
+therefore now receives each distinct key once, with
+the same values read for it — the set of distinct
+keys and their values are unchanged, the list is no
+longer duplicated. The safety test
+`real_app_list_can_be_read_without_changing_anything`
+asserts exactly that (per-root counts equal the
+subkey counts, and every entry key is distinct) and
+passes. The internal helpers widened to `pub(crate)`
+(`open_key`, `subkey_names`, `read_string_value`,
+whose value name became `Option<&str>` to read the
+default value) and the new
+`platform::store_package_key_names` (used only for
+the apps cache fingerprint) do not change what
+`safety` receives. `safety`'s own Phase 3 changes
+are confined to `program_folder.rs` (judging uninstall
+command *strings* for short names) and the two new
+writers above; its three short-name tests pass.
+
+The full `scripts/ci.ps1` runs for this session (three
+runs, results recorded in `docs/PROGRESS.md`) are
+the step's finish check; Phase 3 is not approved by
+this session and Phase 4 has not been started.

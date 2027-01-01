@@ -2,9 +2,9 @@
 
 ## Current phase
 
-Phase 3: Finding apps, steps 3e, 3f and 3g done, plus
-the outside-review fixes for steps 3d to 3f (one
-commit per fix, see below). Step 3e added Steam,
+Phase 3: Finding apps, all of steps 3a to 3h done,
+plus the outside-review fixes for steps 3d to 3f
+(one commit per fix, see below). Step 3e added Steam,
 Scoop, Chocolatey and Windows Features (one commit
 per source); step 3f added the unregistered-app
 directory scan. Step 3g added the scan engine
@@ -12,11 +12,14 @@ directory scan. Step 3g added the scan engine
 below). Step 3h part 1 (below) connected the Apps
 page to the engine, part 2 covers missing results
 and unknown values, and part 3 (below) added export
-to CSV/JSON and the light/dark screenshots. Only
-the step 3h ending remains: the user running
-`cargo run --release` without `--demo`. Step 3i
-items 1, 2 and 4 are done (see below); item 3 was done
-outside this PC; items 5 and 6 are not started.
+to CSV/JSON and the light/dark screenshots. Step 3i
+is done: items 1, 2, 4, 5 and 6 are recorded in
+`docs/PHASE3-REVIEW.md`; item 3 was done outside
+this PC. Phase 3 is **not approved** — that is the
+user's decision — and Phase 4 has not been started.
+What remains is the user running
+`cargo run --release` without `--demo` (step 3h
+ending) and approving or rejecting Phase 3.
 Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
@@ -37,6 +40,96 @@ Activity page keeps its demo data.
 The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
+
+## Step 3i, items 5 and 6: read-only proof and safety still holds
+
+Part 4 of `docs/PHASE3-REVIEW.md` has the full
+evidence, file and line for every hit.
+
+**Item 5.** Added-line audit of
+`git diff f6e0c63..HEAD` (the commit before step 3a
+commit 1) plus a current-code search of production
+files for the Win32/COM/MSI/WMI spellings. The only
+production file writers added in Phase 3 are the two
+allowed ones: the cache,
+`crates/safety/src/app_cache_file.rs:109`
+(`AppCacheFile::write`, lines 117, 121–127, 132), and
+the export, `crates/safety/src/export_file.rs:43`
+(`write_export_file`, lines 51, 56–62, 69). Their
+only production callers delegate and open no file
+(`crates/apps/src/engine/real.rs:192`,
+`crates/apps/src/engine/coordinator.rs:399`,
+`crates/app/src/real_apps.rs:200`). No production
+place added in Phase 3 starts a program
+(`std::thread::spawn` is a Rust thread; the
+`powershell.exe` / `Dism.exe` / `choco.exe` strings
+in `crates/apps/src/scan_other.rs:133–171` are
+uninstall-command data for Phase 4, never launched)
+or changes the registry (every registry open added
+or changed uses `KEY_READ`; no `RegSetValue` /
+`RegCreateKey` / `RegDelete*` token appears in any
+added line). Test-only writes and `cmd` / `icacls`
+starts are listed by file and line in Table 5.2 of
+the review: all in `*_tests.rs` or `#[cfg(test)]`
+helpers, inside temporary folders the test created.
+No other writer, launcher or registry change was
+found, so nothing was stopped on.
+
+**Item 6.** `cargo test -p safety --no-fail-fast`:
+199 passed, 0 failed. Supporting reruns:
+`cargo test -p platform registry_apps` — 5 passed;
+`cargo test -p platform registry_raw` — 13 passed.
+For `safety`, `UninstallEntryRecord` /
+`read_store_packages` / `uninstall_entry_state` /
+`uninstall_root_counts` are unchanged in shape, values
+read and error behaviour, and
+`program_folder_inventory.rs` was not touched. One
+change must be stated plainly: HKCU View32 now opens
+the literal `WOW6432Node` path with the 64-bit flag
+instead of the plain path with the 32-bit flag, so
+`safety` receives each distinct HKCU key once instead
+of twice (the plain path returns the same names under
+either flag, proved by
+`real_hkcu_views_return_the_same_key_names`); the
+safety test
+`real_app_list_can_be_read_without_changing_anything`
+asserts per-root counts and distinct keys and passes.
+The full `scripts/ci.ps1` was run three times for this
+step; the results of all three runs are recorded under
+"Step 3i, items 5 and 6: full CI runs" below. Phase 3
+is not marked approved and Phase 4 was not started.
+
+## Step 3i, items 5 and 6: full CI runs
+
+Three runs of `scripts/ci.ps1` with no switches, on
+the same tree (docs only changed afterwards to record
+these results). All three passed `cargo fmt --check`
+and `cargo clippy --all-targets -D warnings`, and
+`safety` passed 199/199 in every run.
+
+1. **FAILED (exit 101).** One test failed:
+   `real_steady_tests::a_failed_source_is_named_even_while_a_search_has_no_match`
+   (`crates/app/src/real_steady_tests.rs:406`,
+   assertion `left: 1`,
+   `right: 4` — scan state still 1 instead of the
+   expected partial-failure state 4). Counts: app
+   128 passed / 1 failed; apps 183 passed; platform
+   116 passed; safety 199 passed; upkeepme-core 89
+   passed. This is an `app` timing-sensitive scan
+   test, not a safety failure, and it was not fixed
+   in this session, which was limited to items 5
+   and 6.
+2. **Passed.** "Full run passed." Counts: app 129,
+   apps 183, platform 116, safety 199, upkeepme-core
+   89 (plus 0-test targets).
+3. **Passed.** "Full run passed." Same counts as
+   run 2: app 129, apps 183, platform 116, safety
+   199, upkeepme-core 89.
+
+So the three runs are 2 passes and 1 failure, not
+three passes. The failing test passes in runs 2 and 3
+and in the dedicated safety run above; no code was
+changed between the runs to make it pass.
 
 ## Step 3i, item 4: try to break it
 
@@ -2139,20 +2232,42 @@ Setup fixes after Phase 0:
 
 ## Open problems
 
-- Phase 1 and Phase 2 are approved; Phase 3, step 3a, is
-  current. Do not build ahead of the current step.
-- Step 4c differences from the plan are listed under "Previous
-  step" above (demo script instead of a worker thread, no-op
-  leftover decisions, fixed failure wording, Recycle Bin figure
-  from ticked leftovers only). The demo-selection fix after step
-  4c is listed under "Last finished step" above.
-- Step 4a differences from the plan are listed under "Previous
-  step" above (prefix-only search, details-panel buttons that only
-  `debug()`, Invert wired but no UI trigger). The keyboard-control
-  rebuild fixed the cursor-reset and Enter-on-locked-row issues
-  recorded there.
-- Chivo font files are not yet in `ui/fonts/` (see Steps 1 and 2
-  summary).
-- Phase 0's crates other than the demo-data module are still empty
-  stubs. Real behaviour starts in Phase 2 (safety) and Phase 3
-  (finding apps).
+- Phase 1 and Phase 2 are approved. Phase 3 (steps 3a to
+  3h, plus step 3i items 1, 2, 4, 5 and 6) is finished but
+  **not approved**: approval is the user's decision, and
+  the user still has to run `cargo run --release` without
+  `--demo` (step 3h ending). Do not start Phase 4 until
+  the user approves Phase 3.
+- Timing-sensitive failures are not fully closed. One
+  recorded under "Fix: the Apps header tick box did
+  not deselect" could not be reproduced in six full
+  `cargo test --workspace` runs and 12 `apps` runs
+  (step 3i item 4, Part 3 of
+  `docs/PHASE3-REVIEW.md`); it is not identified. The
+  one reproduced case, `nothing_from_an_older_scan_…`,
+  was fixed by making the test wait for the first worker
+  to enter. And one of the three full `scripts/ci.ps1`
+  runs for step 3i items 5 and 6 failed on
+  `real_steady_tests::a_failed_source_is_named_even_while_a_search_has_no_match`
+  (scan state 1 instead of 4 at `real_steady_tests.rs:406`),
+  passing in the other two runs; it was left unfixed
+  in that session, which was limited to items 5 and 6.
+- Not proved, recorded in Part 2 of
+  `docs/PHASE3-REVIEW.md`: the quiet-command fallback
+  wiring in `registry_raw.rs`, the Store async-wait /
+  time-limit shape, leaving `read_store_packages`
+  unchanged (checked by diff, not by a test), never
+  calling `check_program_folder` for every row, and the
+  missing-icon letter fallback. Step 3i item 6 checked
+  the reader by diff and by the safety suite (199 tests),
+  not by a new test.
+- Not tested on a real machine, recorded in Part 3 of
+  `docs/PHASE3-REVIEW.md`: a 10,000-character folder
+  name on disk (Windows path limit), per-SID partial
+  failure of `platform::msi_product_files`, a real
+  disconnected drive, and an app uninstalled during a
+  real scan (all covered with fakes instead).
+- The operation log is built but not connected to the
+  app: the Activity page keeps its demo data. The other
+  pages say "not ready yet" without `--demo` until their
+  phases land.
