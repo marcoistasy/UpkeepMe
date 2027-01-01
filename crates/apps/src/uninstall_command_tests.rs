@@ -1,6 +1,7 @@
 //! What would be started for an uninstall entry. Every app and
 //! path here is invented; nothing is started.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use crate::uninstall::command::{
@@ -15,6 +16,8 @@ pub(crate) struct FakeFiles {
     files: HashSet<String>,
     nsis: HashSet<String>,
     variables: HashMap<String, String>,
+    /// Pretend the system folder cannot be read.
+    pub(crate) windows_unknown: Cell<bool>,
 }
 
 impl FakeFiles {
@@ -50,7 +53,7 @@ impl Files for FakeFiles {
         self.variables.get(name).cloned()
     }
     fn system_folder(&self) -> Option<String> {
-        Some(r"C:\Windows\System32".to_owned())
+        (!self.windows_unknown.get()).then(|| r"C:\Windows\System32".to_owned())
     }
 }
 

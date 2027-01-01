@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use apps::uninstall::helper::serve;
 use apps::uninstall::real::{ThisPc, elevated_rules};
 
-use arguments::{Arguments, is_our_app};
+use arguments::{Arguments, in_an_admin_folder, is_our_app};
 
 // Nobody reads these but a person looking for a fault.
 const NOT_FOR_YOU: u8 = 2;
@@ -43,7 +43,8 @@ fn run() -> Result<(), u8> {
     let (pipe, app) =
         platform::Pipe::connect(&arguments.pipe, arguments.app).map_err(|_| NO_CHANNEL)?;
     let own = std::env::current_exe().map_err(|_| NOT_OUR_APP)?;
-    if !is_our_app(&app, &own.to_string_lossy()) {
+    let own = own.to_string_lossy();
+    if !is_our_app(&app, &own) || !in_an_admin_folder(&own) {
         return Err(NOT_OUR_APP);
     }
     let rules = elevated_rules().map_err(|_| NO_RULES)?;

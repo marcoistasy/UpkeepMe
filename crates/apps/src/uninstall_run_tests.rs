@@ -115,6 +115,11 @@ impl Pc {
         self.entries.borrow_mut().insert(name.to_owned(), read);
     }
 
+    /// Pretend the system folder cannot be read.
+    pub(crate) fn windows_unknown(&self) {
+        self.files.windows_unknown.set(true);
+    }
+
     /// Only machine-wide entries may be read from now on.
     pub(crate) fn only_machine_wide(self) -> Self {
         self.machine_wide.set(true);

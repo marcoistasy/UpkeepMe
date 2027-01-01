@@ -33,3 +33,31 @@ pub fn is_our_app(app: &str, helper: &str) -> bool {
         app.to_lowercase() == format!(r"{folder}\upkeepme.exe").to_lowercase()
     })
 }
+
+/// Whether a path is inside Program Files, where only
+/// administrators can change the files. The folder itself is
+/// not inside itself.
+#[allow(dead_code, reason = "only used by the release-only check above")]
+pub fn in_program_files(path: &str) -> bool {
+    ["c:\\program files", "c:\\program files (x86)"]
+        .iter()
+        .any(|folder| {
+            path.to_lowercase()
+                .strip_prefix(folder)
+                .is_some_and(|rest| rest.starts_with('\\'))
+        })
+}
+
+/// Whether this helper is inside a folder only administrators can
+/// change. In a release build it runs only from there, so that
+/// nobody else can put a helper of their own beside the app.
+#[cfg(not(debug_assertions))]
+pub fn in_an_admin_folder(path: &str) -> bool {
+    in_program_files(path)
+}
+
+/// A build for testing may sit wherever the build put it.
+#[cfg(debug_assertions)]
+pub fn in_an_admin_folder(_path: &str) -> bool {
+    true
+}

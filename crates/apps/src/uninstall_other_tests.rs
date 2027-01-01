@@ -124,6 +124,42 @@ fn the_same_app_for_another_processor_is_another_package() {
 }
 
 #[test]
+fn a_package_is_refused_when_the_windows_folder_is_not_known() {
+    // Without it, whether the package is a part of Windows is
+    // not known, and unknown is not removable. The package below
+    // is in the Windows folder, and is only refused because the
+    // folder is known here; hiding the system folder must refuse
+    // it too, and refuse an ordinary package as well.
+    let in_windows = |hide_windows: bool| {
+        let pc = Pc::with(&[]);
+        let mut one = package(PLAYER);
+        one.install_location = Some(r"C:\Windows\SystemApps\Acme".to_owned());
+        add(&pc, one);
+        if hide_windows {
+            pc.windows_unknown();
+        }
+        review(&pc, &store_app(PLAYER))
+    };
+    assert!(matches!(
+        in_windows(false),
+        Err(NotApproved::NoLaunch(NoLaunch::Refused { .. }))
+    ));
+    assert!(matches!(
+        in_windows(true),
+        Err(NotApproved::NoLaunch(NoLaunch::Refused { .. }))
+    ));
+    // An ordinary package is allowed only while the folder is known.
+    assert!(review(&store_pc(act(0, &[PLAYER])), &store_app(PLAYER)).is_ok());
+    let pc = Pc::with(&[]);
+    add(&pc, package(PLAYER));
+    pc.windows_unknown();
+    assert!(matches!(
+        review(&pc, &store_app(PLAYER)),
+        Err(NotApproved::NoLaunch(NoLaunch::Refused { .. }))
+    ));
+}
+
+#[test]
 fn a_package_that_must_stay_is_refused_even_if_the_list_offered_it() {
     let refuse = |change: fn(&mut StorePackage)| {
         let pc = Pc::with(&[]);
@@ -269,6 +305,26 @@ fn a_feature_is_turned_off_by_name_and_keeps_its_files() {
             "{DISM} /online /disable-feature /featurename:Acme-Viewer.1 /norestart /quiet"
         )]
     );
+}
+
+#[test]
+fn a_feature_already_off_is_not_removed_again() {
+    // The feature went off between Review and the run, so the
+    // helper's own re-read must not start `Dism.exe` for it.
+    let pc = feature_pc(act(0, &[]));
+    let approved = review(&pc, &feature_app()).expect("approved");
+    let (outcomes, started) = helped(
+        &pc,
+        || {
+            let pc = feature_pc(act(0, &[]));
+            *pc.feature.borrow_mut() = Some(FeatureRead::Off);
+            pc
+        },
+        || pc.run_approved(&[approved]).0,
+    );
+    assert_eq!(outcomes, [Outcome::NoLongerRegistered]);
+    assert!(started.is_empty(), "nothing was started");
+    assert!(pc.started.borrow().is_empty(), "the app itself ran nothing");
 }
 
 #[test]

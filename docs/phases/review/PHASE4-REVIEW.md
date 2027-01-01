@@ -28,7 +28,7 @@
 
 ### Part 2: Rules and tests, steps 4d to 4f
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -161,3 +161,11 @@
 - Problem, fixed with a test: an entry holding only a quiet command (`plan_launch` `Style::OwnWindow`). No test. Added `an_entry_with_only_a_quiet_command_is_used_for_its_own_window_too`.
 - Problem, fixed with a test: `mutex_exists` returning true (`process_family.rs`). Only the negative case was tested. Added `a_mutex_made_by_this_test_exists_until_it_is_let_go`.
 - Not built, left as is: none. Every rule is built. Nothing was weakened; only the four tests above were added.
+
+### Part 2 (steps 4d to 4f)
+
+- Fine: 52 rules. 4d: `put_in_order`/`run` in `queue.rs` (BCU order, one at a time, Stop, pause, skip/end, late click, exactly one `Finished`) and `store_removal`/`package` (`was_replaced`, exact-name removal, manifest refusal, feature state, Scoop/Chocolatey, `is_full_package_name`). 4f: `may_run_elevated`/`from_request` in `helper.rs`, the `message` format, `serve`/`ask`, `pipe.rs` identity checks and `elevation.rs` validation all had failing-if-broken tests.
+- Problem, fixed with a test: a Store package with the Windows folder unknown (`package_may_go`, `package.rs`) was refused but never tested. Added `a_package_is_refused_when_the_windows_folder_is_not_known`; dropping the refusal fails it.
+- Problem, fixed with a test: a feature that went off between Review and the run (`Target::read`, `one_app.rs`) was untested. Added `a_feature_already_off_is_not_removed_again`; treating `Off` as `FeatureOn` fails it.
+- Not built, now built with a test: PLAN §6, "In a release build, the helper runs only from inside Program Files", had no code and no test. Added `in_program_files`/`in_an_admin_folder` in `helper/src/arguments.rs`, checked in `main.rs` for release builds; `a_release_helper_runs_only_from_program_files` covers it (debug builds are exempt, as `cargo test` needs them).
+- Not built, left as is: none. Nothing was weakened; only the three tests above and the release-folder check were added. Full `.\scripts\ci.ps1` passes; `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` still fails under parallel load and passes alone (already in PROGRESS.md, untouched here).
