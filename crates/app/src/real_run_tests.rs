@@ -17,6 +17,7 @@ mod fake_pc;
 mod finished;
 #[path = "real_run_tests/lifecycle_tests.rs"]
 mod lifecycle;
+#[allow(clippy::disallowed_methods)]
 #[path = "real_run_tests/log_tests.rs"]
 mod log;
 #[path = "real_run_tests/outcomes_tests.rs"]

@@ -168,7 +168,10 @@ fn a_log_below_a_file_never_changes_a_result_and_is_said_on_finished() {
     // The log's folder cannot be made: a file sits where the
     // folder should go. No record lands, the app is still
     // removed, and Finished says the log was lost.
-    let blocker = temp_log_path().parent().expect("the temp folder").join("blocker");
+    let blocker = temp_log_path()
+        .parent()
+        .expect("the temp folder")
+        .join("blocker");
     std::fs::write(&blocker, b"not a folder").expect("the blocker file");
     let log_path = blocker.join("operations.log");
     let pc = one_app_pc("a", r"C:\a\un.exe /S", act(0, &[("a", SECOND)]));
@@ -188,11 +191,13 @@ fn a_log_below_a_file_never_changes_a_result_and_is_said_on_finished() {
         RunRowState::Done,
         "an unwritable log does not change the app's result"
     );
-    assert!(setup
-        .window
-        .get_finished_status()
-        .space_note
-        .contains("Some of this run could not be written to the log."));
+    assert!(
+        setup
+            .window
+            .get_finished_status()
+            .space_note
+            .contains("Some of this run could not be written to the log.")
+    );
     assert!(
         safety::read_log(&log_path).is_err(),
         "no log file was written below the blocker"
