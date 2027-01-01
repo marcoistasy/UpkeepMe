@@ -282,6 +282,41 @@ fn unregistered_apps_do_not_own_folders() {
 }
 
 #[test]
+fn an_unreadable_installer_list_lists_no_folder_and_reports_a_problem() {
+    // Invented app and a temporary folder only: the Installer
+    // list cannot be read, so the folder scan must list
+    // nothing rather than guess which folders are parts of
+    // installed apps.
+    let base = std::env::temp_dir().join(format!("upkeepme-msi-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let app_folder = base.join("PF\\Acme");
+    std::fs::create_dir_all(&app_folder).expect("make the app folder");
+    std::fs::write(app_folder.join("acme.exe"), b"MZ").expect("write a file");
+    let stock = vec![base.join("PF").to_string_lossy().into_owned()];
+    let apps = vec![registered(CODE, "Acme Tools", None)];
+    let result = crate::engine::real::scan_folders_with_roots(
+        &apps,
+        Err(platform::PlatformError::new(
+            "read the component list",
+            r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer",
+        )),
+        &|| false,
+        &stock,
+        &[],
+        None,
+    );
+    assert!(result.apps.is_empty(), "no folder is listed");
+    assert_eq!(result.problems.len(), 1);
+    assert_eq!(result.problems[0].source, "folder");
+    assert!(
+        result.problems[0]
+            .reason
+            .contains("read the component list")
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn a_vendors_updater_belongs_to_its_installed_app() {
     let updater = below_vendor(r"C:\Program Files (x86)\Acme\Update");
     let browser = registered("a", "Browser", Some(r"C:\Program Files\Acme\Browser\App"));

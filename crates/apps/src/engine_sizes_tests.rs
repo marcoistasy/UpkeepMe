@@ -315,6 +315,21 @@ fn a_steam_library_a_file_and_a_missing_folder_are_refused() {
 }
 
 #[test]
+fn a_folder_on_a_disconnected_drive_is_unknown_not_a_crash() {
+    // `Z:` is not a drive on this PC. Even if it were a
+    // removable drive, the folder is not there: either way
+    // the measurement is an error, never a panic or zero.
+    let measurer = DiskMeasurer {
+        limit: MEASURE_LIMIT,
+    };
+    assert!(
+        measurer
+            .measure(r"Z:\Not Connected\Acme", &|| false)
+            .is_err()
+    );
+}
+
+#[test]
 fn measuring_stops_at_its_limit_and_when_cancelled() {
     let folder = Folder::new("stop");
     folder.file(r"App\a.bin", 10);

@@ -111,6 +111,34 @@ pub(crate) fn folders_to_scan(
 }
 
 fn scan_folders(apps: &[App], files: InstallerFiles, cancelled: &dyn Fn() -> bool) -> ScanResult {
+    let (drives, problem) = match platform::logical_drives() {
+        Ok(drives) => (drives, None),
+        Err(err) => (
+            Vec::new(),
+            Some(ScanProblem::new("folder", err.target, err.operation)),
+        ),
+    };
+    scan_folders_with_roots(
+        apps,
+        files,
+        cancelled,
+        &stock_roots_from_env(&env),
+        &drives,
+        problem,
+    )
+}
+
+/// The folder scan with its roots and drives supplied, so
+/// tests can feed it an unreadable Installer list without
+/// touching this PC.
+pub(crate) fn scan_folders_with_roots(
+    apps: &[App],
+    files: InstallerFiles,
+    cancelled: &dyn Fn() -> bool,
+    stock: &[String],
+    drives: &[platform::LogicalDrive],
+    drives_problem: Option<ScanProblem>,
+) -> ScanResult {
     // Without the list, a part of an installed app would look
     // like an app nobody registered, so nothing is listed.
     let owned = match files {
@@ -125,19 +153,14 @@ fn scan_folders(apps: &[App], files: InstallerFiles, cancelled: &dyn Fn() -> boo
     };
     // Every app's own folder is skipped, Store packages too.
     let used: Vec<RegisteredAppLocation> = apps.iter().map(location).collect();
-    let (drives, problem) = match platform::logical_drives() {
-        Ok(drives) => (drives, None),
-        Err(err) => (
-            Vec::new(),
-            Some(ScanProblem::new("folder", err.target, err.operation)),
-        ),
-    };
-    let roots = folders_to_scan(&stock_roots_from_env(&env), apps, &drives);
+    let roots = folders_to_scan(stock, apps, drives);
     let mut result = scan_directories(&roots, &used, cancelled);
     result
         .apps
         .retain(|folder| !belongs_to_an_installed_app(folder, apps, &owned));
-    result.problems.extend(problem);
+    if let Some(problem) = drives_problem {
+        result.problems.push(problem);
+    }
     result
 }
 

@@ -175,6 +175,34 @@ fn the_fingerprint_notices_every_change_and_ignores_order() {
 }
 
 #[test]
+fn a_ten_thousand_character_and_a_right_to_left_name_round_trip() {
+    let mut list = apps();
+    let mut long = App::from_source(
+        AppSource::Steam,
+        "long",
+        KnownOrUnknown::known(format!("{} A", "A".repeat(9_999))),
+    );
+    long.publisher = KnownOrUnknown::known("تطبيق".to_owned());
+    list.push(long);
+    let expected: Vec<CachedApp> = list.iter().map(CachedApp::from).collect();
+    let text = encode(&list, "print", now());
+    assert_eq!(decode(&text, "print", now()), Ok(expected));
+}
+
+#[test]
+fn the_fingerprint_separates_name_boundaries() {
+    let print = |registry: &[&str], store: &[&str]| {
+        Inventory {
+            registry: Some(registry.iter().map(|name| (*name).to_owned()).collect()),
+            store: Some(store.iter().map(|name| (*name).to_owned()).collect()),
+        }
+        .fingerprint()
+        .expect("complete")
+    };
+    assert_ne!(print(&["ab", "c"], &["x"]), print(&["a", "bc"], &["x"]));
+}
+
+#[test]
 fn an_incomplete_inventory_has_no_fingerprint() {
     let some = || Some(vec!["a".to_owned()]);
     for (registry, store) in [(None, some()), (some(), None), (None, None)] {

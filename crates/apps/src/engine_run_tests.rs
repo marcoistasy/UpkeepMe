@@ -21,10 +21,12 @@ use crate::types::ScanResult;
 fn nothing_from_an_older_scan_arrives_after_a_new_one_starts() {
     let door = Arc::new(Door::default());
     let calls = Arc::new(AtomicUsize::new(0));
+    let entered = Arc::new(AtomicBool::new(false));
     let mut inputs = inputs();
     inputs.registry = {
-        let (door, calls) = (Arc::clone(&door), Arc::clone(&calls));
+        let (door, calls, entered) = (Arc::clone(&door), Arc::clone(&calls), Arc::clone(&entered));
         Arc::new(move |_| {
+            entered.store(true, Ordering::SeqCst);
             // Only the first scan waits.
             let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
             if first {
@@ -41,6 +43,16 @@ fn nothing_from_an_older_scan_arrives_after_a_new_one_starts() {
     let log = Log::default();
     let old = engine.start(log.sink());
     log.wait("the first update", |updates| !updates.is_empty());
+    // `start` only spawns the coordinator thread, so the
+    // first worker may not have run yet. Wait until it has
+    // entered (and is blocked on the door) before starting
+    // the second scan, or the two workers race for the
+    // first call and the new scan gets the door-blocked one.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !entered.load(Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the first worker never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let new = engine.start(log.sink());
     let seen = log.times().len();
     assert_eq!((old, new, engine.generation()), (1, 2, 2));
@@ -163,6 +175,188 @@ fn the_last_update_keeps_to_the_same_pace() {
     let took = times[times.len() - 1].duration_since(times[0]);
     assert!(times.len() >= 2);
     assert!(took >= Duration::from_millis(600), "{took:?}");
+}
+
+#[test]
+fn cancelling_before_any_source_answers_still_ends_cancelled() {
+    let door = Arc::new(Door::default());
+    let mut inputs = inputs();
+    inputs.registry = behind(&door, Vec::new());
+    inputs.steam = behind(&door, Vec::new());
+    inputs.scoop = behind(&door, Vec::new());
+    inputs.store = behind(&door, Vec::new());
+    inputs.features = behind(&door, Vec::new());
+    inputs.folders = Arc::new(|_, _| ScanResult::default());
+    let engine = ScanEngine::new(inputs, quick_limits());
+    let log = Log::default();
+    let generation = engine.start(log.sink());
+    engine.cancel();
+    let updates = log.finished(generation);
+    assert_eq!(
+        updates.last().and_then(|update| update.outcome),
+        Some(ScanOutcome::Cancelled)
+    );
+    door.open();
+}
+
+#[test]
+fn cancelling_during_the_details_stage_ends_cancelled() {
+    let door = Arc::new(Door::default());
+    let entered = Arc::new(AtomicBool::new(false));
+    let mut inputs = inputs();
+    inputs.details = {
+        let (door, entered) = (Arc::clone(&door), Arc::clone(&entered));
+        Arc::new(move |_, _| {
+            entered.store(true, Ordering::SeqCst);
+            door.wait();
+            Default::default()
+        })
+    };
+    let cache = Arc::new(MemoryCache::default());
+    inputs.cache = Arc::clone(&cache) as Arc<dyn CacheStore>;
+    let engine = ScanEngine::new(inputs, ScanLimits::default());
+    let log = Log::default();
+    let generation = engine.start(log.sink());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !entered.load(Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the details stage never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    engine.cancel();
+    let updates = log.finished(generation);
+    assert_eq!(
+        updates.last().and_then(|update| update.outcome),
+        Some(ScanOutcome::Cancelled)
+    );
+    assert_eq!(cache.writes.load(Ordering::SeqCst), 0);
+    door.open();
+}
+
+#[test]
+fn cancelling_during_the_folder_scan_ends_cancelled() {
+    let door = Arc::new(Door::default());
+    let entered = Arc::new(AtomicBool::new(false));
+    let mut inputs = inputs();
+    inputs.folders = {
+        let (door, entered) = (Arc::clone(&door), Arc::clone(&entered));
+        Arc::new(move |_, _| {
+            entered.store(true, Ordering::SeqCst);
+            door.wait();
+            ScanResult::default()
+        })
+    };
+    let cache = Arc::new(MemoryCache::default());
+    inputs.cache = Arc::clone(&cache) as Arc<dyn CacheStore>;
+    let engine = ScanEngine::new(inputs, ScanLimits::default());
+    let log = Log::default();
+    let generation = engine.start(log.sink());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !entered.load(Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the folder scan never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    engine.cancel();
+    let updates = log.finished(generation);
+    assert_eq!(
+        updates.last().and_then(|update| update.outcome),
+        Some(ScanOutcome::Cancelled)
+    );
+    assert_eq!(cache.writes.load(Ordering::SeqCst), 0);
+    door.open();
+}
+
+#[test]
+fn cancelling_during_icon_loading_ends_cancelled() {
+    let door = Arc::new(Door::default());
+    let entered = Arc::new(AtomicBool::new(false));
+    let mut inputs = inputs();
+    inputs.icons = {
+        let (door, entered) = (Arc::clone(&door), Arc::clone(&entered));
+        Arc::new(FakeIcons(move |_: &IconJob| {
+            entered.store(true, Ordering::SeqCst);
+            door.wait();
+            None
+        }))
+    };
+    let engine = ScanEngine::new(inputs, quick_limits());
+    let log = Log::default();
+    let generation = engine.start(log.sink());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !entered.load(Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "icon loading never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    engine.cancel();
+    let updates = log.finished(generation);
+    assert_eq!(
+        updates.last().and_then(|update| update.outcome),
+        Some(ScanOutcome::Cancelled)
+    );
+    door.open();
+}
+
+#[test]
+fn an_app_removed_during_the_scan_is_not_saved() {
+    // The inventory is read at the start (a, b, s) and again
+    // before saving. Beta was uninstalled between the two
+    // reads, so the fingerprint differs and nothing is saved,
+    // even though the live list still holds what it found.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let cache = Arc::new(MemoryCache::default());
+    let mut inputs = inputs();
+    inputs.cache = Arc::clone(&cache) as Arc<dyn CacheStore>;
+    inputs.inventory = {
+        let calls = Arc::clone(&calls);
+        Arc::new(move || {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                full_inventory()
+            } else {
+                Inventory {
+                    registry: names(&["a"]),
+                    store: names(&["s"]),
+                }
+            }
+        })
+    };
+    let updates = scan(inputs, quick_limits());
+    assert_eq!(app_names(&updates).len(), 5);
+    assert_eq!(cache.writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_scan_with_no_apps_at_all_completes_with_no_problems() {
+    let mut inputs = inputs();
+    inputs.registry = found(Vec::new());
+    inputs.steam = found(Vec::new());
+    inputs.scoop = found(Vec::new());
+    inputs.store = found(Vec::new());
+    inputs.features = found(Vec::new());
+    inputs.folders = Arc::new(|_, _| ScanResult::default());
+    let updates = scan(inputs, quick_limits());
+    assert!(last_apps(&updates).is_empty());
+    assert_eq!(
+        updates.last().and_then(|update| update.outcome),
+        Some(ScanOutcome::Complete)
+    );
+    assert!(problems(&updates).is_empty());
+}
+
+#[test]
+fn a_truncated_saved_list_is_ignored_and_the_scan_still_runs() {
+    let cache = Arc::new(MemoryCache::default());
+    let mut first = inputs();
+    first.cache = Arc::clone(&cache) as Arc<dyn CacheStore>;
+    scan(first, quick_limits());
+    let text = cache.text.lock().expect("cache").clone().expect("saved");
+    let cut = text.trim_end().len() / 2;
+    let mut cut_text = text.clone();
+    cut_text.truncate(cut);
+    *cache.text.lock().expect("cache") = Some(cut_text);
+    let mut inputs = inputs();
+    inputs.cache = cache as Arc<dyn CacheStore>;
+    let updates = scan(inputs, quick_limits());
+    assert!(updates.iter().all(|update| update.cached.is_none()));
+    assert_eq!(app_names(&updates).len(), 5);
 }
 
 // ---- Sizes and icons ----

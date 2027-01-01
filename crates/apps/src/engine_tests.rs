@@ -78,40 +78,92 @@ fn a_partial_source_lists_its_apps_and_its_problem() {
 
 #[test]
 fn an_answer_after_the_time_limit_is_ignored() {
+    // The Steam answer is held behind a door and only let
+    // through once the scan has reported it as too slow, so
+    // the test does not race a sleep against the deadline:
+    // the late answer must be ignored however the threads
+    // are scheduled. Features answer only after Steam has
+    // returned, keeping the scan open until then.
+    let door = Arc::new(Door::default());
+    let returned = Arc::new(AtomicBool::new(false));
     let mut inputs = inputs();
-    inputs.steam = slow(
-        Duration::from_millis(900),
-        vec![other_app(AppSource::Steam, "Steam App 1", "Late", None)],
-    );
-    // Features keep the scan open until after the late answer.
-    inputs.features = slow(Duration::from_millis(1400), Vec::new());
+    inputs.steam = {
+        let (door, returned) = (Arc::clone(&door), Arc::clone(&returned));
+        Arc::new(move |_| {
+            door.wait();
+            returned.store(true, Ordering::SeqCst);
+            ScanResult {
+                apps: vec![other_app(AppSource::Steam, "Steam App 1", "Late", None)],
+                problems: Vec::new(),
+            }
+        })
+    };
+    inputs.features = {
+        let returned = Arc::clone(&returned);
+        Arc::new(move |_| {
+            while !returned.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            ScanResult::default()
+        })
+    };
     let limits = ScanLimits {
-        source: Duration::from_millis(500),
+        source: Duration::from_millis(200),
         features: Duration::from_secs(5),
         ..quick_limits()
     };
-    let updates = scan(inputs, limits);
+    let engine = ScanEngine::new(inputs, limits);
+    let log = Log::default();
+    let generation = engine.start(log.sink());
+    log.wait("Steam to be reported too slow", |updates| {
+        !updates.is_empty() && matches!(state(updates, AppSource::Steam), SourceState::Failed(_))
+    });
+    door.open();
+    let updates = log.finished(generation);
     assert!(!app_names(&updates).contains(&"Late".to_owned()));
     assert_eq!(problems(&updates).len(), 1);
 }
 
 #[test]
 fn a_source_reported_as_failed_stays_failed_if_it_answers_before_its_turn() {
+    // Features are held behind a door and only let through
+    // once the scan has reported them as too slow, so the
+    // answer arrives after the failure however the threads
+    // are scheduled. The registry is still in flight, so the
+    // late answer would arrive before its merge turn.
+    let door = Arc::new(Door::default());
     let mut inputs = inputs();
     inputs.registry = slow(
-        Duration::from_millis(300),
+        Duration::from_millis(30),
         vec![registry_app("a", "Alpha", None)],
     );
-    inputs.features = slow(
-        Duration::from_millis(150),
-        vec![other_app(AppSource::WindowsFeature, "f", "Late", None)],
-    );
+    inputs.features = {
+        let door = Arc::clone(&door);
+        Arc::new(move |_| {
+            door.wait();
+            ScanResult {
+                apps: vec![other_app(AppSource::WindowsFeature, "f", "Late", None)],
+                problems: Vec::new(),
+            }
+        })
+    };
     let limits = ScanLimits {
         source: Duration::from_secs(5),
         features: Duration::from_millis(50),
         ..quick_limits()
     };
-    let updates = scan(inputs, limits);
+    let engine = ScanEngine::new(inputs, limits);
+    let log = Log::default();
+    let generation = engine.start(log.sink());
+    log.wait("Features to be reported too slow", |updates| {
+        !updates.is_empty()
+            && matches!(
+                state(updates, AppSource::WindowsFeature),
+                SourceState::Failed(_)
+            )
+    });
+    door.open();
+    let updates = log.finished(generation);
     assert_eq!(
         state(&updates, AppSource::WindowsFeature),
         SourceState::Failed("took too long".into())
