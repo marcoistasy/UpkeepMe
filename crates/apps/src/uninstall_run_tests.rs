@@ -622,6 +622,22 @@ fn a_late_click_does_not_reach_the_next_app() {
 }
 
 #[test]
+fn a_late_skip_does_not_reach_the_next_app() {
+    let mut second = still(MINUTE);
+    second.removes = vec![("b", MINUTE)];
+    let pc = Pc::with(&[("a", act(0, &["a"])), ("b", second)]);
+    // Pressed while the first one's entry is being checked.
+    let mut slow = act(0, &["a"]);
+    slow.removes[0].1 = Duration::from_secs(4);
+    pc.acts.borrow_mut().insert("a", Ok(slow));
+    pc.click(Duration::from_secs(3), |pc| {
+        pc.controls.ask(Request::Skip);
+    });
+    let (outcomes, _, _) = pc.run(&["a", "b"]);
+    assert_eq!(outcomes, [REMOVED, REMOVED]);
+}
+
+#[test]
 fn stop_finishes_this_app_and_starts_no_other() {
     let pc = Pc::with(&[
         ("a", act(0, &["a"])),
