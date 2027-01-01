@@ -136,7 +136,7 @@
 
 ### Part 8: Only the allowed doors
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -217,3 +217,11 @@
 - No run starts while `Feature::Uninstall` is off: `run_factory_for` in `real_apps.rs` ignored its argument. 1 failed in `cargo test -p app` (211 passed): `real_apps::tests::run_factory_only_when_uninstall_is_on`.
 - `--try` with `--demo` is refused: the `demo` guard in `parse_try` (`allowed.rs`) was removed. 1 failed in `cargo test -p app` (211 passed): `allowed::tests::try_with_demo_or_unknown_or_missing_stops_with_a_message` (`Ok([Uninstall])` instead of an error).
 - `git status` shows no broken code left. The staged changes were re-verified and committed as two commits (the new test, then this part's results).
+
+### Part 8 (only the allowed doors)
+
+- Program starts, all non-test code: `crates/platform/src/process_family.rs` 39 (import) and 140 (`CreateProcessW`); `crates/platform/src/elevation.rs` 23 (import) and 169 (`ShellExecuteExW`), 151 (`wide("runas")`). No other non-test `Command::new`, `CreateProcess`, `ShellExecute` or `runas` anywhere (case-insensitive); `apps/src/scan_other.rs:171` is a Scoop command string, not a start. Excluded as tests: `*_tests.rs` files and the `#[cfg(test)]` `test_support.rs` files in `platform` and `safety`. The `one_starter_tests::only_these_files_start_or_end_a_program` source scan already pins this.
+- `RemovePackage`: the only real call is `crates/platform/src/store_removal.rs:108` (`RemovePackageAsync`; header comment at line 5). Every other `RemovePackage` is the name of a choice, not a call: `apps/src/uninstall/command.rs` 108, 115, 122, 129 (`Action::RemovePackage` variant and its arms); `apps/src/uninstall/one_app.rs` 242 (building the action) and 464 (dispatch to `Outside::remove_package`); `apps/src/uninstall/real.rs:233` and `helper.rs:222` implement `remove_package` via `platform::start_store_removal`, as do the test fakes. No `DeprovisionPackage` or `Remove-Appx` in non-test code.
+- `ThisPc::new` / `ThisPc::for_window` in `crates/app` (production): only `crates/app/src/real_apps.rs` 117 (`ThisPc::new`) and 301 (`ThisPc::for_window`), plus the doc mention at line 112. `crates/helper/src/main.rs:51` is outside `crates/app` and is the helper's own PC. Tests only: `app/src/real_tests.rs` 270/279 and `real_run_tests/pure_tests.rs` 50, which already pin the rule.
+- Demo to real: none. Every `demo_*` file in `crates/app/src` imports only other `demo_*` files and shared, non-real modules (`basket`, `rows`, `apps_model`, `treemap`, `upkeepme_core::demo*`); none names `real_apps`, `real_review`, `real_run`, `ThisPc`, `ScanEngine`, `apps::` or `platform::`. The one real→demo call, `real_run/events.rs:169` (`crate::demo::sync_runs`, also used by `demo_run.rs:272`), is the other way round and not a demo→real path. `main.rs` splits demo from real (`demo::wire` vs `RealApps::start`) and no `.slint` file names real code.
+- No faults found, so nothing was fixed. Nothing was weakened; no code or test was changed. Full `.\scripts\ci.ps1` passes.
