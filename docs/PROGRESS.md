@@ -42,6 +42,64 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Step 4g, part 3: Finished, the operation log and the new scan
+
+When `queue::run` returns, Finished is shown (a panicked
+run thread shows it too). Only `is_removed()` counts as
+removed; every other app is listed with its
+`outcome_words` word and detail. `QueueEnd` is said in
+plain words: Stopped, "You stopped the run."; TookTooLong,
+"The run stopped, because an uninstaller is still running.";
+HelperLost, "The run stopped, because the administrator
+helper closed. An uninstaller may still be running." The
+freed amount is an "about" over removed apps with a
+known size only, and the number of unknown sizes is
+said; no leftovers and no "Remove" button are shown, and
+the screen says "Looking for leftovers arrives in the next
+phase." `FailureItem` gained `can-try-window`: "Try with
+its own window" is offered only after `Failed` or
+`StillInstalled`, when `how()` was `Quietly` and the
+installer is not Store, Feature or Steam. A click
+re-reviews that one app with `Style::OwnWindow` on a
+worker thread and shows the Review sheet with only it;
+it never starts by itself (this replaces part 2's
+auto-retry from the Run view).
+
+`safety::LogAction::Uninstalled` is written as
+"uninstalled" and read back; old lines still read. On
+the run's thread, one record is written as each app
+finishes: `Uninstalled` when `is_removed()`, `Failed`
+for a failed row, `Skipped` for the rest. The path
+field holds the app's ID, the detail its name and
+words, the size its known size or `None`, and the
+entries are 1 of 1 when removed, otherwise 0 of 1.
+Records go through `safety` only, to the same file the
+removals use (`safety::operation_log_path`, shared with
+`RemovalContext::from_real`). A record that could not
+be written never changes the app's result; Finished
+then says "Some of this run could not be written to
+the log." A new scan starts when the run ends, whatever
+the result; no rows are taken away by hand, and only
+removed apps are unticked.
+
+Tests: 13 new in `real_run_tests.rs` (44 in total: Finished
+counts and "about" freed, each `QueueEnd`'s words, no
+leftovers, try-window eligibility including a Store
+failure, the Review-sheet try flow, one record per app
+with `Uninstalled`/`Failed`/`Skipped`, an unwritable log
+that changes nothing, the rescan and removed-only
+unticks, a panic showing Finished, and unit tests for
+`queue_end_text` and `log_action`), 3 new `LogAction`
+tests in `op_log_tests.rs`, and 2 click tests in
+`keyboard_tests.rs` for the Finished Try and Finish
+buttons. Every test run uses a fresh temporary folder
+for its log. `slint-viewer --check` passes for `run.slint`
+and `main.slint`, and `--demo` starts. Real uninstalling
+stays switched off: `RealApps::start` still passes no
+run factory. `scripts/ci.ps1` with no switches passed:
+app 190, apps 266 passed (7 ignored), platform 138
+passed (6 ignored), safety 205, upkeepme-core 90.
+
 ## Step 4g, part 2: the real Run view
 
 New `crates/app/src/real_run.rs`: one run is one new

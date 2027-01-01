@@ -416,6 +416,7 @@ impl RunController {
             .map(|step| FailureItem {
                 name: format!("{} is still installed.", step.name).into(),
                 detail: DENIED.into(),
+                can_try_window: true,
             })
             .collect();
         window.set_finished_failures(ModelRc::new(VecModel::from(failures)));

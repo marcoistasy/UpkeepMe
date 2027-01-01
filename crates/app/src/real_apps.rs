@@ -20,9 +20,12 @@
 //! `VecModel` installed once, updated in place, so rows,
 //! sizes and icons arriving never reset the scroll position.
 //!
-//! No path leads from a real app to a run: ticking works, but
-//! the Review button says uninstalling arrives next phase and
-//! `review_run` refuses. A failed source keeps the other rows
+//! Ticking works, and `real_review` checks the ticked live
+//! apps. A run starts only when a run factory was supplied:
+//! `RealApps::start` passes none, so in production the
+//! Review button stays disabled and `review_run` refuses.
+//! Only tests pass a run factory, with a pretend PC. A
+//! failed source keeps the other rows
 //! and is named in plain words, a cancelled scan keeps the rows
 //! found so far and says the list is incomplete, and unknown
 //! sizes are left out of the totals. Export writes the visible
@@ -113,6 +116,7 @@ impl RealApps {
             export::default_dialog(),
             Some(factory),
             None,
+            None,
         )
     }
 
@@ -147,18 +151,21 @@ impl RealApps {
         dialog: Arc<dyn SaveDialog>,
         factory: Option<OutsideFactory>,
     ) -> Arc<Self> {
-        Self::with_engine_and_dialog_and_factories(window, engine, dialog, factory, None)
+        Self::with_engine_and_dialog_and_factories(window, engine, dialog, factory, None, None)
     }
 
     /// Builds the real page with both factories, for Run
     /// tests. Each factory is called only on its own worker
-    /// thread.
+    /// thread. `log_path` is where a run's operation-log
+    /// records go; `None` uses the removals' file. Tests
+    /// pass a fresh temporary folder.
     pub fn with_engine_and_dialog_and_factories(
         window: &MainWindow,
         engine: ScanEngine,
         dialog: Arc<dyn SaveDialog>,
         factory: Option<OutsideFactory>,
         run_factory: Option<RunFactory>,
+        log_path: Option<std::path::PathBuf>,
     ) -> Arc<Self> {
         // One model, installed once, updated in place. `VecModel`
         // is not `Send`, so it lives in the window and `refresh`
@@ -186,8 +193,12 @@ impl RealApps {
             pending: Mutex::new(VecDeque::new()),
         });
         if let Some(factory) = factory {
-            let review =
-                crate::real_review::RealReview::new(Arc::clone(&apps), factory, run_factory);
+            let review = crate::real_review::RealReview::new(
+                Arc::clone(&apps),
+                factory,
+                run_factory,
+                log_path,
+            );
             *lock(&apps.review) = Some(review);
         }
         apps.start_scan();
@@ -209,9 +220,27 @@ impl RealApps {
         self.review().is_some_and(|review| review.run_active())
     }
 
+    /// The current scan's generation. Tests use it to prove
+    /// a rescan started.
+    #[cfg(test)]
+    pub(crate) fn scan_generation(&self) -> u64 {
+        self.engine.generation()
+    }
+
     pub fn on_run_command(&self, window: &MainWindow, command: crate::RunCommand, row: i32) {
         if let Some(review) = self.review() {
             review.on_run_command(window, command, row);
+        }
+    }
+
+    pub fn on_finished_command(
+        &self,
+        window: &MainWindow,
+        command: crate::FinishedCommand,
+        row: i32,
+    ) {
+        if let Some(review) = self.review() {
+            review.on_finished_command(window, command, row);
         }
     }
 
@@ -642,11 +671,11 @@ impl RealApps {
         window.set_details_note("Opening install folders arrives in the next phase.".into());
     }
 
-    /// The tray counts real apps, but a run never starts: the
-    /// Review button says so and stays disabled, the restore
-    /// point is hidden, and `review_run` refuses. The Review
-    /// sheet itself re-pushes its own totals and label when
-    /// it is checked.
+    /// The tray counts real apps, and sets the Review
+    /// button to its disabled placeholder: with no run
+    /// factory the sheet keeps it disabled, and with one
+    /// the sheet re-pushes its own totals and label when
+    /// it is checked. The restore point stays hidden.
     pub fn push_tray(&self, window: &MainWindow) {
         let state = lock(&self.state);
         let count = state.list.selected_count();
@@ -673,7 +702,8 @@ impl RealApps {
         }
     }
 
-    /// No path leads from a real app to a run.
+    /// Used only when no Review sheet exists, so Run does
+    /// nothing rather than start a run unchecked.
     pub fn review_run(&self, _window: &MainWindow) {}
 
     /// Clears the ticks, as the tray's Clear button does.
@@ -717,8 +747,7 @@ impl RealApps {
 /// Connects the real Apps page to the window, the way
 /// `demo::wire_apps` does for the demo. Ticking pushes the
 /// tray; Review goes to `real_review` when a factory was
-/// supplied, and otherwise opens with Run refusing, so no
-/// path leads from a real app to a run.
+/// supplied, and otherwise opens with Run refusing.
 pub fn wire(window: &MainWindow, apps: Arc<RealApps>) {
     macro_rules! on {
         ($event:ident, |$a:ident, $w:ident $(, $argument:ident)*| $body:expr) => {{
@@ -792,6 +821,9 @@ pub fn wire(window: &MainWindow, apps: Arc<RealApps>) {
     });
     on!(on_run_command, |a, w, command, row| {
         a.on_run_command(w, command, row);
+    });
+    on!(on_finished_command, |a, w, command, row| {
+        a.on_finished_command(w, command, row);
     });
     // Closing during a run is kept open once, with a warning;
     // a second close closes the app.

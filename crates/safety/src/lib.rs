@@ -84,7 +84,8 @@ pub use lists::{
 pub use locations::SystemLocations;
 pub use op_log::{
     LogAction, LogError, LogRead, MAX_LOG_BYTES, OperationLog, OperationRecord,
-    assert_safe_log_path, escape_log_value, format_record, now_utc, read_log,
+    assert_safe_log_path, escape_log_value, format_record, now_utc, operation_log_path,
+    operation_log_path_for_profile, read_log,
 };
 pub use program_folder::{
     ProgramFolderClaim, ProgramFolderPermission, ProgramFolderRefusal, check_program_folder,

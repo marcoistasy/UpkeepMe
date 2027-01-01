@@ -541,7 +541,8 @@ fn the_menu_and_review_are_drawn_inside_the_window() {
 
 use crate::RunRowState;
 use crate::real_run_tests::{
-    Setup, act, drain, one_app_setup, registry_app, run_item, start_run, wait_finished, wait_run,
+    SECOND, Setup, act, drain, one_app_setup, registry_app, run_item, start_run, wait_finished,
+    wait_run,
 };
 use upkeepme_core::app::RegistryHive;
 
@@ -709,4 +710,49 @@ fn real_run_end_button_clicks_through_to_the_controls() {
     assert_eq!(run_item(&setup.window, "Alpha").state, RunRowState::Failed);
     assert_eq!(run_item(&setup.window, "Alpha").word.as_str(), "Ended");
     assert_eq!(setup.pc.end_calls(), 1);
+}
+
+/// Clicking Finished's "Try with its own window" opens the
+/// Review sheet with only that app, and starts nothing.
+#[test]
+fn real_finished_try_window_button_opens_the_review_sheet() {
+    let setup = one_app_setup(
+        "a",
+        "Alpha",
+        RegistryHive::CurrentUser,
+        r"C:\a\un.exe /S",
+        act(0, &[]),
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_run(&setup, "Finished to show", |window| {
+        window.get_finished_shown()
+    });
+    click_button(&setup, "Alpha Try with its own window");
+    wait_run(&setup, "the try-window sheet", |window| {
+        window.get_review_shown()
+            && !window.get_review_checking()
+            && window.get_uninstall_items().row_count() == 1
+    });
+    assert!(!setup.review.run_active());
+    assert_eq!(setup.pc.started().len(), 1, "the click started nothing");
+}
+
+/// Clicking Finished's Finish closes the screen, with no
+/// leftovers and no Remove button to deal with.
+#[test]
+fn real_finished_finish_button_closes_the_screen() {
+    let setup = one_app_setup(
+        "a",
+        "Alpha",
+        RegistryHive::CurrentUser,
+        r"C:\a\un.exe /S",
+        act(0, &[("a", SECOND)]),
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_run(&setup, "Finished to show", |window| {
+        window.get_finished_shown()
+    });
+    assert_eq!(setup.window.get_finished_leftovers().row_count(), 0);
+    click_button(&setup, "Finish");
+    assert!(!setup.window.get_finished_shown());
 }

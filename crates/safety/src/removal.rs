@@ -40,12 +40,16 @@ use crate::check::ProtectedForms;
 use crate::check::build_protected_forms;
 use crate::exclusions::ExclusionState;
 use crate::locations::SystemLocations;
-use crate::op_log::{LogAction, OperationLog, OperationRecord, now_utc};
+use crate::op_log::{
+    LogAction, OperationLog, OperationRecord, now_utc, operation_log_path_for_profile,
+};
 pub use crate::removal_error::{CancelSignal, OwnerCheck, OwnerGuard, RemovalError};
 use crate::removal_impl::total_size;
 pub use crate::removal_walk::{remove_validated_tree, validate_tree};
 use platform::PathSnapshot;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -84,10 +88,7 @@ impl RemovalContext {
     pub fn from_real(exclusion_file: &Path) -> Result<Self, RemovalError> {
         let locations = SystemLocations::from_env()?;
         let exclusions = ExclusionState::load(exclusion_file, &locations);
-        let log_path = PathBuf::from(&locations.user_profile)
-            .join(".config")
-            .join("upkeepme")
-            .join("operations.log");
+        let log_path = operation_log_path_for_profile(&locations.user_profile);
         let run_id = format!("{}-{}", epoch_millis(), std::process::id());
         Self::build(locations, exclusions, OperationLog::new(log_path, run_id))
     }

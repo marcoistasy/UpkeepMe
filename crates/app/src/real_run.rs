@@ -1,5 +1,6 @@
-//! The real Run view (step 4g, part 2): the reviewed
-//! `Approved` list, run on one new thread.
+//! The real Run view (step 4g, part 2) and the Finished
+//! screen (part 3): the reviewed `Approved` list, run on one
+//! new thread.
 //!
 //! The thread makes one `Outside` from its factory, with the
 //! window's handle, and calls `queue::run` with that one
@@ -11,25 +12,43 @@
 //! only call `Controls`. They never change a row: only an
 //! `Event` changes a row.
 //!
+//! As each app finishes, the run's thread writes one record
+//! to the operation log through `safety`, in the same file
+//! the removals use. A record that could not be written
+//! never changes the app's result; Finished says so instead.
+//! When `queue::run` returns, Finished is shown and a new
+//! scan starts, whatever the result: the scan, not this
+//! module, decides which rows are still there, and only
+//! removed apps are unticked.
+//!
 //! Production passes no run factory, so Run stays off. Only
 //! tests pass one, with a pretend `Outside`.
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use apps::uninstall::queue::{Controls, Event, Request};
-use apps::uninstall::{Approved, Outside, Style};
-use slint::{CloseRequestResponse, ComponentHandle, invoke_from_event_loop};
+use apps::uninstall::command::{How, Installer};
+use apps::uninstall::queue::{Controls, Event, QueueEnd, Request};
+use apps::uninstall::result::Outcome;
+use apps::uninstall::{Approved, Outside};
+use safety::{LogAction, OperationLog, OperationRecord, now_utc};
+use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel, invoke_from_event_loop};
 use upkeepme_core::app::App;
+use upkeepme_core::demo::format_size;
 
+use crate::FailureItem;
+use crate::FinishedStatus;
 use crate::MainWindow;
 use crate::RunCommand;
 use crate::RunItem;
 use crate::RunRowState;
 use crate::RunStatus;
 use crate::outcome_words;
-use crate::real_review::{display_name, reason_text, size_text, window_id};
+use crate::real_apps::RealApps;
+use crate::real_review::{display_name, size_text, window_id};
 
 /// Makes an `Outside`, given the window's handle (0 when it
 /// cannot be read). Called only on the run's thread, once.
@@ -42,6 +61,9 @@ const STUCK_DETAIL: &str =
 const WAITING_DETAIL: &str = "Waiting for another installation to finish.";
 const COULD_NOT_END_DETAIL: &str = "Windows would not end it.";
 const PANIC_DETAIL: &str = "The run stopped unexpectedly. This app's state is unknown.";
+const PANIC_END_TEXT: &str = "The run stopped unexpectedly.";
+const LEFTOVERS_TEXT: &str = "Looking for leftovers arrives in the next phase.";
+const LOG_LOST_TEXT: &str = "Some of this run could not be written to the log.";
 
 struct Row {
     app: App,
@@ -49,6 +71,10 @@ struct Row {
     state: RunRowState,
     word: String,
     detail: String,
+    /// The outcome `Event::Finished` carried, when it has
+    /// arrived. Finished counts and logs from this, not from
+    /// the row's state alone.
+    outcome: Option<Outcome>,
 }
 
 struct RunState {
@@ -61,6 +87,10 @@ struct RunState {
     stopping: bool,
     close_warned: bool,
     panicked: bool,
+    /// Row indexes of the Finished list, in run order. The
+    /// Finished "Try with its own window" button names one
+    /// of these, not a run row.
+    finished_rows: Vec<usize>,
 }
 
 #[derive(Clone)]
@@ -72,29 +102,31 @@ enum Delivery {
     },
     Finished {
         generation: u64,
+        end: QueueEnd,
+        log_lost: bool,
     },
     Panicked {
         generation: u64,
-    },
-    /// A "try with its own window" review found nothing to run.
-    ReviewFailed {
-        generation: u64,
-        index: usize,
-        detail: String,
     },
 }
 
 struct Job {
     index: usize,
     app: App,
-    /// `Some` for the reviewed list; `None` re-reviews with
-    /// `style` on the run's thread.
-    approved: Option<Approved>,
-    style: Style,
+    approved: Approved,
 }
 
 pub struct RealRun {
     factory: Option<RunFactory>,
+    /// Where the operation log goes. `None` uses
+    /// `safety::operation_log_path()` at run time, the same
+    /// file the removals use; tests pass a fresh temporary
+    /// folder instead.
+    log_path: Option<PathBuf>,
+    /// The Apps page, only to untick removed apps and start
+    /// the post-run scan. Weak: `RealReview` already holds
+    /// the `Arc`, and the run must not keep the page alive.
+    apps: Option<Weak<RealApps>>,
     state: Mutex<RunState>,
     /// Deliveries queued when no event loop is running
     /// (headless tests). The UI thread drains them in order
@@ -103,9 +135,15 @@ pub struct RealRun {
 }
 
 impl RealRun {
-    pub fn new(factory: Option<RunFactory>) -> Arc<Self> {
+    pub fn new(
+        factory: Option<RunFactory>,
+        log_path: Option<PathBuf>,
+        apps: Option<Weak<RealApps>>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             factory,
+            log_path,
+            apps,
             state: Mutex::new(RunState {
                 generation: 0,
                 active: false,
@@ -116,6 +154,7 @@ impl RealRun {
                 stopping: false,
                 close_warned: false,
                 panicked: false,
+                finished_rows: Vec::new(),
             }),
             pending: Mutex::new(VecDeque::new()),
         })
@@ -152,6 +191,7 @@ impl RealRun {
             state.stopping = false;
             state.close_warned = false;
             state.panicked = false;
+            state.finished_rows = Vec::new();
             state.rows = items
                 .iter()
                 .map(|(app, approved)| Row {
@@ -160,6 +200,7 @@ impl RealRun {
                     state: RunRowState::Waiting,
                     word: String::new(),
                     detail: String::new(),
+                    outcome: None,
                 })
                 .collect();
             state.generation
@@ -173,8 +214,7 @@ impl RealRun {
             .map(|(index, (app, approved))| Job {
                 index,
                 app,
-                approved: Some(approved),
-                style: Style::Quiet,
+                approved,
             })
             .collect();
         self.push(window);
@@ -185,10 +225,11 @@ impl RealRun {
     }
 
     /// The footer and row buttons. Only the `Controls` are
-    /// called; no row is changed here. Try with its own
-    /// window is the one exception: after a run it reviews
-    /// that one app again, with its own window.
-    pub fn command(self: &Arc<Self>, window: &MainWindow, command: RunCommand, row: i32) {
+    /// called; no row is changed here. "Try with its own
+    /// window" is not a Run-view button any more: Finished
+    /// carries it, and `RealReview` re-reviews the one app
+    /// and shows the Review sheet with only it.
+    pub fn command(self: &Arc<Self>, window: &MainWindow, command: RunCommand, _row: i32) {
         match command {
             RunCommand::Pause => {
                 let Some(controls) = self.active_controls() else {
@@ -232,7 +273,8 @@ impl RealRun {
                     controls.ask(Request::End);
                 }
             }
-            RunCommand::TryWindow => self.try_window(window, row),
+            // Finished, not the Run view, offers this now.
+            RunCommand::TryWindow => {}
         }
     }
 
@@ -241,54 +283,16 @@ impl RealRun {
         state.active.then(|| state.controls.clone()).flatten()
     }
 
-    fn try_window(self: &Arc<Self>, window: &MainWindow, row: i32) {
-        let Some(factory) = self.factory.clone() else {
-            return;
-        };
-        let Some(index) = usize::try_from(row).ok() else {
-            return;
-        };
-        let (generation, app) = {
-            let mut state = lock(&self.state);
-            if state.active {
-                return;
-            }
-            let Some(target) = state.rows.get(index) else {
-                return;
-            };
-            if target.state != RunRowState::Failed {
-                return;
-            }
-            let app = target.app.clone();
-            state.generation += 1;
-            state.active = true;
-            state.controls = Some(Arc::new(Controls::default()));
-            state.paused = false;
-            state.pause_asked = false;
-            state.stopping = false;
-            state.close_warned = false;
-            state.panicked = false;
-            state.rows[index].state = RunRowState::Waiting;
-            state.rows[index].word = String::new();
-            state.rows[index].detail = String::new();
-            (state.generation, app)
-        };
-        let Some(controls) = lock(&self.state).controls.clone() else {
-            return;
-        };
-        self.push(window);
-        self.spawn(
-            window,
-            factory,
-            controls,
-            generation,
-            vec![Job {
-                index,
-                app,
-                approved: None,
-                style: Style::OwnWindow,
-            }],
-        );
+    /// The app behind a Finished "Try with its own window"
+    /// button, when that app is eligible. The index names a
+    /// Finished failure, not a run row.
+    pub fn finished_failure_app(&self, failure_index: i32) -> Option<App> {
+        let state = lock(&self.state);
+        let row_index = *state
+            .finished_rows
+            .get(usize::try_from(failure_index).ok()?)?;
+        let row = state.rows.get(row_index)?;
+        can_try_window(row).then(|| row.app.clone())
     }
 
     /// First close during a run keeps the window open once
@@ -337,18 +341,26 @@ impl RealRun {
                 index,
                 event,
             } => self.apply_event(window, generation, index, event),
-            Delivery::Finished { generation } => {
-                let mut state = lock(&self.state);
-                if state.generation != generation {
-                    return;
-                }
-                state.active = false;
-                state.controls = None;
-                state.paused = false;
-                state.pause_asked = false;
-                state.close_warned = false;
-                drop(state);
-                self.push(window);
+            Delivery::Finished {
+                generation,
+                end,
+                log_lost,
+            } => {
+                let removed: Vec<String> = {
+                    let mut state = lock(&self.state);
+                    if state.generation != generation {
+                        return;
+                    }
+                    state.active = false;
+                    state.controls = None;
+                    state.paused = false;
+                    state.pause_asked = false;
+                    state.close_warned = false;
+                    drop(state);
+                    self.push(window);
+                    self.push_finished(window, queue_end_text(end), log_lost)
+                };
+                self.rescan_after_run(window, removed);
             }
             Delivery::Panicked { generation } => {
                 let mut state = lock(&self.state);
@@ -381,27 +393,61 @@ impl RealRun {
                 }
                 drop(state);
                 self.push(window);
-            }
-            Delivery::ReviewFailed {
-                generation,
-                index,
-                detail,
-            } => {
-                let mut state = lock(&self.state);
-                if state.generation != generation {
-                    return;
-                }
-                state.active = false;
-                state.controls = None;
-                if let Some(row) = state.rows.get_mut(index) {
-                    row.state = RunRowState::Failed;
-                    row.word = String::new();
-                    row.detail = detail;
-                }
-                drop(state);
-                self.push(window);
+                let removed = self.push_finished(window, PANIC_END_TEXT.to_owned(), false);
+                self.rescan_after_run(window, removed);
             }
         }
+    }
+
+    /// Shows Finished from the rows as they stand, and
+    /// returns the removed apps' IDs for the rescan. No
+    /// leftovers are shown: that is Phase 5.
+    fn push_finished(&self, window: &MainWindow, end_text: String, log_lost: bool) -> Vec<String> {
+        let (status, failures, removed) = {
+            let mut state = lock(&self.state);
+            let finished_rows: Vec<usize> = state
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| is_finished_failure(row))
+                .map(|(index, _)| index)
+                .collect();
+            let removed: Vec<String> = state
+                .rows
+                .iter()
+                .filter(|row| row.outcome.as_ref().is_some_and(Outcome::is_removed))
+                .map(|row| row.app.id.clone())
+                .collect();
+            state.finished_rows = finished_rows.clone();
+            (
+                finished_status(&state.rows, &end_text, log_lost),
+                finished_rows
+                    .iter()
+                    .filter_map(|&index| state.rows.get(index))
+                    .map(failure_item)
+                    .collect::<Vec<FailureItem>>(),
+                removed,
+            )
+        };
+        window.set_finished_status(status);
+        window.set_finished_failures(ModelRc::new(VecModel::from(failures)));
+        window.set_finished_leftovers(ModelRc::new(VecModel::default()));
+        window.set_finished_shown(true);
+        window.set_run_shown(false);
+        removed
+    }
+
+    /// Unticks only the removed apps, then scans again.
+    /// The rows themselves are left to the scan: an app
+    /// that is still there stays ticked and listed.
+    fn rescan_after_run(&self, window: &MainWindow, removed: Vec<String>) {
+        let Some(apps) = self.apps.as_ref().and_then(Weak::upgrade) else {
+            return;
+        };
+        for id in removed {
+            apps.untick(window, &id);
+        }
+        apps.rescan(window);
     }
 
     #[cfg(test)]
@@ -459,6 +505,7 @@ impl RealRun {
                 row.state = words.state;
                 row.word = words.word;
                 row.detail = words.detail;
+                row.outcome = Some(outcome);
             }
         }
         drop(state);
@@ -481,16 +528,13 @@ impl RealRun {
                 run_jobs(&run, &weak, factory, controls, generation, jobs, window_id)
             }));
             match outcome {
-                Ok(ThreadOutcome::Completed) => {
-                    send(&run, &weak, Delivery::Finished { generation })
-                }
-                Ok(ThreadOutcome::ReviewFailed { index, detail }) => send(
+                Ok(ThreadOutcome::Completed { end, log_lost }) => send(
                     &run,
                     &weak,
-                    Delivery::ReviewFailed {
+                    Delivery::Finished {
                         generation,
-                        index,
-                        detail,
+                        end,
+                        log_lost,
                     },
                 ),
                 Err(_) => send(&run, &weak, Delivery::Panicked { generation }),
@@ -518,9 +562,9 @@ impl RealRun {
                 word: row.word.as_str().into(),
                 can_skip: row.approved.can_be_skipped(),
                 can_end: row.approved.can_be_ended(),
-                // Never while a run is going, even for a row
-                // that has already finished.
-                can_try_window: !state.active && row.state == RunRowState::Failed,
+                // The Run view never offers this: Finished
+                // carries it, with its own eligibility.
+                can_try_window: false,
             })
             .collect();
         let status = status(&state);
@@ -531,8 +575,7 @@ impl RealRun {
 }
 
 enum ThreadOutcome {
-    Completed,
-    ReviewFailed { index: usize, detail: String },
+    Completed { end: QueueEnd, log_lost: bool },
 }
 
 fn run_jobs(
@@ -545,27 +588,29 @@ fn run_jobs(
     window_id: isize,
 ) -> ThreadOutcome {
     let outside = factory(window_id);
-    let mut approved: Vec<Approved> = Vec::new();
-    for job in &jobs {
-        match &job.approved {
-            Some(approved_app) => approved.push(approved_app.clone()),
-            None => match Approved::review(&job.app, job.style, false, outside.as_ref()) {
-                Ok(approved_app) => approved.push(approved_app),
-                Err(reason) => {
-                    return ThreadOutcome::ReviewFailed {
-                        index: job.index,
-                        detail: reason_text(&reason),
-                    };
-                }
-            },
-        }
-    }
+    let approved: Vec<Approved> = jobs.iter().map(|job| job.approved.clone()).collect();
     let indices: Vec<usize> = jobs.iter().map(|job| job.index).collect();
-    apps::uninstall::queue::run(
+    // One log for the whole run, built here on the run's
+    // thread. `None` when no file can be named: then there
+    // is no record to lose and Finished does not warn.
+    let log = owner.log_path.clone().or_else(safety::operation_log_path);
+    let log = log
+        .map(|path| OperationLog::new(path, format!("run-{}-{}", run_stamp(), std::process::id())));
+    let end = apps::uninstall::queue::run(
         &approved,
         outside.as_ref(),
         &controls,
         &mut |queue_index, event| {
+            // Write first, as the app finishes, then tell the
+            // window. A failed write is ignored here: the
+            // outcome is already decided, and the lost count
+            // is reported on Finished.
+            if let Event::Finished(outcome) = &event
+                && let Some(job) = jobs.get(queue_index)
+                && let Some(log) = &log
+            {
+                let _ = log.append(&log_record(log.run_id(), &job.app, outcome));
+            }
             if let Some(index) = indices.get(queue_index).copied() {
                 send(
                     owner,
@@ -579,7 +624,55 @@ fn run_jobs(
             }
         },
     );
-    ThreadOutcome::Completed
+    ThreadOutcome::Completed {
+        end,
+        log_lost: log.is_some_and(|log| log.lost_records() > 0),
+    }
+}
+
+/// A `SystemTime` stamp for a run ID, in milliseconds.
+/// Zero when the clock will not say: the ID still names the
+/// process, and records do not depend on it.
+fn run_stamp() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_millis())
+}
+
+/// One log record for one finished app, from its outcome
+/// words. The path field holds the app's ID; the detail
+/// holds its name and words; the size is known or unknown;
+/// removed apps are 1 of 1, every other app 0 of 1.
+fn log_record(run_id: &str, app: &App, outcome: &Outcome) -> OperationRecord {
+    let words = outcome_words::words(outcome);
+    let removed = outcome.is_removed();
+    let detail = [display_name(app), words.word.clone(), words.detail.clone()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(": ");
+    OperationRecord::new(
+        now_utc(),
+        run_id,
+        log_action(outcome),
+        app.id.clone(),
+        app.size.as_known().map(|size| size.bytes),
+        usize::from(removed),
+        1,
+        detail,
+    )
+}
+
+/// Uninstalled when the app is gone, Failed for a failed
+/// row, Skipped for every other outcome.
+pub(crate) fn log_action(outcome: &Outcome) -> LogAction {
+    if outcome.is_removed() {
+        LogAction::Uninstalled
+    } else if outcome_words::words(outcome).state == RunRowState::Failed {
+        LogAction::Failed
+    } else {
+        LogAction::Skipped
+    }
 }
 
 fn send(run: &Arc<RealRun>, weak: &slint::Weak<MainWindow>, delivery: Delivery) {
@@ -663,6 +756,131 @@ fn status(state: &RunState) -> RunStatus {
         paused: state.paused,
         pause_asked: state.pause_asked,
         stopping: state.stopping,
+    }
+}
+
+/// Why the run ended, in plain words. `Done` needs no
+/// sentence: the summary already says what happened.
+pub(crate) fn queue_end_text(end: QueueEnd) -> String {
+    match end {
+        QueueEnd::Done => String::new(),
+        QueueEnd::Stopped => "You stopped the run.".to_owned(),
+        QueueEnd::TookTooLong => {
+            "The run stopped, because an uninstaller is still running.".to_owned()
+        }
+        QueueEnd::HelperLost => "The run stopped, because the administrator helper closed. An uninstaller may still be running.".to_owned(),
+    }
+}
+
+/// A row belongs on the Finished list when it finished and
+/// was not removed. A panicked row, which never got an
+/// outcome, counts too when it is shown as Failed.
+fn is_finished_failure(row: &Row) -> bool {
+    match &row.outcome {
+        Some(outcome) => !outcome.is_removed(),
+        None => row.state == RunRowState::Failed,
+    }
+}
+
+/// "Try with its own window" only after `Failed` or
+/// `StillInstalled`, only when the reviewed app would go
+/// quietly, and never for Store, Feature or Steam apps.
+fn can_try_window(row: &Row) -> bool {
+    matches!(
+        row.outcome,
+        Some(Outcome::Failed { .. } | Outcome::StillInstalled)
+    ) && row.approved.how() == How::Quietly
+        && !matches!(
+            row.approved.installer(),
+            Installer::Store | Installer::Feature | Installer::Steam
+        )
+}
+
+fn failure_item(row: &Row) -> FailureItem {
+    let words = row.outcome.as_ref().map(outcome_words::words);
+    let detail = match &words {
+        Some(words) => [words.word.clone(), words.detail.clone()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(": "),
+        // A panicked row has no outcome; its word and detail
+        // were set when the run stopped.
+        None => [row.word.clone(), row.detail.clone()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(": "),
+    };
+    FailureItem {
+        name: display_name(&row.app).into(),
+        detail: detail.into(),
+        can_try_window: can_try_window(row),
+    }
+}
+
+/// The Finished headline and note. Only removed apps
+/// count, and the freed amount is an "about" over the
+/// removed apps whose size is known; unknown sizes are
+/// counted, never added as zero.
+fn finished_status(rows: &[Row], end_text: &str, log_lost: bool) -> FinishedStatus {
+    let removed: Vec<&Row> = rows
+        .iter()
+        .filter(|row| row.outcome.as_ref().is_some_and(Outcome::is_removed))
+        .collect();
+    let mut known_bytes = 0_u64;
+    let mut known = 0_usize;
+    let mut unknown = 0_usize;
+    for row in &removed {
+        match row.app.size.as_known() {
+            Some(size) => {
+                known_bytes += size.bytes;
+                known += 1;
+            }
+            None => unknown += 1,
+        }
+    }
+    let summary = if removed.is_empty() {
+        "Nothing was removed".to_owned()
+    } else if known == 0 {
+        format!(
+            "Removed {} {}",
+            removed.len(),
+            if removed.len() == 1 { "app" } else { "apps" }
+        )
+    } else {
+        format!(
+            "Removed {} {} and about {} freed",
+            removed.len(),
+            if removed.len() == 1 { "app" } else { "apps" },
+            format_size(known_bytes)
+        )
+    };
+    let mut notes: Vec<String> = Vec::new();
+    if !end_text.is_empty() {
+        notes.push(end_text.to_owned());
+    }
+    if unknown > 0 {
+        notes.push(format!(
+            "{} {} unknown, so the freed amount is not exact.",
+            unknown,
+            if unknown == 1 {
+                "size was"
+            } else {
+                "sizes were"
+            }
+        ));
+    }
+    if log_lost {
+        notes.push(LOG_LOST_TEXT.to_owned());
+    }
+    FinishedStatus {
+        summary: summary.into(),
+        space_note: notes.join(" ").into(),
+        leftovers_title: "".into(),
+        leftovers_note: LEFTOVERS_TEXT.into(),
+        footer_note: LEFTOVERS_TEXT.into(),
+        remove_label: "".into(),
     }
 }
 

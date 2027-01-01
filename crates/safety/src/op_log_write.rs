@@ -97,6 +97,26 @@ impl OperationLog {
     }
 }
 
+/// The operation log's file under a user profile: the same
+/// place [`crate::removal::RemovalContext::from_real`] uses,
+/// so uninstall records and removal records share one file.
+pub fn operation_log_path_for_profile(profile: &str) -> PathBuf {
+    PathBuf::from(profile)
+        .join(".config")
+        .join("upkeepme")
+        .join("operations.log")
+}
+
+/// The operation log's file for the current user, from
+/// `USERPROFILE`. `None` when the variable is missing or
+/// empty: the caller then writes no record instead of
+/// guessing a place.
+pub fn operation_log_path() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .filter(|value| !value.is_empty())
+        .map(|value| operation_log_path_for_profile(&value.to_string_lossy()))
+}
+
 /// Refuse a log path that is empty, relative, a folder, a
 /// link, or below a link. Every existing ancestor is checked
 /// with no-follow metadata, so a junction anywhere above the

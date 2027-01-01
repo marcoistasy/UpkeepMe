@@ -8,8 +8,11 @@
 //! - [`queue`] puts the apps in order and runs them.
 //! - [`real`] connects all of it to this PC.
 //!
-//! Everything but `real` works on fakes. Nothing in the app calls
-//! this yet.
+//! Everything but `real` works on fakes. The app calls
+//! [`one_app::Approved::review`] and [`queue::run`] through
+//! `real_review` and `real_run`, only when a run factory was
+//! supplied; production supplies none, so no real run
+//! starts there.
 
 pub mod command;
 pub mod helper;

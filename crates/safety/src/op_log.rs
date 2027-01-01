@@ -38,6 +38,8 @@ pub const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 pub enum LogAction {
     /// Deleted permanently.
     Removed,
+    /// An app was uninstalled and its entry is gone.
+    Uninstalled,
     /// Moved to the Recycle Bin.
     Recycled,
     /// Kept: refused, owner running, or cancelled. Nothing was
@@ -53,6 +55,7 @@ impl LogAction {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Removed => "removed",
+            Self::Uninstalled => "uninstalled",
             Self::Recycled => "recycled",
             Self::Skipped => "skipped",
             Self::Failed => "failed",
@@ -63,6 +66,7 @@ impl LogAction {
 fn parse_action(text: &str) -> Result<LogAction, LogError> {
     match text {
         "removed" => Ok(LogAction::Removed),
+        "uninstalled" => Ok(LogAction::Uninstalled),
         "recycled" => Ok(LogAction::Recycled),
         "skipped" => Ok(LogAction::Skipped),
         "failed" => Ok(LogAction::Failed),
@@ -407,4 +411,7 @@ pub fn now_utc() -> String {
     format_utc_seconds(secs)
 }
 
-pub use crate::op_log_write::{LogRead, OperationLog, assert_safe_log_path, read_log};
+pub use crate::op_log_write::{
+    LogRead, OperationLog, assert_safe_log_path, operation_log_path,
+    operation_log_path_for_profile, read_log,
+};

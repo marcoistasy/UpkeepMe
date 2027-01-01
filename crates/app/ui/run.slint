@@ -50,6 +50,11 @@ export struct RunStatus {
 export struct FailureItem {
     name: string,
     detail: string,
+    // The real run sets this only for a Failed or StillInstalled
+    // app whose reviewed how() was Quietly and whose installer
+    // is not Store, Feature or Steam. The demo keeps its
+    // failed rows retryable.
+    can-try-window: bool,
 }
 
 // Ratings: 0 Very good, 1 Good, 2 Questionable, 3 In use.
@@ -396,7 +401,7 @@ export component FinishedView inherits SheetPanel {
                             Label { text: failure.detail; role: 1; label-color: Theme.muted; overflow: TextOverflow.elide; }
                         }
 
-                        Button {
+                        if failure.can-try-window : Button {
                             text: "Try with its own window";
                             label: failure.name + " Try with its own window";
                             control-height: Theme.min-touch;

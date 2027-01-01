@@ -20,6 +20,7 @@
 //! a pretend one.
 
 use std::collections::{HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use apps::uninstall::command::{How, NoLaunch};
@@ -30,6 +31,7 @@ use slint::{ComponentHandle, ModelRc, VecModel, invoke_from_event_loop};
 use upkeepme_core::app::App;
 use upkeepme_core::demo::format_size;
 
+use crate::FinishedCommand;
 use crate::IconName;
 use crate::MainWindow;
 use crate::ReviewItem;
@@ -53,6 +55,17 @@ pub struct RealReview {
     /// tests). The UI thread drains them with the freshness
     /// check, as the event loop would.
     pending: Mutex<VecDeque<Delivery>>,
+    /// "Try with its own window" answers queued the same
+    /// way, for the one app that was re-reviewed.
+    try_pending: Mutex<VecDeque<TryDelivery>>,
+}
+
+/// The answer to a Finished "Try with its own window" click:
+/// one app re-reviewed with `Style::OwnWindow`.
+#[derive(Clone)]
+struct TryDelivery {
+    app: App,
+    result: Result<Approved, NotApproved>,
 }
 
 struct ReviewState {
@@ -81,16 +94,19 @@ impl RealReview {
         apps: Arc<RealApps>,
         factory: OutsideFactory,
         run_factory: Option<RunFactory>,
+        log_path: Option<PathBuf>,
     ) -> Arc<Self> {
+        let apps_weak = std::sync::Arc::downgrade(&apps);
         Arc::new(Self {
             apps,
             factory,
-            run: RealRun::new(run_factory),
+            run: RealRun::new(run_factory, log_path, Some(apps_weak)),
             state: Mutex::new(ReviewState {
                 items: Vec::new(),
                 checking: false,
             }),
             pending: Mutex::new(VecDeque::new()),
+            try_pending: Mutex::new(VecDeque::new()),
         })
     }
 
@@ -230,6 +246,103 @@ impl RealReview {
         self.run.command(window, command, row);
     }
 
+    /// The Finished screen's buttons. There are no
+    /// leftovers in part 3, so Toggle and Remove do
+    /// nothing; Leave closes the screen; Try with its
+    /// own window re-reviews the one app and shows the
+    /// Review sheet with only it. It never starts by
+    /// itself: the user still has to press Run.
+    pub fn on_finished_command(
+        self: &Arc<Self>,
+        window: &MainWindow,
+        command: FinishedCommand,
+        row: i32,
+    ) {
+        match command {
+            FinishedCommand::TryWindow => {
+                if let Some(app) = self.run.finished_failure_app(row) {
+                    self.try_window(window, app);
+                }
+            }
+            FinishedCommand::Leave => window.set_finished_shown(false),
+            FinishedCommand::Toggle | FinishedCommand::Remove => {}
+        }
+    }
+
+    /// Re-reviews one app with `Style::OwnWindow` on a
+    /// worker thread, then shows the Review sheet with
+    /// only that app, approved or with the reason.
+    pub fn try_window(self: &Arc<Self>, window: &MainWindow, app: App) {
+        if self.run.is_active() {
+            return;
+        }
+        {
+            let mut state = lock(&self.state);
+            state.items = Vec::new();
+            state.checking = true;
+        }
+        window.set_uninstall_items(ModelRc::new(VecModel::default()));
+        window.set_review_total("".into());
+        window.set_review_uninstall_total("".into());
+        window.set_review_admin_note("".into());
+        window.set_review_run_label(RUN_LABEL.into());
+        window.set_review_run_enabled(false);
+        window.set_review_restore_point_shown(false);
+        window.set_review_checking(true);
+        window.set_review_shown(true);
+        window.set_finished_shown(false);
+        window.set_run_shown(false);
+        window.set_tray_list_shown(false);
+
+        let review = Arc::clone(self);
+        let factory = Arc::clone(&self.factory);
+        let weak = self.apps.window_weak();
+        let window_id = window_id(window);
+        std::thread::spawn(move || {
+            // The factory and the review run here, on the
+            // worker thread, never the window's.
+            let outside = factory(window_id);
+            let result = Approved::review(&app, Style::OwnWindow, false, outside.as_ref());
+            let delivery = TryDelivery {
+                app: app.clone(),
+                result,
+            };
+            let deliver_review = Arc::clone(&review);
+            let queued = delivery.clone();
+            let deliver = move || {
+                if let Some(window) = weak.upgrade() {
+                    deliver_review.deliver_try(&window, delivery);
+                }
+            };
+            if invoke_from_event_loop(deliver).is_err() {
+                lock(&review.try_pending).push_back(queued);
+            }
+        });
+    }
+
+    /// The UI-thread delivery for a try-window answer.
+    fn deliver_try(&self, window: &MainWindow, delivery: TryDelivery) {
+        let held = match delivery.result {
+            Ok(approved) => Held {
+                app: delivery.app,
+                approved: Some(approved),
+                reason: String::new(),
+            },
+            Err(reason) => Held {
+                app: delivery.app,
+                approved: None,
+                reason: reason_text(&reason),
+            },
+        };
+        {
+            let mut state = lock(&self.state);
+            state.items = vec![held];
+            state.checking = false;
+        }
+        window.set_review_shown(true);
+        self.push(window);
+    }
+
     pub fn on_close_requested(&self, window: &MainWindow) -> slint::CloseRequestResponse {
         self.run.on_close_requested(window)
     }
@@ -249,6 +362,13 @@ impl RealReview {
         };
         for delivery in deliveries {
             self.deliver(window, delivery);
+        }
+        let tries: VecDeque<TryDelivery> = {
+            let mut pending = lock(&self.try_pending);
+            std::mem::take(&mut *pending)
+        };
+        for delivery in tries {
+            self.deliver_try(window, delivery);
         }
     }
 
