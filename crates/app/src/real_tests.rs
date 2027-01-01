@@ -255,13 +255,36 @@ fn demo_never_builds_the_real_scan_inputs() {
         "keyboard_tests.rs",
         "page_tests.rs",
         "basket.rs",
+        // The Review controller takes its `Outside` from a
+        // factory; it must not build one itself.
+        "real_review.rs",
     ] {
         let text = std::fs::read_to_string(dir.join(name)).expect("demo source");
         assert!(
-            !text.contains("for_this_pc") && !text.contains("ScanInputs"),
-            "{name} must not build the real scan inputs"
+            !text.contains("for_this_pc")
+                && !text.contains("ScanInputs")
+                && !text.contains("ThisPc"),
+            "{name} must not build the real scan inputs or a real Outside"
         );
     }
+    // `ThisPc::new()` is supplied only by `RealApps::start`,
+    // in `real_apps.rs`; no other source file builds it.
+    let builders: Vec<String> = std::fs::read_dir(&dir)
+        .expect("the source folder")
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "rs"))
+        // Test files name the rule; only production code builds it.
+        .filter(|entry| !entry.file_name().to_string_lossy().ends_with("_tests.rs"))
+        .filter(|entry| {
+            std::fs::read_to_string(entry.path()).is_ok_and(|text| text.contains("ThisPc::new"))
+        })
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        builders,
+        ["real_apps.rs"],
+        "only RealApps::start may build the real Outside"
+    );
 }
 
 #[test]
@@ -712,8 +735,10 @@ fn real_apps_tick_but_uninstall_is_refused() {
     assert!(window.get_tray_mode());
     assert_eq!(
         window.get_review_run_label().as_str(),
-        "Uninstalling arrives in the next phase"
+        "Uninstalling is not switched on yet"
     );
+    assert!(!window.get_review_run_enabled());
+    assert!(!window.get_review_restore_point_shown());
     assert_eq!(
         window.get_uninstall_items().row_count(),
         0,

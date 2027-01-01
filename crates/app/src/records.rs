@@ -40,7 +40,10 @@ pub fn entry_from_app(app: &App) -> Entry {
         installed: installed_text(app.install_date.as_known().copied()),
         source: source_of(app.source, app.not_registered),
         locked: app.protected,
-        tickable: !app.protected,
+        // Scoop and Chocolatey cannot be removed yet, so they
+        // cannot be ticked: `List` skips a non-tickable row in
+        // select-all, invert and ranges, and `set_selected`.
+        tickable: !app.protected && !matches!(app.source, AppSource::Scoop | AppSource::Chocolatey),
         quiet: quiet_of(app),
         // Updates and system components are both hidden until
         // the system filter is on, so both are system-filter rows.
@@ -200,6 +203,14 @@ fn folder_of(live: Option<&App>, cached: Option<&CachedApp>) -> SharedString {
 }
 
 fn removal_of(live: Option<&App>, cached: Option<&CachedApp>) -> SharedString {
+    if let Some(app) = live
+        && matches!(app.source, AppSource::Scoop | AppSource::Chocolatey)
+    {
+        return "UpkeepMe can't remove this kind of app yet".into();
+    }
+    if cached.is_some_and(|row| matches!(row.source, AppSource::Scoop | AppSource::Chocolatey)) {
+        return "UpkeepMe can't remove this kind of app yet".into();
+    }
     if cached.is_some() {
         return "Uninstalling arrives in the next phase".into();
     }
@@ -407,5 +418,21 @@ mod tests {
         let entry = entry_from_app(&app);
         assert!(entry.locked);
         assert!(!entry.tickable);
+    }
+
+    #[test]
+    fn scoop_and_chocolatey_are_not_tickable_and_say_they_cannot_be_removed() {
+        for source in [AppSource::Scoop, AppSource::Chocolatey] {
+            let app = App::from_source(source, "Acme", KnownOrUnknown::known("Acme".to_owned()));
+            let entry = entry_from_app(&app);
+            assert!(!entry.tickable, "{source:?}");
+            let record = record(&entry, Some(&app), None, None, false, 0);
+            assert!(!record.enabled, "{source:?}");
+            assert_eq!(
+                record.removal.as_str(),
+                "UpkeepMe can't remove this kind of app yet",
+                "{source:?}"
+            );
+        }
     }
 }

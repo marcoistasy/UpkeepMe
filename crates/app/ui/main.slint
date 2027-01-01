@@ -135,6 +135,10 @@ export component MainWindow inherits Shell {
     in property <string> review-permanent-total: "";
     in property <string> review-permanent-note: "Apps rebuild these when they need them";
     in property <string> review-run-label: "";
+    in property <bool> review-checking: false;
+    in property <string> review-admin-note: "";
+    in property <bool> review-restore-point-shown: true;
+    in property <bool> review-run-enabled: true;
     in-out property <bool> review-shown: false;
     in-out property <bool> review-restore-point: false;
     callback review-requested();
@@ -428,6 +432,10 @@ export component MainWindow inherits Shell {
             permanent-note: root.review-permanent-note;
             run-label: root.review-run-label;
             restore-point <=> root.review-restore-point;
+            review-checking: root.review-checking;
+            review-admin-note: root.review-admin-note;
+            review-restore-point-shown: root.review-restore-point-shown;
+            review-run-enabled: root.review-run-enabled;
             review-shown: root.review-shown;
             run-items: root.run-items;
             run-status: root.run-status;

@@ -180,6 +180,14 @@ export component ReviewSheet inherits SheetPanel {
     in property <string> permanent-note: "Apps rebuild these when they need them";
     in property <string> run-label: "";
     in-out property <bool> restore-point: false;
+    // Real apps (step 4g, part 1): the sheet is checking while the
+    // worker thread reviews, and Run and the restore point stay off
+    // until uninstalling is switched on. Defaults keep the demo
+    // sheet exactly as it was.
+    in property <bool> checking: false;
+    in property <string> admin-note: "";
+    in property <bool> restore-point-shown: true;
+    in property <bool> run-enabled: true;
 
     callback remove-requested(int);
     callback back-requested();
@@ -203,6 +211,24 @@ export component ReviewSheet inherits SheetPanel {
             }
 
             Label { text: root.total-size; role: 3; right-aligned: true; }
+        }
+
+        if root.checking : HorizontalLayout {
+            padding-left: Theme.content-padding;
+            padding-right: Theme.content-padding;
+            padding-top: Theme.space-8;
+            padding-bottom: Theme.space-8;
+
+            Label { text: "Checking…"; role: 1; label-color: Theme.muted; }
+        }
+
+        if root.admin-note != "" : HorizontalLayout {
+            padding-left: Theme.content-padding;
+            padding-right: Theme.content-padding;
+            padding-top: Theme.space-8;
+            padding-bottom: Theme.space-8;
+
+            Label { text: root.admin-note; role: 1; label-color: Theme.muted; horizontal-stretch: 1; overflow: TextOverflow.elide; }
         }
 
         ScrollView {
@@ -253,19 +279,24 @@ export component ReviewSheet inherits SheetPanel {
         }
 
         SheetFooter {
-            VerticalLayout {
+            if root.restore-point-shown : HorizontalLayout {
                 alignment: LayoutAlignment.center;
+                spacing: Theme.space-8;
 
-                Switch {
-                    label: "Create a restore point first";
-                    checked <=> root.restore-point;
+                VerticalLayout {
+                    alignment: LayoutAlignment.center;
+
+                    Switch {
+                        label: "Create a restore point first";
+                        checked <=> root.restore-point;
+                    }
                 }
+
+                Label { text: "Create a restore point first"; }
             }
 
-            Label { text: "Create a restore point first"; }
-
-            Label {
-                text: root.narrow ? "" : "Windows will ask for permission once.";
+            if root.restore-point-shown && !root.narrow : Label {
+                text: "Windows will ask for permission once.";
                 role: 1;
                 label-color: Theme.muted;
                 horizontal-stretch: 1;
@@ -280,7 +311,7 @@ export component ReviewSheet inherits SheetPanel {
             Button {
                 text: root.run-label;
                 primary: true;
-                enabled: root.count > 0;
+                enabled: root.run-enabled && root.count > 0;
                 clicked => { root.run-requested(); }
             }
         }

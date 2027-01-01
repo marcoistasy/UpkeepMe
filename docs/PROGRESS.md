@@ -42,6 +42,53 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Step 4g, part 1: the real Review sheet
+
+New `crates/app/src/real_review.rs` (425 lines; the
+logic is not in `real_apps.rs`). Opening Review snapshots
+the ticked live apps and the scan generation, shows
+"Checking…", and a worker thread calls the factory and
+`Approved::review(app, Style::Quiet, false, outside)` for
+each. The factory is
+`Arc<dyn Fn(isize) -> Box<dyn Outside> + Send + Sync>`,
+supplied only by `RealApps::start` (the real one makes
+`ThisPc::new()`); tests pass a pretend one, and
+`real_review.rs` never names `ThisPc`. The answer is
+delivered through `invoke_from_event_loop` and dropped
+when the generation or the ticked set has changed.
+Approved apps are shown in `put_in_order` order with
+their `how()` wording and "Needs administrator rights"
+when `needs_administrator()`; each `Approved` is kept
+for part 2. Unapproved apps stay on the sheet with
+plain words for every `NotApproved` and `NoLaunch`
+value (no catch-all arm), and are not in the run.
+Totals count approved apps only; an unknown size is
+left out and said to be unknown, never counted as
+zero. The administrator line is said once on the sheet
+when any approved app needs it. Removing an item
+unticks its app. Scoop and Chocolatey are not
+tickable (select-all, invert and ranges skip them)
+and their details say "UpkeepMe can't remove this
+kind of app yet". The restore-point option is hidden
+for real apps and Run is disabled, labelled
+"Uninstalling is not switched on yet", and does
+nothing. Nothing is uninstalled in this part.
+
+Tests: 10 new pretend-`Outside` tests in
+`real_review_tests.rs` (every reason's words, a late
+answer dropped, removing an item, the administrator
+line, Run doing nothing, Scoop/Chocolatey, totals),
+plus a records test for Scoop/Chocolatey. The demo
+test was extended to cover `real_review.rs` and to
+prove only `real_apps.rs` builds `ThisPc::new()`.
+Demo defaults are unchanged (new Slint properties
+default to the old behaviour); light and dark
+`slint-viewer` screenshots of the sheet were checked
+in a temp folder, not committed. `scripts/ci.ps1`
+with no switches passed: app 140, apps 266 passed
+(7 ignored), platform 138 passed (6 ignored), safety
+202, upkeepme-core 90.
+
 ## Step 3i: outside check of the review
 
 1. The one failed `scripts/ci.ps1` run was the test's

@@ -1,0 +1,425 @@
+//! The real Review sheet (step 4g, part 1): checking the ticked
+//! live apps and showing what would happen. Nothing is
+//! uninstalled here; the Run button stays off.
+//!
+//! Opening Review hands the ticked live apps and the scan
+//! generation to a worker thread. Only that thread calls the
+//! factory, and only that thread calls
+//! `Approved::review(app, Style::Quiet, false, outside)`.
+//! The window shows "Checking…" until the answer comes back
+//! through `invoke_from_event_loop`, and the answer is dropped
+//! when the generation or the set of ticked live apps has
+//! changed meanwhile. Approved apps are shown in the order
+//! `put_in_order` gives, with their `Approved` kept for part
+//! 2; an app that is not approved stays on the sheet with the
+//! reason as its warning, but is not in the run.
+//!
+//! The factory is the only way an `Outside` is made. The real
+//! one, in `RealApps::start`, builds the real PC; tests pass
+//! a pretend one.
+
+use std::collections::{HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
+
+use apps::uninstall::command::{How, NoLaunch};
+use apps::uninstall::queue::put_in_order;
+use apps::uninstall::{Approved, NotApproved, Outside, Style};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::{ComponentHandle, ModelRc, VecModel, invoke_from_event_loop};
+use upkeepme_core::app::App;
+use upkeepme_core::demo::format_size;
+
+use crate::IconName;
+use crate::MainWindow;
+use crate::ReviewItem;
+use crate::real_apps::RealApps;
+
+/// Makes an `Outside`, given the window's handle (0 when it
+/// cannot be read). Called only on the worker thread.
+pub type OutsideFactory = Arc<dyn Fn(isize) -> Box<dyn Outside> + Send + Sync>;
+
+pub const RUN_LABEL: &str = "Uninstalling is not switched on yet";
+const ADMIN_NOTE: &str =
+    "Windows will ask for administrator rights. It may ask again for some apps.";
+
+pub struct RealReview {
+    apps: Arc<RealApps>,
+    factory: OutsideFactory,
+    state: Mutex<ReviewState>,
+    /// Answers queued when no event loop is running (headless
+    /// tests). The UI thread drains them with the freshness
+    /// check, as the event loop would.
+    pending: Mutex<VecDeque<Delivery>>,
+}
+
+struct ReviewState {
+    items: Vec<Held>,
+    checking: bool,
+}
+
+#[derive(Clone)]
+struct Held {
+    app: App,
+    approved: Option<Approved>,
+    /// Plain words for an app that was not approved. Empty
+    /// when the app was approved.
+    reason: String,
+}
+
+#[derive(Clone)]
+struct Delivery {
+    generation: u64,
+    selected: Vec<String>,
+    results: Vec<(App, Result<Approved, NotApproved>)>,
+}
+
+impl RealReview {
+    pub fn new(apps: Arc<RealApps>, factory: OutsideFactory) -> Arc<Self> {
+        Arc::new(Self {
+            apps,
+            factory,
+            state: Mutex::new(ReviewState {
+                items: Vec::new(),
+                checking: false,
+            }),
+            pending: Mutex::new(VecDeque::new()),
+        })
+    }
+
+    /// Opens the sheet and checks the ticked live apps on a
+    /// worker thread. The sheet shows "Checking…" until the
+    /// answer is delivered.
+    pub fn open(self: &Arc<Self>, window: &MainWindow) {
+        let (generation, apps) = self.apps.ticked_live();
+        if apps.is_empty() {
+            // Nothing live to check: keep the sheet open with
+            // no rows, rather than waiting on a worker.
+            self.push_empty(window);
+            return;
+        }
+        {
+            let mut state = lock(&self.state);
+            state.items = Vec::new();
+            state.checking = true;
+        }
+        window.set_uninstall_items(ModelRc::new(VecModel::default()));
+        window.set_review_total("".into());
+        window.set_review_uninstall_total("".into());
+        window.set_review_admin_note("".into());
+        window.set_review_run_label(RUN_LABEL.into());
+        window.set_review_run_enabled(false);
+        window.set_review_restore_point_shown(false);
+        window.set_review_checking(true);
+        window.set_review_shown(true);
+        window.set_tray_list_shown(false);
+
+        let review = Arc::clone(self);
+        let factory = Arc::clone(&self.factory);
+        let weak = self.apps.window_weak();
+        let window_id = window_id(window);
+        std::thread::spawn(move || {
+            // The factory, and every review, runs here, on the
+            // worker thread, never the window's.
+            let outside = factory(window_id);
+            let results: Vec<(App, Result<Approved, NotApproved>)> = apps
+                .iter()
+                .map(|app| {
+                    (
+                        app.clone(),
+                        Approved::review(app, Style::Quiet, false, outside.as_ref()),
+                    )
+                })
+                .collect();
+            let selected: Vec<String> = apps.iter().map(|app| app.id.clone()).collect();
+            let delivery = Delivery {
+                generation,
+                selected,
+                results,
+            };
+            let deliver_review = Arc::clone(&review);
+            let queued = delivery.clone();
+            let deliver = move || {
+                if let Some(window) = weak.upgrade() {
+                    deliver_review.deliver(&window, delivery);
+                }
+            };
+            if invoke_from_event_loop(deliver).is_err() {
+                // No event loop is running (headless tests).
+                // Queue it; `apply_pending` drains it with the
+                // same freshness check.
+                lock(&review.pending).push_back(queued);
+            }
+        });
+    }
+
+    /// Removes one sheet item and unticks its app. The run
+    /// keeps the other approved apps; the sheet is re-pushed
+    /// from what is left, without checking again.
+    pub fn remove(&self, window: &MainWindow, id: i32) {
+        let app_id = {
+            let mut state = lock(&self.state);
+            if state.checking {
+                return;
+            }
+            let Some(index) = usize::try_from(id)
+                .ok()
+                .filter(|index| state.items.get(*index).is_some())
+            else {
+                return;
+            };
+            state.items.remove(index).app.id
+        };
+        self.apps.untick(window, &app_id);
+        self.push(window);
+    }
+
+    /// Part 1 never runs anything. The button is disabled
+    /// and this does nothing, so there is no path from the
+    /// sheet to an uninstaller.
+    pub fn run(&self, _window: &MainWindow) {}
+
+    /// Drains answers queued by the no-event-loop fallback,
+    /// applying each with the freshness check. Only the
+    /// headless tests call this.
+    #[cfg(test)]
+    pub fn apply_pending(&self, window: &MainWindow) {
+        let deliveries: VecDeque<Delivery> = {
+            let mut pending = lock(&self.pending);
+            std::mem::take(&mut *pending)
+        };
+        for delivery in deliveries {
+            self.deliver(window, delivery);
+        }
+    }
+
+    /// The UI-thread delivery: drop a late answer, else build
+    /// the sheet from it.
+    fn deliver(&self, window: &MainWindow, delivery: Delivery) {
+        if !self.is_fresh(&delivery) {
+            lock(&self.state).checking = false;
+            self.push(window);
+            return;
+        }
+        let mut approved: Vec<(App, Approved)> = Vec::new();
+        let mut unapproved: Vec<(App, NotApproved)> = Vec::new();
+        for (app, result) in delivery.results {
+            match result {
+                Ok(approved_app) => approved.push((app, approved_app)),
+                Err(reason) => unapproved.push((app, reason)),
+            }
+        }
+        // The approved apps in run order; the unapproved stay
+        // after them, in the order they were ticked.
+        put_in_order(&mut approved);
+        let mut items: Vec<Held> = approved
+            .into_iter()
+            .map(|(app, approved)| Held {
+                app,
+                approved: Some(approved),
+                reason: String::new(),
+            })
+            .collect();
+        items.extend(unapproved.into_iter().map(|(app, reason)| Held {
+            app,
+            approved: None,
+            reason: reason_text(&reason),
+        }));
+        {
+            let mut state = lock(&self.state);
+            state.items = items;
+            state.checking = false;
+        }
+        self.push(window);
+    }
+
+    fn is_fresh(&self, delivery: &Delivery) -> bool {
+        let (generation, current) = self.apps.ticked_live();
+        generation == delivery.generation
+            && current
+                .iter()
+                .map(|app| app.id.as_str())
+                .collect::<HashSet<_>>()
+                == delivery.selected.iter().map(String::as_str).collect()
+    }
+
+    fn push_empty(&self, window: &MainWindow) {
+        {
+            let mut state = lock(&self.state);
+            state.items = Vec::new();
+            state.checking = false;
+        }
+        window.set_uninstall_items(ModelRc::new(VecModel::default()));
+        window.set_review_total("".into());
+        window.set_review_uninstall_total("".into());
+        window.set_review_admin_note("".into());
+        window.set_review_run_label(RUN_LABEL.into());
+        window.set_review_run_enabled(false);
+        window.set_review_restore_point_shown(false);
+        window.set_review_checking(false);
+        window.set_review_shown(true);
+        window.set_tray_list_shown(false);
+    }
+
+    /// Pushes the sheet from the kept items. Totals count
+    /// approved apps only; an unknown size is left out of the
+    /// sum and said to be unknown, never counted as zero.
+    fn push(&self, window: &MainWindow) {
+        let items = {
+            let state = lock(&self.state);
+            state.items.clone()
+        };
+        let rows: Vec<ReviewItem> = items
+            .iter()
+            .enumerate()
+            .map(|(index, held)| ReviewItem {
+                name: display_name(&held.app).into(),
+                size: size_text(&held.app).into(),
+                method: match &held.approved {
+                    Some(approved) => method_text(approved.how()).into(),
+                    None => String::new().into(),
+                },
+                warning: match &held.approved {
+                    Some(approved) if approved.needs_administrator() => {
+                        "Needs administrator rights".into()
+                    }
+                    Some(_) => String::new().into(),
+                    None => held.reason.clone().into(),
+                },
+                icon_letter: display_name(&held.app)
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_string()
+                    .into(),
+                app: true,
+                icon: IconName::None,
+                id: index as i32,
+            })
+            .collect();
+        let total = approved_total(&items);
+        let any_admin = items.iter().any(|held| {
+            held.approved
+                .as_ref()
+                .is_some_and(|approved| approved.needs_administrator())
+        });
+        window.set_uninstall_items(ModelRc::new(VecModel::from(rows)));
+        window.set_recycle_items(ModelRc::new(VecModel::default()));
+        window.set_holding_items(ModelRc::new(VecModel::default()));
+        window.set_permanent_items(ModelRc::new(VecModel::default()));
+        window.set_review_total(total.clone().into());
+        window.set_review_uninstall_total(total.into());
+        window.set_review_recycle_total("".into());
+        window.set_review_holding_total("".into());
+        window.set_review_permanent_total("".into());
+        window.set_review_admin_note(if any_admin { ADMIN_NOTE } else { "" }.into());
+        window.set_review_run_label(RUN_LABEL.into());
+        window.set_review_run_enabled(false);
+        window.set_review_restore_point_shown(false);
+        window.set_review_checking(lock(&self.state).checking);
+    }
+}
+
+fn approved_total(items: &[Held]) -> String {
+    let mut bytes = 0_u64;
+    let mut known = 0_usize;
+    let mut unknown = 0_usize;
+    for held in items {
+        if held.approved.is_none() {
+            continue;
+        }
+        match held.app.size.as_known() {
+            Some(size) => {
+                bytes += size.bytes;
+                known += 1;
+            }
+            None => unknown += 1,
+        }
+    }
+    if known == 0 && unknown == 0 {
+        return String::new();
+    }
+    if known == 0 {
+        "Size unknown".to_owned()
+    } else if unknown > 0 {
+        format!("{} (total incomplete)", format_size(bytes))
+    } else {
+        format_size(bytes)
+    }
+}
+
+fn display_name(app: &App) -> String {
+    app.name
+        .as_known()
+        .cloned()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| app.id.clone())
+}
+
+fn size_text(app: &App) -> String {
+    match app.size.as_known() {
+        Some(size) => format_size(size.bytes),
+        None => "Unknown".to_owned(),
+    }
+}
+
+/// The words for how an approved app will go.
+pub fn method_text(how: How) -> &'static str {
+    match how {
+        How::Quietly => "Quietly",
+        How::OwnWindow => "Opens its own window",
+        How::HandledBySteam => "Handled by Steam",
+    }
+}
+
+/// Plain words for every reason an app was not approved.
+/// Every variant is named; there is no catch-all.
+pub fn reason_text(reason: &NotApproved) -> String {
+    match reason {
+        NotApproved::Locked => "This app is locked. Unlock it from its details first.".to_owned(),
+        NotApproved::NeverUnlocks => {
+            "This app can never be unlocked, so UpkeepMe can't remove it.".to_owned()
+        }
+        NotApproved::NoEntry => {
+            "UpkeepMe can't find this app's uninstall entry, so it can't remove it.".to_owned()
+        }
+        NotApproved::NotSupportedYet => "UpkeepMe can't remove this kind of app yet".to_owned(),
+        NotApproved::Gone => "This app is no longer on this PC.".to_owned(),
+        NotApproved::Unreadable(reason) => {
+            format!("UpkeepMe couldn't read this app's entry: {reason}.")
+        }
+        NotApproved::NoLaunch(no_launch) => no_launch_text(no_launch),
+    }
+}
+
+/// Plain words for every way a command cannot be launched.
+/// Every variant is named; there is no catch-all.
+pub fn no_launch_text(no_launch: &NoLaunch) -> String {
+    match no_launch {
+        NoLaunch::NoCommand => {
+            "This app has no uninstall command, so UpkeepMe can't remove it.".to_owned()
+        }
+        NoLaunch::ProgramMissing { .. } => {
+            "Its uninstall program is not there, so UpkeepMe can't remove it.".to_owned()
+        }
+        NoLaunch::Refused { reason, .. } => {
+            format!("This uninstall command can't be started safely: {reason}.")
+        }
+    }
+}
+
+fn window_id(window: &MainWindow) -> isize {
+    let handle = window.window().window_handle();
+    let Ok(raw) = handle.window_handle() else {
+        return 0;
+    };
+    match raw.as_raw() {
+        RawWindowHandle::Win32(win32) => win32.hwnd.get(),
+        _ => 0,
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}

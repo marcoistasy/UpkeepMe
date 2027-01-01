@@ -32,6 +32,10 @@ export component Overlays {
     in property <string> permanent-note;
     in property <string> run-label;
     in-out property <bool> restore-point;
+    in property <bool> review-checking: false;
+    in property <string> review-admin-note: "";
+    in property <bool> review-restore-point-shown: true;
+    in property <bool> review-run-enabled: true;
     in property <bool> review-shown;
 
     in property <[RunItem]> run-items;
@@ -142,6 +146,10 @@ export component Overlays {
             permanent-note: root.permanent-note;
             run-label: root.run-label;
             restore-point <=> root.restore-point;
+            checking: root.review-checking;
+            admin-note: root.review-admin-note;
+            restore-point-shown: root.review-restore-point-shown;
+            run-enabled: root.review-run-enabled;
             remove-requested(id) => { root.remove-requested(id); }
             back-requested => { root.close-requested(Layer.review); }
             run-requested => { root.run-requested(); }

@@ -22,6 +22,9 @@ mod keyboard_tests;
 #[cfg(test)]
 mod page_tests;
 mod real_apps;
+mod real_review;
+#[cfg(test)]
+mod real_review_tests;
 #[cfg(test)]
 mod real_steady_tests;
 #[cfg(test)]

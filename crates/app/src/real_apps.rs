@@ -44,6 +44,7 @@ use crate::AppRecord;
 use crate::MainWindow;
 use crate::apps_model::{Filters, List};
 use crate::export::{self, DialogOutcome, ExportFormat, SaveDialog};
+use crate::real_review::OutsideFactory;
 use crate::records::{entry_from_app, entry_from_cached, pixels_from, record};
 
 pub struct RealApps {
@@ -51,6 +52,10 @@ pub struct RealApps {
     window: slint::Weak<MainWindow>,
     dialog: Arc<dyn SaveDialog>,
     state: Mutex<AppsState>,
+    /// The Review sheet (step 4g, part 1), when a factory was
+    /// supplied. `None` for the test constructors that build
+    /// no factory; the sheet then keeps its old behaviour.
+    review: Mutex<Option<Arc<crate::real_review::RealReview>>>,
     /// Updates the sink queued when no event loop is running
     /// (headless tests). The UI thread drains them with the
     /// generation check, as the event loop would.
@@ -92,14 +97,25 @@ struct AppsState {
 
 impl RealApps {
     /// Builds the engine that reads this PC and starts the
-    /// first scan. Only ever called without `--demo`.
+    /// first scan. Only ever called without `--demo`. This
+    /// is the only place that supplies the real Review
+    /// factory: the one that makes `ThisPc::new()`.
     pub fn start(window: &MainWindow) -> Arc<Self> {
-        Self::with_engine(window, ScanEngine::for_this_pc())
+        let factory: OutsideFactory = Arc::new(|_window: isize| {
+            Box::new(apps::uninstall::real::ThisPc::new()) as Box<dyn apps::uninstall::Outside>
+        });
+        Self::with_engine_and_dialog_and_factory(
+            window,
+            ScanEngine::for_this_pc(),
+            export::default_dialog(),
+            Some(factory),
+        )
     }
 
     /// Builds the real page over an engine with fake inputs,
     /// for tests. The engine and the wiring are the same
     /// ones the app uses; only the inputs are invented.
+    #[cfg(test)]
     pub fn with_engine(window: &MainWindow, engine: ScanEngine) -> Arc<Self> {
         Self::with_engine_and_dialog(window, engine, export::default_dialog())
     }
@@ -107,10 +123,23 @@ impl RealApps {
     /// Builds the real page with a dialog of the caller's
     /// choosing, for export tests. The dialog never opens a
     /// real prompt in tests.
+    #[cfg(test)]
     pub fn with_engine_and_dialog(
         window: &MainWindow,
         engine: ScanEngine,
         dialog: Arc<dyn SaveDialog>,
+    ) -> Arc<Self> {
+        Self::with_engine_and_dialog_and_factory(window, engine, dialog, None)
+    }
+
+    /// Builds the real page with a Review factory of the
+    /// caller's choosing, for Review tests. The factory is
+    /// called only on the Review worker thread.
+    pub fn with_engine_and_dialog_and_factory(
+        window: &MainWindow,
+        engine: ScanEngine,
+        dialog: Arc<dyn SaveDialog>,
+        factory: Option<OutsideFactory>,
     ) -> Arc<Self> {
         // One model, installed once, updated in place. `VecModel`
         // is not `Send`, so it lives in the window and `refresh`
@@ -134,10 +163,49 @@ impl RealApps {
                 outcome: None,
                 seen: false,
             }),
+            review: Mutex::new(None),
             pending: Mutex::new(VecDeque::new()),
         });
+        if let Some(factory) = factory {
+            let review = crate::real_review::RealReview::new(Arc::clone(&apps), factory);
+            *lock(&apps.review) = Some(review);
+        }
         apps.start_scan();
         apps
+    }
+
+    /// The Review sheet, when a factory was supplied.
+    pub(crate) fn review(&self) -> Option<Arc<crate::real_review::RealReview>> {
+        lock(&self.review).clone()
+    }
+
+    pub(crate) fn window_weak(&self) -> slint::Weak<MainWindow> {
+        self.window.clone()
+    }
+
+    /// The ticked live apps, with the generation they belong
+    /// to. Saved and previous-scan rows are not live, so they
+    /// are never checked by the Review sheet.
+    pub(crate) fn ticked_live(&self) -> (u64, Vec<App>) {
+        let state = lock(&self.state);
+        let selected: std::collections::HashSet<&str> = state.list.selected_ids().collect();
+        let apps: Vec<App> = state
+            .live
+            .iter()
+            .filter(|app| selected.contains(app.id.as_str()))
+            .cloned()
+            .collect();
+        (self.engine.generation(), apps)
+    }
+
+    /// Unticks one app by ID, refreshing the page and tray.
+    pub(crate) fn untick(&self, window: &MainWindow, id: &str) {
+        {
+            let mut state = lock(&self.state);
+            state.list.set_selected(id, false);
+        }
+        self.refresh(window, false);
+        self.push_tray(window);
     }
 
     fn start_scan(self: &Arc<Self>) {
@@ -518,12 +586,17 @@ impl RealApps {
     }
 
     /// The tray counts real apps, but a run never starts: the
-    /// Review button says so, and `review_run` refuses.
+    /// Review button says so and stays disabled, the restore
+    /// point is hidden, and `review_run` refuses. The Review
+    /// sheet itself re-pushes its own totals and label when
+    /// it is checked.
     pub fn push_tray(&self, window: &MainWindow) {
         let state = lock(&self.state);
         let count = state.list.selected_count();
         let size = selected_total_text(&state);
         drop(state);
+        window.set_review_run_enabled(false);
+        window.set_review_restore_point_shown(false);
         if count == 0 {
             window.set_tray_mode(false);
             window.set_uninstall_items(ModelRc::new(VecModel::default()));
@@ -539,7 +612,7 @@ impl RealApps {
             window.set_tray_mode(true);
             window.set_review_uninstall_total(size.clone().into());
             window.set_review_total(size.into());
-            window.set_review_run_label("Uninstalling arrives in the next phase".into());
+            window.set_review_run_label(crate::real_review::RUN_LABEL.into());
         }
     }
 
@@ -586,9 +659,9 @@ impl RealApps {
 
 /// Connects the real Apps page to the window, the way
 /// `demo::wire_apps` does for the demo. Ticking pushes the
-/// tray; Review opens with the "uninstalling arrives next
-/// phase" label and its Run button refuses, so no path leads
-/// from a real app to a run.
+/// tray; Review goes to `real_review` when a factory was
+/// supplied, and otherwise opens with Run refusing, so no
+/// path leads from a real app to a run.
 pub fn wire(window: &MainWindow, apps: Arc<RealApps>) {
     macro_rules! on {
         ($event:ident, |$a:ident, $w:ident $(, $argument:ident)*| $body:expr) => {{
@@ -635,18 +708,30 @@ pub fn wire(window: &MainWindow, apps: Arc<RealApps>) {
     on!(on_clear_requested, |a, w| a.on_clear(w));
     on!(on_lock_requested, |a, w, at| a.on_lock(at, w));
     on!(on_review_requested, |a, w| {
-        if w.get_tray_mode() {
+        if let Some(review) = a.review() {
+            if w.get_tray_mode() {
+                review.open(w);
+            }
+        } else if w.get_tray_mode() {
             a.push_tray(w);
             w.set_review_shown(true);
             w.set_tray_list_shown(false);
         }
     });
-    on!(on_review_run_requested, |a, w| a.review_run(w));
+    on!(on_review_run_requested, |a, w| {
+        if let Some(review) = a.review() {
+            review.run(w);
+        } else {
+            a.review_run(w);
+        }
+    });
     on!(on_tray_cleared, |a, w| a.clear_ticks(w));
-    on!(on_remove_review_item, |a, w, _id| {
-        // Review rows for real apps are never listed, so
-        // there is nothing to untick here.
-        a.push_tray(w);
+    on!(on_remove_review_item, |a, w, id| {
+        if let Some(review) = a.review() {
+            review.remove(w, id);
+        } else {
+            a.push_tray(w);
+        }
     });
 }
 
