@@ -1017,3 +1017,57 @@ fn a_review_answer_that_arrives_after_the_sheet_is_closed_is_dropped() {
     );
     assert_eq!(review_items(&window).len(), 0);
 }
+
+#[test]
+fn a_new_scan_while_review_is_checking_drops_the_old_answer() {
+    let gate = Arc::new(Door::default());
+    let pc = Arc::new(
+        FakePc::new()
+            .with_command("a", r"C:\a\un.exe /S")
+            .with_gate(Arc::clone(&gate)),
+    );
+    let (window, real, review) = start_review(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Arc::clone(&pc),
+    );
+    wait_rows(&window, &real, 1);
+    tick(&window, "Alpha");
+    window.invoke_review_requested();
+    for _ in 0..4000 {
+        if pc.reads() >= 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(pc.reads(), 1, "the worker is held behind the gate");
+    let generation_before = real.scan_generation();
+    real.rescan(&window);
+    assert!(
+        real.scan_generation() > generation_before,
+        "the rescan started"
+    );
+    // Untick while the old check is still held: the ticked set
+    // the answer was checked for no longer stands.
+    tick(&window, "Alpha");
+    assert_eq!(
+        window.get_selected_count(),
+        0,
+        "Alpha is unticked before the old answer arrives"
+    );
+    gate.open();
+    wait_review(
+        &window,
+        &real,
+        &review,
+        "the old answer to be dropped",
+        |window| !window.get_review_checking(),
+    );
+    assert!(
+        review_items(&window).is_empty(),
+        "the stale answer did not rebuild the sheet"
+    );
+    assert!(
+        !window.get_review_run_enabled(),
+        "Run stays off with no checked apps"
+    );
+}
