@@ -204,7 +204,10 @@ fn a_long_or_odd_command_round_trips_through_the_helper_message() {
     assert_eq!(ToHelper::from_text(&text), Some(ToHelper::Run(run.clone())));
     // One character different is not the same message.
     let changed = text.replacen("xxx", "yyy", 1);
-    assert_ne!(ToHelper::from_text(&changed), Some(ToHelper::Run(run.clone())));
+    assert_ne!(
+        ToHelper::from_text(&changed),
+        Some(ToHelper::Run(run.clone()))
+    );
     // A key name over 255 characters is not a key at all.
     let mut long_key = request(ACME);
     long_key.target = MachineTarget::Entry {
