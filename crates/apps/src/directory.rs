@@ -305,10 +305,15 @@ pub fn first_level_diagnostics(
             if !path.is_dir() {
                 continue;
             }
-            if dirs_to_skip
-                .iter()
-                .any(|skip| path_is_at_or_below(&path.to_string_lossy(), skip))
-            {
+            let path_text = path.to_string_lossy().into_owned();
+            let long_text = if path_text.contains('~') {
+                long_spelling(path_text.clone())
+            } else {
+                path_text.clone()
+            };
+            if dirs_to_skip.iter().any(|skip| {
+                path_is_at_or_below(&path_text, skip) || path_is_at_or_below(&long_text, skip)
+            }) {
                 diagnostics.skipped_registered += 1;
             } else if is_system_folder(&path) {
                 diagnostics.skipped_system += 1;
@@ -333,11 +338,20 @@ fn skip_folders(registered: &[RegisteredAppLocation], roots: &[String]) -> Vec<S
         // Both spellings: the scan compares with whichever one
         // its root was given in, and `%TEMP%` can be short too.
         let long = long_spelling(candidate.clone());
+        let spellings = |path: &str| {
+            if path.contains('~') {
+                vec![path.to_owned(), long_spelling(path.to_owned())]
+            } else {
+                vec![path.to_owned()]
+            }
+        };
         for candidate in [candidate, long] {
             if !candidate.trim().is_empty()
-                && !roots
-                    .iter()
-                    .any(|root| path_is_at_or_below(root, &candidate))
+                && !roots.iter().any(|root| {
+                    spellings(root)
+                        .iter()
+                        .any(|root| path_is_at_or_below(root, &candidate))
+                })
                 && !out
                     .iter()
                     .any(|existing| existing.eq_ignore_ascii_case(&candidate))
@@ -443,9 +457,18 @@ fn scan_folder(
         return;
     }
     let path_text = dir.to_string_lossy().into_owned();
+    // The path is built from the root as given, which may
+    // hold short names anywhere in it (the user profile is
+    // often `MARCOI~1`), while the skip list holds the long
+    // spelling. Check both spellings of this folder too.
+    let long_text = if path_text.contains('~') {
+        long_spelling(path_text.clone())
+    } else {
+        path_text.clone()
+    };
     if dirs_to_skip
         .iter()
-        .any(|skip| path_is_at_or_below(&path_text, skip))
+        .any(|skip| path_is_at_or_below(&path_text, skip) || path_is_at_or_below(&long_text, skip))
         || is_system_folder(dir)
     {
         return;

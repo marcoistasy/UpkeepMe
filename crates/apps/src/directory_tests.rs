@@ -547,6 +547,118 @@ fn unregistered_apps_merge_last_into_a_registered_app() {
 }
 
 #[test]
+fn a_junction_that_points_at_its_own_parent_is_not_entered() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Acme\acme.exe");
+    tree.dir(r"PF\Vendor");
+    // PF\Loop points back at PF itself, and
+    // PF\Vendor\Loop points back at PF\Vendor.
+    make_junction(&tree.path(r"PF\Loop"), &tree.path("PF"));
+    make_junction(&tree.path(r"PF\Vendor\Loop"), &tree.path(r"PF\Vendor"));
+    let result = scan_directories(&[tree.path("PF")], &[], &never_cancel());
+    assert_eq!(names(&result), vec!["Acme".to_owned()]);
+    assert!(result.problems.is_empty());
+}
+
+#[test]
+fn a_registered_app_written_with_a_short_name_is_skipped() {
+    let tree = TempTree::new();
+    // A long-named root, so its short spelling exists.
+    let long_root = tree.dir("LongNamed Directory With Spaces");
+    let parent = long_root
+        .rfind('\\')
+        .map_or(long_root.clone(), |i| long_root[..=i].to_owned());
+    let short_root = format!("{parent}LONGNA~1");
+    if !std::path::Path::new(&short_root).exists() {
+        eprintln!("SKIPPED: volume does not create 8.3 short names");
+        return;
+    }
+    tree.exe(r"LongNamed Directory With Spaces\Acme\acme.exe");
+    tree.exe(r"LongNamed Directory With Spaces\Other\other.exe");
+    // The scan root is given in its long spelling, the
+    // registered app in its short spelling.
+    let short_acme = format!("{short_root}\\ACME");
+    let result = scan_directories(&[long_root], &[app_at(&short_acme)], &never_cancel());
+    assert_eq!(names(&result), vec!["Other".to_owned()]);
+}
+
+#[test]
+fn a_scan_root_written_with_a_short_name_still_skips() {
+    let tree = TempTree::new();
+    let long_root = tree.dir("LongNamed Directory With Spaces");
+    let parent = long_root
+        .rfind('\\')
+        .map_or(long_root.clone(), |i| long_root[..=i].to_owned());
+    let short_root = format!("{parent}LONGNA~1");
+    if !std::path::Path::new(&short_root).exists() {
+        eprintln!("SKIPPED: volume does not create 8.3 short names");
+        return;
+    }
+    tree.exe(r"LongNamed Directory With Spaces\Acme\acme.exe");
+    tree.exe(r"LongNamed Directory With Spaces\Other\other.exe");
+    // The scan root is given in its short spelling, the
+    // registered app in its long spelling: the child paths
+    // the scan builds are short, so the skip list must
+    // catch them in the short spelling too.
+    let long_acme = format!("{long_root}\\Acme");
+    let result = scan_directories(&[short_root], &[app_at(&long_acme)], &never_cancel());
+    assert_eq!(names(&result), vec!["Other".to_owned()]);
+}
+
+#[test]
+fn two_apps_installed_directly_on_the_drive_root_are_not_an_extra_root() {
+    // Two registered apps whose parent is C:\ itself must
+    // not make the whole drive a scan root (fake locations
+    // only: no real C:\ folder is scanned).
+    let registered = vec![app_at(r"C:\One"), app_at(r"C:\Two")];
+    let roots = directories_to_scan(&[], &registered, &[]);
+    assert!(
+        roots.is_empty(),
+        "the drive root is never a root: {roots:?}"
+    );
+}
+
+#[test]
+fn a_fixed_drive_root_that_cannot_be_read_is_skipped_quietly() {
+    let tree = TempTree::new();
+    tree.dir(r"Drive\Games");
+    let missing = tree.path(r"Missing");
+    let file_root = tree.file("not-a-folder.txt", "x");
+    let drives = vec![
+        platform::LogicalDrive {
+            root: missing,
+            kind: platform::DriveKind::Fixed,
+        },
+        platform::LogicalDrive {
+            root: file_root,
+            kind: platform::DriveKind::Fixed,
+        },
+        platform::LogicalDrive {
+            root: tree.path("Drive").to_owned(),
+            kind: platform::DriveKind::Fixed,
+        },
+    ];
+    let roots = directories_to_scan(&[], &[], &drives);
+    assert_eq!(roots, vec![tree.path(r"Drive\Games")]);
+}
+
+#[test]
+fn a_folder_with_a_right_to_left_name_is_listed() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\תיקייה\app.exe");
+    let result = scan_directories(&[tree.path("PF")], &[], &never_cancel());
+    assert_eq!(names(&result), vec!["תיקייה".to_owned()]);
+}
+
+#[test]
+fn an_uppercase_exe_extension_counts_as_a_program() {
+    let tree = TempTree::new();
+    tree.exe(r"PF\Upper\APP.EXE");
+    let result = scan_directories(&[tree.path("PF")], &[], &never_cancel());
+    assert_eq!(names(&result), vec!["Upper".to_owned()]);
+}
+
+#[test]
 fn a_root_inside_another_root_does_not_list_its_folders_twice() {
     let tree = TempTree::new();
     tree.exe(r"Programs\Vendor\Product\product.exe");
