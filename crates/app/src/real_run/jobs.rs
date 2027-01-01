@@ -1,0 +1,154 @@
+//! The run thread: jobs, the operation log and delivery back to the window.
+
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::Ordering;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use apps::uninstall::Approved;
+use apps::uninstall::queue::{Controls, Event, QueueEnd};
+use apps::uninstall::result::Outcome;
+use safety::{LogAction, OperationLog, OperationRecord, now_utc};
+use slint::invoke_from_event_loop;
+use upkeepme_core::app::App;
+
+use crate::real_review::display_name;
+use crate::{MainWindow, RunRowState, outcome_words};
+
+use super::lock;
+use super::{Delivery, Job, RealRun, RunFactory};
+
+pub(super) enum ThreadOutcome {
+    Completed { end: QueueEnd, log_lost: bool },
+}
+
+pub(super) fn run_jobs(
+    owner: &Arc<RealRun>,
+    weak: &slint::Weak<MainWindow>,
+    factory: RunFactory,
+    controls: Arc<Controls>,
+    generation: u64,
+    jobs: Vec<Job>,
+    window_id: isize,
+) -> ThreadOutcome {
+    let outside = factory(window_id);
+    let approved: Vec<Approved> = jobs.iter().map(|job| job.approved.clone()).collect();
+    let indices: Vec<usize> = jobs.iter().map(|job| job.index).collect();
+    // One log for the whole run, built here on the run's
+    // thread. `None` when no file can be named: then every
+    // record is lost, and Finished says so.
+    let log = if forced_no_log_file(owner) {
+        None
+    } else {
+        owner.log_path.clone().or_else(safety::operation_log_path)
+    };
+    let log = log
+        .map(|path| OperationLog::new(path, format!("run-{}-{}", run_stamp(), std::process::id())));
+    let end = apps::uninstall::queue::run(
+        &approved,
+        outside.as_ref(),
+        &controls,
+        &mut |queue_index, event| {
+            // Write first, as the app finishes, then tell the
+            // window. A failed write is ignored here: the
+            // outcome is already decided, and the lost count
+            // is reported on Finished.
+            if let Event::Finished(outcome) = &event
+                && let Some(job) = jobs.get(queue_index)
+                && let Some(log) = &log
+            {
+                let _ = log.append(&log_record(log.run_id(), &job.app, outcome));
+            }
+            if let Some(index) = indices.get(queue_index).copied() {
+                send(
+                    owner,
+                    weak,
+                    Delivery::Event {
+                        generation,
+                        index,
+                        event,
+                    },
+                );
+            }
+        },
+    );
+    ThreadOutcome::Completed {
+        end,
+        // No file named means nothing was written, which is
+        // a lost log, not a quiet one.
+        log_lost: log.is_none() || log.as_ref().is_some_and(|log| log.lost_records() > 0),
+    }
+}
+
+#[cfg(test)]
+fn forced_no_log_file(owner: &RealRun) -> bool {
+    owner.no_log_file.load(Ordering::SeqCst)
+}
+
+#[cfg(not(test))]
+fn forced_no_log_file(_owner: &RealRun) -> bool {
+    false
+}
+
+/// A `SystemTime` stamp for a run ID, in milliseconds.
+/// Zero when the clock will not say: the ID still names the
+/// process, and records do not depend on it.
+fn run_stamp() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_millis())
+}
+
+/// One log record for one finished app, from its outcome
+/// words. The path field holds the app's ID; the detail
+/// holds its name and words; the size is known or unknown;
+/// removed apps are 1 of 1, every other app 0 of 1.
+fn log_record(run_id: &str, app: &App, outcome: &Outcome) -> OperationRecord {
+    let words = outcome_words::words(outcome);
+    let removed = outcome.is_removed();
+    let detail = [display_name(app), words.word.clone(), words.detail.clone()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(": ");
+    OperationRecord::new(
+        now_utc(),
+        run_id,
+        log_action(outcome),
+        app.id.clone(),
+        app.size.as_known().map(|size| size.bytes),
+        usize::from(removed),
+        1,
+        detail,
+    )
+}
+
+/// Uninstalled when the app is gone, Failed for a failed
+/// row, Skipped for every other outcome.
+pub(crate) fn log_action(outcome: &Outcome) -> LogAction {
+    if outcome.is_removed() {
+        LogAction::Uninstalled
+    } else if outcome_words::words(outcome).state == RunRowState::Failed {
+        LogAction::Failed
+    } else {
+        LogAction::Skipped
+    }
+}
+
+pub(super) fn send(run: &Arc<RealRun>, weak: &slint::Weak<MainWindow>, delivery: Delivery) {
+    let deliver = {
+        let run = Arc::clone(run);
+        let weak = weak.clone();
+        let delivery = delivery.clone();
+        move || {
+            if let Some(window) = weak.upgrade() {
+                run.apply(&window, delivery);
+            }
+        }
+    };
+    if invoke_from_event_loop(deliver).is_err() {
+        // No event loop is running (headless tests). Queue it;
+        // `apply_pending` drains it in order.
+        lock(&run.pending).push_back(delivery);
+    }
+}

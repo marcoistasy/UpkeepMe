@@ -4,7 +4,7 @@
 
 ## How to review
 
-- Use a **new chat** for every part. The chat that wrote the code must not review it.
+- Use a new **subagent** for every part, one at a time. The chat or subagent that wrote the code must not review it.
 - Assume the code is wrong until a test proves otherwise. Do not trust comments or `docs/PROGRESS.md`.
 - Add no features. Never weaken a rule, and never change what an existing test expects. If a test looks wrong, stop and ask.
 - Never touch anything real on this PC.
