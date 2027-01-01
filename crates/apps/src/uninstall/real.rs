@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use upkeepme_core::app::RegistryKeyRef;
 
 use super::command::{Files, Launch, Registered};
-use super::one_app::{EntryRead, Family, Look, Outside, StartFailure};
+use super::one_app::{EntryRead, Family, FeatureRead, Look, Outside, PackageRead, StartFailure};
 use crate::registry_source::platform_key;
+use crate::store_source::package_from_raw;
 
 /// `ERROR_FILE_NOT_FOUND`, which the reader gives for a key that
 /// is not there.
@@ -86,6 +87,23 @@ impl Outside for ThisPc {
         read_result(platform::read_raw_uninstall_entry(&platform_key(key)))
     }
 
+    fn read_package(&self, full_name: &str) -> PackageRead {
+        match platform::look_up_store_package(full_name) {
+            Ok(found) => match found.package {
+                Some(package) => PackageRead::Present(Box::new(package_from_raw(&package))),
+                None => PackageRead::Gone { names: found.names },
+            },
+            Err(err) => PackageRead::Unreadable(err.to_string()),
+        }
+    }
+
+    fn read_feature(&self, name: &str) -> FeatureRead {
+        match platform::list_windows_features() {
+            Ok(features) => feature_state(name, &features),
+            Err(err) => FeatureRead::Unreadable(err.to_string()),
+        }
+    }
+
     fn files(&self) -> &dyn Files {
         &self.files
     }
@@ -103,6 +121,16 @@ impl Outside for ThisPc {
             Err(err) if err.code() == Some(platform::ELEVATION_REQUIRED) => {
                 Err(StartFailure::NeedsAdministrator)
             }
+            Err(err) => Err(StartFailure::Other {
+                reason: err.to_string(),
+                code: err.code(),
+            }),
+        }
+    }
+
+    fn remove_package(&self, full_name: &str) -> Result<Box<dyn Family>, StartFailure> {
+        match platform::start_store_removal(full_name) {
+            Ok(removal) => Ok(Box::new(RealRemoval(removal))),
             Err(err) => Err(StartFailure::Other {
                 reason: err.to_string(),
                 code: err.code(),
@@ -161,6 +189,38 @@ pub(crate) fn read_result(
         quiet: entry.quiet_uninstall_string,
         protected: entry.protected,
     })
+}
+
+/// A feature that Windows does not list is not known to be off.
+pub(crate) fn feature_state(
+    name: &str,
+    features: &[platform::WindowsFeatureRecord],
+) -> FeatureRead {
+    match features
+        .iter()
+        .find(|feature| feature.feature_name.eq_ignore_ascii_case(name))
+    {
+        Some(feature) if feature.enabled => FeatureRead::On,
+        Some(_) => FeatureRead::Off,
+        None => FeatureRead::Unreadable(format!("Windows does not list the feature {name}")),
+    }
+}
+
+struct RealRemoval(platform::StoreRemoval);
+
+impl Family for RealRemoval {
+    fn look(&mut self) -> Result<Look, String> {
+        let code = self.0.code();
+        Ok(Look {
+            running: usize::from(code.is_none()),
+            exit_code: code,
+            used: None,
+        })
+    }
+
+    fn end(&mut self) -> Result<(), String> {
+        Err("Windows is removing this package and cannot be stopped".to_owned())
+    }
 }
 
 struct RealFamily {

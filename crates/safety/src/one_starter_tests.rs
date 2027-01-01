@@ -78,3 +78,23 @@ fn only_the_uninstall_runner_asks_for_a_program_to_be_started() {
         ]
     );
 }
+
+#[test]
+fn only_one_file_removes_a_store_package() {
+    assert_eq!(
+        files_with(&["RemovePackage", "DeprovisionPackage", "Remove-Appx"])
+            .into_iter()
+            // The name of a choice, not a call.
+            .filter(|file| !file.starts_with("apps/src/uninstall/"))
+            .collect::<Vec<_>>(),
+        ["platform/src/store_removal.rs"]
+    );
+    assert_eq!(
+        files_with(&["start_store_removal"]),
+        [
+            "apps/src/uninstall/real.rs",
+            "platform/src/lib.rs",
+            "platform/src/store_removal.rs",
+        ]
+    );
+}

@@ -17,6 +17,8 @@ pub enum Exit {
     Cancelled,
     /// Another installation was running.
     Busy,
+    /// It did nothing without administrator rights.
+    NeedsAdministrator,
     Failed(u32),
 }
 
@@ -31,6 +33,10 @@ pub fn read_exit(installer: Installer, code: u32) -> Exit {
         (Installer::Nsis, 1 | 2) => Exit::Cancelled,
         // BCU: "Nsis OK return code".
         (Installer::Nsis, 1627) => Exit::Fine,
+        // `ERROR_ELEVATION_REQUIRED`, which `Dism.exe` ends with.
+        (Installer::Feature, 740) => Exit::NeedsAdministrator,
+        // `ERROR_INSTALL_PACKAGE_NOT_FOUND`.
+        (Installer::Store, 0x8007_3CF1) => Exit::AlreadyRemoved,
         // Windows Installer's codes. The bundles that wrap MSI
         // packages pass them on, so they count for every kind.
         (_, 3010 | 1641) => Exit::RestartNeeded,

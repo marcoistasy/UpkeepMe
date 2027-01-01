@@ -54,7 +54,7 @@ pub fn scan_store(source: &dyn StorePackageSource, windows_root: Option<&str>) -
     result
 }
 
-fn hidden_store_reason(
+pub(crate) fn hidden_store_reason(
     package: &StorePackage,
     windows_root: Option<&str>,
 ) -> Option<HiddenStoreReason> {

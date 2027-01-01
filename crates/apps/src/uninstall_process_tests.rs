@@ -9,7 +9,9 @@ use std::time::Duration;
 use upkeepme_core::app::{App, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView};
 
 use crate::uninstall::command::{Files, Launch, Style};
-use crate::uninstall::one_app::{Approved, EntryRead, Family, Outside, StartFailure};
+use crate::uninstall::one_app::{
+    Approved, EntryRead, Family, FeatureRead, Outside, PackageRead, StartFailure,
+};
 use crate::uninstall::queue::{Controls, Event, QueueEnd, Request, run};
 use crate::uninstall::real::ThisPc;
 use crate::uninstall::result::Outcome;
@@ -48,6 +50,15 @@ impl Outside for Mixed<'_> {
         } else {
             EntryRead::Gone
         }
+    }
+    fn read_package(&self, _: &str) -> PackageRead {
+        unreachable!("no test here has a package")
+    }
+    fn read_feature(&self, _: &str) -> FeatureRead {
+        unreachable!("no test here has a feature")
+    }
+    fn remove_package(&self, _: &str) -> Result<Box<dyn Family>, StartFailure> {
+        unreachable!("no test here removes a package")
     }
     fn files(&self) -> &dyn Files {
         self.pc.files()

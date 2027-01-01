@@ -12,11 +12,15 @@
 
 use std::time::Duration;
 
-use upkeepme_core::app::{App, RegistryHive, RegistryKeyRef};
+use upkeepme_core::app::{App, AppSource, RegistryHive, RegistryKeyRef};
 
-use super::command::{Files, Installer, Launch, NoLaunch, Registered, Style, plan_launch};
+use super::command::{
+    Action, Files, How, Installer, Launch, NoLaunch, Registered, Style, plan_feature, plan_launch,
+};
+use super::package::{package_may_go, was_replaced};
 use super::queue::{Controls, Event, Request};
 use super::result::{Exit, Outcome, read_exit};
+use crate::types::StorePackage;
 
 /// The longest wait for one uninstaller. It is not a sign of a
 /// fault; it stops the run and leaves the uninstaller alone.
@@ -38,6 +42,26 @@ pub enum EntryRead {
     Gone,
     Present(Registered),
     /// Not known. Never treated as gone.
+    Unreadable(String),
+}
+
+/// One Store package, read just now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageRead {
+    /// Not there. `names` are all the packages that are.
+    Gone {
+        names: Vec<String>,
+    },
+    Present(Box<StorePackage>),
+    Unreadable(String),
+}
+
+/// One Windows feature, read just now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeatureRead {
+    On,
+    Off,
+    /// Also when Windows does not list it at all.
     Unreadable(String),
 }
 
@@ -69,10 +93,15 @@ pub enum StartFailure {
 /// The PC, as this module sees it.
 pub trait Outside {
     fn read_entry(&self, key: &RegistryKeyRef) -> EntryRead;
+    fn read_package(&self, full_name: &str) -> PackageRead;
+    fn read_feature(&self, name: &str) -> FeatureRead;
     fn files(&self) -> &dyn Files;
     /// Windows Installer is at work.
     fn installer_busy(&self) -> bool;
     fn start(&self, launch: &Launch) -> Result<Box<dyn Family>, StartFailure>;
+    /// Asks Windows to remove a Store package. It is followed
+    /// like a program, but it cannot be ended.
+    fn remove_package(&self, full_name: &str) -> Result<Box<dyn Family>, StartFailure>;
     /// Time since some fixed moment. It never goes back.
     fn now(&self) -> Duration;
     fn wait(&self, time: Duration);
@@ -83,10 +112,100 @@ pub trait Outside {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Approved {
     app_id: String,
-    key: RegistryKeyRef,
-    launch: Launch,
+    target: Target,
+    action: Action,
     style: Style,
     unlocked: bool,
+}
+
+/// What proves that an app is there, or gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Target {
+    Entry(RegistryKeyRef),
+    /// A full package name.
+    Package(String),
+    /// A Windows feature's own name.
+    Feature(String),
+}
+
+/// A target as it is now.
+enum Now {
+    Gone,
+    /// Another version of the same package has taken its place.
+    Replaced,
+    Entry(Registered),
+    Package(Box<StorePackage>),
+    FeatureOn,
+    Unreadable(String),
+}
+
+impl Target {
+    fn of(app: &App) -> Result<Self, NotApproved> {
+        // The app's ID is what its details were read from. A
+        // merged app has more keys, and running each would start
+        // one uninstaller after another for the same app.
+        if let Some(key) = app
+            .registry_keys
+            .iter()
+            .find(|key| key.stable_id() == app.id)
+        {
+            return Ok(Self::Entry(key.clone()));
+        }
+        match app.source {
+            AppSource::Store if platform::is_full_package_name(&app.id) => {
+                Ok(Self::Package(app.id.clone()))
+            }
+            AppSource::WindowsFeature => app
+                .id
+                .strip_prefix("WindowsFeature_")
+                .map(|name| Self::Feature(name.to_owned()))
+                .ok_or(NotApproved::NoEntry),
+            AppSource::Scoop | AppSource::Chocolatey => Err(NotApproved::NotSupportedYet),
+            _ => Err(NotApproved::NoEntry),
+        }
+    }
+
+    fn read(&self, outside: &dyn Outside) -> Now {
+        match self {
+            Self::Entry(key) => match outside.read_entry(key) {
+                EntryRead::Gone => Now::Gone,
+                EntryRead::Present(entry) => Now::Entry(entry),
+                EntryRead::Unreadable(reason) => Now::Unreadable(reason),
+            },
+            Self::Package(name) => match outside.read_package(name) {
+                PackageRead::Gone { names } if was_replaced(name, &names) => Now::Replaced,
+                PackageRead::Gone { .. } => Now::Gone,
+                PackageRead::Present(package) => Now::Package(package),
+                PackageRead::Unreadable(reason) => Now::Unreadable(reason),
+            },
+            Self::Feature(name) => match outside.read_feature(name) {
+                FeatureRead::Off => Now::Gone,
+                FeatureRead::On => Now::FeatureOn,
+                FeatureRead::Unreadable(reason) => Now::Unreadable(reason),
+            },
+        }
+    }
+
+    fn is_gone(&self, outside: &dyn Outside) -> bool {
+        matches!(self.read(outside), Now::Gone)
+    }
+
+    /// What would remove it, from what was just read.
+    fn plan(&self, now: &Now, style: Style, files: &dyn Files) -> Result<Action, NoLaunch> {
+        match (self, now) {
+            (Self::Entry(_), Now::Entry(entry)) => {
+                plan_launch(entry, style, files).map(Action::Start)
+            }
+            (Self::Package(name), Now::Package(package)) => {
+                package_may_go(package, files)?;
+                Ok(Action::RemovePackage(name.clone()))
+            }
+            (Self::Feature(name), Now::FeatureOn) => {
+                plan_feature(name, style, files).map(Action::Start)
+            }
+            _ => Err(NoLaunch::NoCommand),
+        }
+    }
 }
 
 /// Why an app cannot be put in a run.
@@ -98,6 +217,8 @@ pub enum NotApproved {
     NeverUnlocks,
     /// It is not an app with an uninstall entry.
     NoEntry,
+    /// UpkeepMe cannot remove this kind of app yet.
+    NotSupportedYet,
     Gone,
     Unreadable(String),
     NoLaunch(NoLaunch),
@@ -115,27 +236,24 @@ impl Approved {
         if app.protected_never_unlock {
             return Err(NotApproved::NeverUnlocks);
         }
-        // The app's ID is the key its details were read from. A
-        // merged app has others, and running each would start one
-        // uninstaller after another for the same app.
-        let key = app
-            .registry_keys
-            .iter()
-            .find(|key| key.stable_id() == app.id)
-            .ok_or(NotApproved::NoEntry)?;
-        let entry = match outside.read_entry(key) {
-            EntryRead::Present(entry) => entry,
-            EntryRead::Gone => return Err(NotApproved::Gone),
-            EntryRead::Unreadable(reason) => return Err(NotApproved::Unreadable(reason)),
-        };
-        if (app.protected || entry.protected) && !unlocked {
+        let target = Target::of(app)?;
+        let now = target.read(outside);
+        match &now {
+            Now::Gone | Now::Replaced => return Err(NotApproved::Gone),
+            Now::Unreadable(reason) => return Err(NotApproved::Unreadable(reason.clone())),
+            Now::Entry(_) | Now::Package(_) | Now::FeatureOn => {}
+        }
+        let locked_now = matches!(&now, Now::Entry(entry) if entry.protected);
+        if (app.protected || locked_now) && !unlocked {
             return Err(NotApproved::Locked);
         }
-        let launch = plan_launch(&entry, style, outside.files()).map_err(NotApproved::NoLaunch)?;
+        let action = target
+            .plan(&now, style, outside.files())
+            .map_err(NotApproved::NoLaunch)?;
         Ok(Self {
             app_id: app.id.clone(),
-            key: key.clone(),
-            launch,
+            target,
+            action,
             style,
             unlocked,
         })
@@ -145,21 +263,40 @@ impl Approved {
         &self.app_id
     }
 
-    pub fn launch(&self) -> &Launch {
-        &self.launch
+    pub fn action(&self) -> &Action {
+        &self.action
+    }
+
+    pub fn installer(&self) -> Installer {
+        self.action.installer()
+    }
+
+    /// What the Review sheet says about it.
+    pub fn how(&self) -> How {
+        self.action.how()
     }
 
     /// A machine-wide entry belongs to the elevated helper. Any
     /// program can write the current user's entries, so those are
     /// never started with administrator rights.
     pub fn is_machine_wide(&self) -> bool {
-        self.key.hive == RegistryHive::LocalMachine
+        match &self.target {
+            Target::Entry(key) => key.hive == RegistryHive::LocalMachine,
+            Target::Package(_) => false,
+            Target::Feature(_) => true,
+        }
     }
 
     /// Going on while an MSI uninstall runs would only make every
-    /// later one wait for it, so it can be ended but not skipped.
+    /// later one wait for it, and Windows changes one feature at a
+    /// time. Those can be ended but not skipped.
     pub fn can_be_skipped(&self) -> bool {
-        self.launch.installer != Installer::Msi
+        !matches!(self.installer(), Installer::Msi | Installer::Feature)
+    }
+
+    /// Windows cannot be told to stop removing a package half-way.
+    pub fn can_be_ended(&self) -> bool {
+        self.installer() != Installer::Store
     }
 }
 
@@ -172,32 +309,42 @@ pub(super) fn run_one(
     controls: &Controls,
     tell: &mut dyn FnMut(Event),
 ) -> Outcome {
-    if approved.launch.installer == Installer::Msi && !wait_for_installer(outside, controls, tell) {
+    if approved.installer() == Installer::Msi && !wait_for_installer(outside, controls, tell) {
         return Outcome::NotStarted;
     }
     // Read only now: what was being installed may have replaced
     // this very entry.
-    let entry = match outside.read_entry(&approved.key) {
-        EntryRead::Gone if *something_ran => return Outcome::RemovedWithAnother,
-        EntryRead::Gone => return Outcome::NoLongerRegistered,
-        EntryRead::Unreadable(reason) => return Outcome::Unreadable { reason },
-        EntryRead::Present(entry) => entry,
-    };
-    if entry.protected && !approved.unlocked {
-        return Outcome::ChangedSinceReview;
+    let now = approved.target.read(outside);
+    match &now {
+        Now::Gone if *something_ran => return Outcome::RemovedWithAnother,
+        Now::Gone => return Outcome::NoLongerRegistered,
+        Now::Replaced => return Outcome::ChangedSinceReview,
+        Now::Unreadable(reason) => {
+            return Outcome::Unreadable {
+                reason: reason.clone(),
+            };
+        }
+        Now::Entry(entry) if entry.protected && !approved.unlocked => {
+            return Outcome::ChangedSinceReview;
+        }
+        Now::Entry(_) | Now::Package(_) | Now::FeatureOn => {}
     }
-    match plan_launch(&entry, approved.style, outside.files()) {
-        Ok(now) if now.is_same_command(&approved.launch) => {}
+    match approved.target.plan(&now, approved.style, outside.files()) {
+        Ok(action) if action.is_same(&approved.action) => {}
         Ok(_) => return Outcome::ChangedSinceReview,
         Err(reason) => return Outcome::CannotStart(reason),
     }
-    let mut family = match outside.start(&approved.launch) {
+    let started = match &approved.action {
+        Action::Start(launch) => outside.start(launch),
+        Action::RemovePackage(name) => outside.remove_package(name),
+    };
+    let mut family = match started {
         Ok(family) => family,
         Err(StartFailure::NeedsAdministrator) => return Outcome::NeedsAdministrator,
         Err(StartFailure::Other { reason, code }) => return Outcome::StartFailed { reason, code },
     };
     *something_ran = true;
-    if approved.launch.installer == Installer::Steam {
+    if approved.installer() == Installer::Steam {
         // Its end says nothing: Steam does the work.
         drop(family);
         return wait_for_steam(approved, outside, controls);
@@ -217,7 +364,7 @@ pub(super) fn run_one(
             };
         }
     };
-    let exit = read_exit(approved.launch.installer, code);
+    let exit = read_exit(approved.installer(), code);
     if is_gone_soon(approved, outside) {
         return Outcome::Removed {
             restart_needed: exit == Exit::RestartNeeded,
@@ -228,6 +375,7 @@ pub(super) fn run_one(
         Exit::RestartNeeded => Outcome::RestartToFinish,
         Exit::Cancelled => Outcome::Cancelled,
         Exit::Busy => Outcome::AnotherInstallRunning,
+        Exit::NeedsAdministrator => Outcome::NeedsAdministrator,
         Exit::Failed(code) => Outcome::Failed { code },
     }
 }
@@ -260,7 +408,7 @@ fn wait_for_installer(
 fn wait_for_steam(approved: &Approved, outside: &dyn Outside, controls: &Controls) -> Outcome {
     let started = outside.now();
     loop {
-        if outside.read_entry(&approved.key) == EntryRead::Gone {
+        if approved.target.is_gone(outside) {
             return Outcome::Removed {
                 restart_needed: false,
             };
@@ -299,9 +447,7 @@ fn follow(
             {
                 return End::Finished(code);
             }
-            // The Windows Installer service does the work of an
-            // MSI uninstall, so its own program is always idle.
-            if approved.launch.installer != Installer::Msi
+            if !approved.installer().works_in_a_service()
                 && let Some(stuck) = idle.look(outside.now(), look.used)
             {
                 tell(Event::LooksStuck(stuck));
@@ -331,7 +477,7 @@ fn follow(
 fn is_gone_soon(approved: &Approved, outside: &dyn Outside) -> bool {
     let started = outside.now();
     loop {
-        if outside.read_entry(&approved.key) == EntryRead::Gone {
+        if approved.target.is_gone(outside) {
             return true;
         }
         if outside.now().saturating_sub(started) >= SETTLE {

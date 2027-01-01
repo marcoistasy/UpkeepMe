@@ -93,6 +93,8 @@ mod store_tests;
 #[cfg(test)]
 mod uninstall_command_tests;
 #[cfg(test)]
+mod uninstall_other_tests;
+#[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod uninstall_process_tests;
 #[cfg(test)]

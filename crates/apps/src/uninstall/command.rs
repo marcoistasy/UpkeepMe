@@ -46,7 +46,19 @@ pub enum Installer {
     Inno,
     Nsis,
     Steam,
+    /// A Store package, removed by Windows itself.
+    Store,
+    /// A Windows feature, turned off with `Dism.exe`.
+    Feature,
     Other,
+}
+
+impl Installer {
+    /// A Windows service does the work, so the program that was
+    /// started, if any, is idle all the while.
+    pub fn works_in_a_service(self) -> bool {
+        matches!(self, Self::Msi | Self::Store | Self::Feature)
+    }
 }
 
 /// What the user will see, for the Review sheet.
@@ -83,6 +95,38 @@ impl Launch {
     pub fn is_same_command(&self, other: &Self) -> bool {
         self.program.to_lowercase() == other.program.to_lowercase()
             && self.arguments == other.arguments
+    }
+}
+
+/// What removes an app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Start(Launch),
+    /// A full package name.
+    RemovePackage(String),
+}
+
+impl Action {
+    pub fn installer(&self) -> Installer {
+        match self {
+            Self::Start(launch) => launch.installer,
+            Self::RemovePackage(_) => Installer::Store,
+        }
+    }
+
+    pub fn how(&self) -> How {
+        match self {
+            Self::Start(launch) => launch.how,
+            Self::RemovePackage(_) => How::Quietly,
+        }
+    }
+
+    pub fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Start(a), Self::Start(b)) => a.is_same_command(b),
+            (Self::RemovePackage(a), Self::RemovePackage(b)) => a == b,
+            _ => false,
+        }
     }
 }
 
@@ -140,6 +184,41 @@ pub fn plan_launch(
     Ok(finish(program, arguments, quiet, files))
 }
 
+/// Turns one Windows feature off. BCU's `DismTools`
+/// (`ref/bcu/source/KlocTools/IO/DismTools.cs`, Apache-2.0), with
+/// the `:` that Microsoft documents. Its files stay on the PC, so
+/// the feature can be turned on again.
+pub fn plan_feature(name: &str, style: Style, files: &dyn Files) -> Result<Launch, NoLaunch> {
+    let plain = |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.');
+    if name.is_empty() || !name.chars().all(plain) {
+        return Err(NoLaunch::Refused {
+            command: name.to_owned(),
+            reason: "its name holds a character no feature's name holds",
+        });
+    }
+    let program = system_program("Dism.exe", files)?;
+    let (quiet, how) = match style {
+        Style::Quiet => (" /quiet", How::Quietly),
+        Style::OwnWindow => ("", How::OwnWindow),
+    };
+    Ok(Launch {
+        program,
+        arguments: format!("/online /disable-feature /featurename:{name} /norestart{quiet}"),
+        installer: Installer::Feature,
+        how,
+    })
+}
+
+fn system_program(name: &str, files: &dyn Files) -> Result<String, NoLaunch> {
+    files
+        .system_folder()
+        .map(|folder| format!(r"{folder}\{name}"))
+        .filter(|program| files.is_file(program))
+        .ok_or_else(|| NoLaunch::ProgramMissing {
+            command: name.to_owned(),
+        })
+}
+
 fn finish(program: String, arguments: String, quiet: bool, files: &dyn Files) -> Launch {
     let installer = if is_steam_hand_off(&program, &arguments) {
         Installer::Steam
@@ -174,13 +253,7 @@ fn add(arguments: &mut String, switches: &str) {
 }
 
 fn msi_launch(code: &str, style: Style, files: &dyn Files) -> Result<Launch, NoLaunch> {
-    let program = files
-        .system_folder()
-        .map(|folder| format!(r"{folder}\msiexec.exe"))
-        .filter(|program| files.is_file(program))
-        .ok_or_else(|| NoLaunch::ProgramMissing {
-            command: "msiexec.exe".to_owned(),
-        })?;
+    let program = system_program("msiexec.exe", files)?;
     let (passive, how) = match style {
         Style::Quiet => ("/passive ", How::Quietly),
         Style::OwnWindow => ("", How::OwnWindow),

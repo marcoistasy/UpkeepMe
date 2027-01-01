@@ -94,13 +94,13 @@ pub fn put_in_order(apps: &mut [(App, Approved)]) {
         let kilobytes = app.size.as_known().map_or(0, |size| size.bytes / 1024);
         (
             // Windows first, so the user can then walk away.
-            approved.launch().how != How::OwnWindow,
+            approved.how() != How::OwnWindow,
             // The next three usually go with the app they belong to.
             app.is_update,
             app.system_component,
             app.protected,
             std::cmp::Reverse(size_group(kilobytes)),
-            approved.launch().installer != Installer::Msi,
+            approved.installer() != Installer::Msi,
             std::cmp::Reverse(kilobytes),
         )
     });

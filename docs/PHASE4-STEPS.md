@@ -23,7 +23,7 @@ This file splits Phase 4 of `PLAN.md` into steps. Do one step per session, in or
 | 4b | Start a program and follow everything it starts | outside | written |
 | 4c | Run one app and prove it is gone | outside | written |
 | 4d | The queue: order, pause, stop, skip, end | outside | written |
-| 4e | Store apps, Windows Features, Scoop and Chocolatey | outside | to do |
+| 4e | Store apps and Windows Features (Scoop and Chocolatey later) | outside | written |
 | 4f | The elevated helper | outside | to do |
 | 4g | Review, Run and Finished with real results; the log | local model | to do |
 | 4h | Phase review, then real runs in a virtual machine | local model, then the user | to do |
@@ -47,9 +47,12 @@ Decisions made while writing them:
 
 ## Step 4e: the other kinds of app
 
-- **Store apps:** remove by exact full package name, for the current user, through `PackageManager`. Read the package again just before. The protected packages can never be removed. No PowerShell.
-- **Windows Features:** `Dism.exe` from the system folder with the feature's exact name, checked against the list read at that moment. The feature being off is the proof. Machine-wide, so only through the helper.
-- **Scoop and Chocolatey:** through their own programs, at the place where the scan found them. Scoop is a script, so its command needs the user's decision first: rule 4 and "never a shell" both apply.
+- **Store apps** (`platform/store_removal.rs`, `uninstall/package.rs`): removed by exact full package name, for the current user. The package is read again just before. One that Windows depends on, or that a desktop app owns, is refused even if the list offered it. `one_starter_tests.rs` allows one file to remove a package.
+- **Windows Features:** `Dism.exe` from the system folder. The feature being off is the proof. Its files stay on the PC, so it can be turned on again. It needs the helper.
+- **A package whose manifest cannot be read is listed but not removed**, because a desktop app may own it. Mole does the same.
+- **An updated package is not a removed one.** The version is part of the full name, so the old name disappears. That ends as "changed since review".
+- **Windows cannot be told to stop removing a package**, so End is hidden when `can_be_ended()` is false. Skip works.
+- **Scoop and Chocolatey are not built.** They answer `NotSupportedYet`. Neither test PC has them, so nothing could be proven. Scoop is also a PowerShell script, so rule 4 and "never a shell" need the user's decision first.
 
 ## Step 4f: the elevated helper
 
@@ -65,7 +68,8 @@ Everything in "Administrator rights" in section 6 of `PLAN.md`, and:
 
 - Demo mode must still be unable to reach any of this.
 - The Run view shows each `Event`. "Looks stuck" also says that the uninstaller may be waiting for an answer in its own window.
-- Skip is hidden when `can_be_skipped()` is false.
+- Skip is hidden when `can_be_skipped()` is false, and End when `can_be_ended()` is false.
+- `NotSupportedYet` is said on the row, before Review, not after Run.
 - "Try with its own window" makes a new `Approved` with `Style::OwnWindow`, after a click.
 - Each app writes one record to the operation log. A lost record never fails an uninstall.
 - After the run, scan again. Do not only take rows away.

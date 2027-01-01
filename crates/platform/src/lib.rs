@@ -27,6 +27,7 @@ pub mod scoop;
 pub mod steam;
 pub(crate) mod store_manifest;
 pub mod store_packages;
+pub mod store_removal;
 
 mod paths;
 mod win32;
@@ -77,6 +78,8 @@ mod steam_tests;
 #[allow(clippy::disallowed_methods)]
 mod store_packages_tests;
 #[cfg(test)]
+mod store_removal_tests;
+#[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod test_support;
 
@@ -112,6 +115,9 @@ pub use steam::{SteamEnumeration, SteamGameRecord, enumerate_steam, enumerate_st
 pub use store_packages::{
     ManifestEvidence, RawStorePackage, StoreEnumeration, enumerate_store_packages,
     list_store_package_names, list_store_packages,
+};
+pub use store_removal::{
+    StoreLookup, StoreRemoval, is_full_package_name, look_up_store_package, start_store_removal,
 };
 
 use windows::Win32::Foundation::HWND;

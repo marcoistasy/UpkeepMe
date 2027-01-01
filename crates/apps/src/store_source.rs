@@ -66,27 +66,7 @@ impl StorePackageSource for PlatformStoreSource {
             .iter()
             .find(|package| package.package_name == package_name)
         {
-            return Ok(StorePackage {
-                package_name: raw.package_name.clone(),
-                short_name: raw.short_name.clone(),
-                display_name: raw.display_name.clone(),
-                resolved_display_name: raw.resolved_display_name.clone(),
-                publisher: raw.publisher.clone(),
-                display_version: raw.display_version.clone(),
-                install_location: raw.install_location.clone(),
-                icon_source: raw.icon_source.clone(),
-                uninstall_command: None,
-                is_framework: raw.is_framework,
-                is_resource_package: raw.is_resource_package,
-                is_bundle: raw.is_bundle,
-                signature_system: raw.signature_system,
-                status_unavailable: raw.status_unavailable,
-                manifest: match raw.manifest {
-                    platform::ManifestEvidence::Removable => StoreManifest::Removable,
-                    platform::ManifestEvidence::ExternalContent => StoreManifest::ExternalContent,
-                    platform::ManifestEvidence::CannotTell => StoreManifest::CannotTell,
-                },
-            });
+            return Ok(package_from_raw(raw));
         }
         if let Some((_, err)) = enumeration
             .failures
@@ -104,5 +84,30 @@ impl StorePackageSource for PlatformStoreSource {
             package_name,
             "package not in the current user's Store list",
         ))
+    }
+}
+
+/// `platform`'s record as this crate uses it.
+pub(crate) fn package_from_raw(raw: &platform::RawStorePackage) -> StorePackage {
+    StorePackage {
+        package_name: raw.package_name.clone(),
+        short_name: raw.short_name.clone(),
+        display_name: raw.display_name.clone(),
+        resolved_display_name: raw.resolved_display_name.clone(),
+        publisher: raw.publisher.clone(),
+        display_version: raw.display_version.clone(),
+        install_location: raw.install_location.clone(),
+        icon_source: raw.icon_source.clone(),
+        uninstall_command: None,
+        is_framework: raw.is_framework,
+        is_resource_package: raw.is_resource_package,
+        is_bundle: raw.is_bundle,
+        signature_system: raw.signature_system,
+        status_unavailable: raw.status_unavailable,
+        manifest: match raw.manifest {
+            platform::ManifestEvidence::Removable => StoreManifest::Removable,
+            platform::ManifestEvidence::ExternalContent => StoreManifest::ExternalContent,
+            platform::ManifestEvidence::CannotTell => StoreManifest::CannotTell,
+        },
     }
 }

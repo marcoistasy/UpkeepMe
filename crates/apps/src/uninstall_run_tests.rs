@@ -12,31 +12,31 @@ use upkeepme_core::app::{
 
 use crate::uninstall::command::{Files, How, Installer, Launch, Registered, Style};
 use crate::uninstall::one_app::{
-    Approved, EntryRead, Family, Look, NotApproved, Outside, StartFailure,
+    Approved, EntryRead, Family, FeatureRead, Look, NotApproved, Outside, PackageRead, StartFailure,
 };
 use crate::uninstall::queue::{Controls, Event, QueueEnd, Request, put_in_order, run};
 use crate::uninstall::real::{is_at_work, read_result};
 use crate::uninstall::result::{Exit, Outcome, read_exit};
 use crate::uninstall_command_tests::{FakeFiles, entry};
 
-const SECOND: Duration = Duration::from_secs(1);
-const MINUTE: Duration = Duration::from_secs(60);
-const NEVER: Duration = Duration::from_secs(1_000_000);
+pub(crate) const SECOND: Duration = Duration::from_secs(1);
+pub(crate) const MINUTE: Duration = Duration::from_secs(60);
+pub(crate) const NEVER: Duration = Duration::from_secs(1_000_000);
 
 /// What a pretend uninstaller does, in time since its start.
 #[derive(Clone)]
-struct Act {
-    ends: Duration,
-    code: u32,
+pub(crate) struct Act {
+    pub(crate) ends: Duration,
+    pub(crate) code: u32,
     /// The last process it started ends.
-    children_end: Duration,
+    pub(crate) children_end: Duration,
     /// Entries that go, and when.
-    removes: Vec<(&'static str, Duration)>,
-    busy: bool,
+    pub(crate) removes: Vec<(&'static str, Duration)>,
+    pub(crate) busy: bool,
 }
 
 /// Ends after a second with `code`, and removes `names`.
-fn act(code: u32, names: &[&'static str]) -> Act {
+pub(crate) fn act(code: u32, names: &[&'static str]) -> Act {
     Act {
         ends: SECOND,
         code,
@@ -48,32 +48,38 @@ fn act(code: u32, names: &[&'static str]) -> Act {
 
 type Click = (Duration, Box<dyn Fn(&Pc)>);
 
-struct Pc {
+pub(crate) struct Pc {
     files: FakeFiles,
     clock: Rc<Cell<Duration>>,
     entries: RefCell<HashMap<String, EntryRead>>,
     going: RefCell<Vec<(String, Duration)>>,
-    acts: RefCell<HashMap<&'static str, Result<Act, StartFailure>>>,
-    started: RefCell<Vec<String>>,
-    ended: Rc<Cell<bool>>,
+    /// By full name, and what Windows says about a feature.
+    pub(crate) packages: RefCell<HashMap<String, PackageRead>>,
+    pub(crate) feature: RefCell<Option<FeatureRead>>,
+    pub(crate) acts: RefCell<HashMap<&'static str, Result<Act, StartFailure>>>,
+    pub(crate) started: RefCell<Vec<String>>,
+    pub(crate) ended: Rc<Cell<bool>>,
     installer_busy_until: Cell<Duration>,
-    controls: Controls,
+    pub(crate) controls: Controls,
     clicks: RefCell<Vec<Click>>,
 }
 
 impl Pc {
     /// Apps named `a`, `b` ... each with `C:\<name>\un.exe`.
-    fn with(acts: &[(&'static str, Act)]) -> Self {
+    pub(crate) fn with(acts: &[(&'static str, Act)]) -> Self {
         let pc = Self {
             files: FakeFiles::with(&[
                 r"C:\a\un.exe",
                 r"C:\b\un.exe",
                 r"C:\c\un.exe",
                 r"C:\steam\steam.exe",
+                r"C:\Windows\System32\Dism.exe",
             ]),
             clock: Rc::default(),
             entries: RefCell::default(),
             going: RefCell::default(),
+            packages: RefCell::default(),
+            feature: RefCell::default(),
             acts: RefCell::default(),
             started: RefCell::default(),
             ended: Rc::default(),
@@ -93,7 +99,7 @@ impl Pc {
         self.entries.borrow_mut().insert(name.to_owned(), read);
     }
 
-    fn click(&self, at: Duration, what: impl Fn(&Pc) + 'static) {
+    pub(crate) fn click(&self, at: Duration, what: impl Fn(&Pc) + 'static) {
         self.clicks.borrow_mut().push((at, Box::new(what)));
     }
 
@@ -107,7 +113,10 @@ impl Pc {
         self.run_approved(&approved)
     }
 
-    fn run_approved(&self, approved: &[Approved]) -> (Vec<Outcome>, QueueEnd, Vec<(usize, Event)>) {
+    pub(crate) fn run_approved(
+        &self,
+        approved: &[Approved],
+    ) -> (Vec<Outcome>, QueueEnd, Vec<(usize, Event)>) {
         let mut events = Vec::new();
         let end = run(approved, self, &self.controls, &mut |index, event| {
             events.push((index, event));
@@ -160,6 +169,20 @@ impl Outside for Pc {
         entries.get(&key.subkey).cloned().unwrap_or(EntryRead::Gone)
     }
 
+    fn read_package(&self, full_name: &str) -> PackageRead {
+        let packages = self.packages.borrow();
+        packages
+            .get(full_name)
+            .cloned()
+            .unwrap_or(PackageRead::Gone {
+                names: packages.keys().cloned().collect(),
+            })
+    }
+
+    fn read_feature(&self, _: &str) -> FeatureRead {
+        self.feature.borrow().clone().expect("a feature")
+    }
+
     fn files(&self) -> &dyn Files {
         &self.files
     }
@@ -170,8 +193,26 @@ impl Outside for Pc {
 
     fn start(&self, launch: &Launch) -> Result<Box<dyn Family>, StartFailure> {
         let line = format!("{} {}", launch.program, launch.arguments);
-        self.started.borrow_mut().push(line.trim_end().to_owned());
         let name = launch.program.split('\\').nth(1).expect("a folder");
+        self.begin(line.trim_end(), name)
+    }
+
+    fn remove_package(&self, full_name: &str) -> Result<Box<dyn Family>, StartFailure> {
+        self.begin(&format!("remove {full_name}"), "store")
+    }
+
+    fn now(&self) -> Duration {
+        self.clock.get()
+    }
+
+    fn wait(&self, time: Duration) {
+        self.pass(time);
+    }
+}
+
+impl Pc {
+    fn begin(&self, what: &str, name: &str) -> Result<Box<dyn Family>, StartFailure> {
+        self.started.borrow_mut().push(what.to_owned());
         let act = self.acts.borrow().get(name).cloned().expect("an act")?;
         let now = self.clock.get();
         for (entry, after) in &act.removes {
@@ -188,17 +229,17 @@ impl Outside for Pc {
         }))
     }
 
-    fn now(&self) -> Duration {
-        self.clock.get()
-    }
-
-    fn wait(&self, time: Duration) {
+    fn pass(&self, time: Duration) {
         let now = self.clock.get() + time;
         assert!(now < Duration::from_secs(4 * 3600), "it waits forever");
         self.clock.set(now);
         self.going.borrow_mut().retain(|(name, at)| {
             if *at <= now {
                 self.entries.borrow_mut().remove(name);
+                self.packages.borrow_mut().remove(name);
+                if name == "the feature" {
+                    *self.feature.borrow_mut() = Some(FeatureRead::Off);
+                }
             }
             *at > now
         });
@@ -224,7 +265,7 @@ fn app(name: &str) -> App {
     )
 }
 
-const REMOVED: Outcome = Outcome::Removed {
+pub(crate) const REMOVED: Outcome = Outcome::Removed {
     restart_needed: false,
 };
 
@@ -419,7 +460,7 @@ fn an_app_that_needs_administrator_rights_is_reported_and_the_rest_goes_on() {
 }
 
 /// The times at which "This looks stuck" came and went.
-fn stuck_notices(events: &[(usize, Event)]) -> Vec<bool> {
+pub(crate) fn stuck_notices(events: &[(usize, Event)]) -> Vec<bool> {
     events
         .iter()
         .filter_map(|(_, event)| match event {
@@ -663,7 +704,7 @@ fn the_order_is_windows_first_then_quiet_then_parts_of_other_apps() {
             "update"
         ]
     );
-    assert_eq!(apps[0].1.launch().how, How::OwnWindow);
+    assert_eq!(apps[0].1.how(), How::OwnWindow);
 }
 
 fn raw(change: impl FnOnce(&mut platform::RawRegistryEntry)) -> platform::RawRegistryEntry {

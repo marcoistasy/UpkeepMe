@@ -170,7 +170,7 @@ pub fn list_store_package_names() -> Result<Vec<String>, PlatformError> {
     })
 }
 
-fn run_on_sta_thread<T: Send + 'static>(
+pub(crate) fn run_on_sta_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, PlatformError> + Send + 'static,
 ) -> Result<T, PlatformError> {
     std::thread::spawn(move || {
@@ -195,7 +195,11 @@ fn run_on_sta_thread<T: Send + 'static>(
     .map_err(|_| PlatformError::new("Store package thread", "Store packages"))?
 }
 
-fn winrt_err(operation: &'static str, target: &str, err: windows::core::Error) -> PlatformError {
+pub(crate) fn winrt_err(
+    operation: &'static str,
+    target: &str,
+    err: windows::core::Error,
+) -> PlatformError {
     PlatformError::with_code(operation, target, err.code().0 as u32)
 }
 
@@ -280,7 +284,10 @@ fn current_user_sid_from_token(token: HANDLE) -> Result<String, PlatformError> {
 /// One package's fields, read from the WinRT `Package`
 /// and its `AppxManifest.xml`. A property that fails to
 /// read is a problem for this package only.
-fn raw_from_package(package: &Package, target: &str) -> Result<RawStorePackage, PlatformError> {
+pub(crate) fn raw_from_package(
+    package: &Package,
+    target: &str,
+) -> Result<RawStorePackage, PlatformError> {
     let id = package
         .Id()
         .map_err(|err| winrt_err("read Store package identity", target, err))?;
