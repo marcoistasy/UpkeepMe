@@ -67,10 +67,30 @@ use crate::app::{App, AppArchitecture, KnownOrUnknown};
 use crate::sift4::simplest_distance;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// The whole segments of a path, ignoring separators, quotes
+/// and Unicode spaces at either end.
+fn path_segments(path: &str) -> impl Iterator<Item = &str> + '_ {
+    path.trim_matches(is_path_trim_char)
+        .split(['\\', '/'])
+        .filter(|segment| !segment.is_empty())
+}
+
+/// The whole segments of a path, ignoring separators, quotes
+/// and spaces at either end (for `path_is_at_or_below`).
+fn path_segments_plain(path: &str) -> impl Iterator<Item = &str> + '_ {
+    path.trim_matches(|c| matches!(c, '\\' | '/' | '"' | ' '))
+        .split(['\\', '/'])
+        .filter(|segment| !segment.is_empty())
+}
+
 /// BCU's `PathTools.PathsEqual`: both present and non-empty,
 /// trimmed of separators, quotes and Unicode spaces at
-/// either end, then compared case-insensitively. Two
-/// empty paths are not equal.
+/// either end, then compared case-insensitively, segment
+/// by segment, so `C:/Apps/Acme/` and `C:\Apps\Acme` are
+/// the same folder. Two empty paths are not equal, and a
+/// path with no segment (`C:\` alone) is not equal to
+/// anything by segment alone; see the drive-root guard in
+/// [`score_with_names`].
 pub fn paths_equal(a: Option<&str>, b: Option<&str>) -> bool {
     let (Some(a), Some(b)) = (a, b) else {
         return false;
@@ -78,8 +98,28 @@ pub fn paths_equal(a: Option<&str>, b: Option<&str>) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;
     }
-    a.trim_matches(is_path_trim_char).to_lowercase()
-        == b.trim_matches(is_path_trim_char).to_lowercase()
+    let (mut a, mut b) = (path_segments(a), path_segments(b));
+    let mut any = false;
+    loop {
+        match (a.next(), b.next()) {
+            (Some(a), Some(b)) => {
+                any = true;
+                if !segments_equal(a, b) {
+                    return false;
+                }
+            }
+            (None, None) => return any,
+            _ => return false,
+        }
+    }
+}
+
+fn segments_equal(a: &str, b: &str) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a.to_lowercase() == b.to_lowercase()
+    }
 }
 
 fn is_path_trim_char(c: char) -> bool {
@@ -166,29 +206,26 @@ fn is_drive_start_word(word: &str) -> bool {
         && chars.next().is_some_and(|next| matches!(next, '\\' | '/'))
 }
 
-/// The whole segments of a path, ignoring separators,
-/// quotes and spaces at either end.
-fn path_segments(path: &str) -> Vec<&str> {
-    path.trim_matches(|c| matches!(c, '\\' | '/' | '"' | ' '))
-        .split(['\\', '/'])
-        .filter(|segment| !segment.is_empty())
-        .collect()
-}
-
 /// Whether `path` is `prefix` itself or below it, comparing
 /// whole segments case-insensitively: `C:\Games\Foo` is
 /// at or below `C:\Games`, but not below `C:\Games\Foobar`
 /// or above it. BCU's substring `Contains`/`StartsWith`
 /// checks do not do this; see `docs/PARITY.md`.
 fn path_is_at_or_below(path: &str, prefix: &str) -> bool {
-    let path = path_segments(path);
-    let prefix = path_segments(prefix);
-    !prefix.is_empty()
-        && prefix.len() <= path.len()
-        && prefix
-            .iter()
-            .zip(&path)
-            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+    let (mut path, mut prefix) = (path_segments_plain(path), path_segments_plain(prefix));
+    let mut any = false;
+    loop {
+        match (prefix.next(), path.next()) {
+            (Some(prefix), Some(path)) => {
+                any = true;
+                if !segments_equal(prefix, path) {
+                    return false;
+                }
+            }
+            (None, _) => return any,
+            (Some(_), None) => return false,
+        }
+    }
 }
 
 /// Whether `command` names `folder` as a whole path part:
@@ -342,7 +379,13 @@ fn score_with_names(
     {
         return None;
     }
-    if paths_equal(base_folder, other_folder) {
+    if paths_equal(base_folder, other_folder)
+        // A drive root alone (`C:\`) names no app: two
+        // different apps can both report it. Only a folder
+        // below the drive letter is one app's place.
+        && base_folder
+            .is_some_and(|folder| folder.split(['\\', '/']).filter(|s| !s.is_empty()).count() > 1)
+    {
         return Some(100);
     }
     let base_command = present(&base.uninstall_command);
@@ -683,19 +726,130 @@ fn sort_canonical(apps: &mut [App]) {
     apps.sort_by_key(canonical_key);
 }
 
+/// A folder as one key, so the same folder in different
+/// spellings (`C:/Apps/Acme/` and `C:\Apps\Acme`) land in
+/// the same place. An index key only narrows the search:
+/// every candidate is still checked with
+/// [`registry_entries_match`] or [`score_with_names`].
+fn folder_key(folder: &str) -> String {
+    path_segments(folder)
+        .map(|segment| segment.to_lowercase())
+        .collect::<Vec<_>>()
+        .join("\\")
+}
+
+/// A command as one key, separators unified.
+fn command_key(command: &str) -> String {
+    command.trim().replace('/', "\\").to_lowercase()
+}
+
+fn index_insert(
+    index: &mut std::collections::HashMap<String, Vec<usize>>,
+    key: String,
+    position: usize,
+) {
+    index.entry(key).or_default().push(position);
+}
+
+fn index_remove(
+    index: &mut std::collections::HashMap<String, Vec<usize>>,
+    key: &str,
+    position: usize,
+) {
+    if let Some(positions) = index.get_mut(key) {
+        positions.retain(|candidate| *candidate != position);
+        if positions.is_empty() {
+            index.remove(key);
+        }
+    }
+}
+
+/// The registry match keys of one entry, for the index.
+fn registry_keys(app: &App) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let mut folder_name = Vec::new();
+    if let (Some(folder), Some(name)) = (present(&app.install_folder), present(&app.name)) {
+        folder_name.push(format!(
+            "{}\u{1}{}",
+            folder_key(folder),
+            name.to_lowercase()
+        ));
+    }
+    let mut commands = Vec::new();
+    if let Some(text) = present(&app.uninstall_command) {
+        commands.push(command_key(text));
+    }
+    let mut triple = Vec::new();
+    if let (Some(name), Some(version), Some(publisher)) = (
+        present(&app.name),
+        present(&app.version),
+        present(&app.publisher),
+    ) {
+        triple.push(format!(
+            "{}\u{1}{}\u{1}{}",
+            name.to_lowercase(),
+            version.to_lowercase(),
+            publisher.to_lowercase()
+        ));
+    }
+    (folder_name, commands, triple)
+}
+
 /// Merge the registry list with Mole's rules. The richer
 /// entry is the representative; the other fills only its
 /// missing details. The result is sorted by canonical
 /// key, so it does not depend on read order.
+///
+/// Kept entries are indexed by the three match keys, so
+/// each entry checks only the kept entries it can match
+/// instead of every one; the check itself, and the
+/// order of the kept entries, are unchanged.
 pub fn merge_registry_entries(entries: Vec<App>) -> Vec<App> {
     let mut entries = entries;
     sort_canonical(&mut entries);
     let mut kept: Vec<App> = Vec::new();
+    let mut by_folder_name: std::collections::HashMap<String, Vec<usize>> =
+        std::collections::HashMap::new();
+    let mut by_command: std::collections::HashMap<String, Vec<usize>> =
+        std::collections::HashMap::new();
+    let mut by_triple: std::collections::HashMap<String, Vec<usize>> =
+        std::collections::HashMap::new();
     for entry in entries {
-        if let Some(position) = kept
-            .iter()
-            .position(|kept| registry_entries_match(kept, &entry))
-        {
+        let mut candidate_positions: Vec<usize> = Vec::new();
+        let push_candidates = |index: &std::collections::HashMap<String, Vec<usize>>,
+                               key: &str,
+                               out: &mut Vec<usize>| {
+            if let Some(positions) = index.get(key) {
+                out.extend(positions.iter().copied());
+            }
+        };
+        let (folder_name, command, triple) = registry_keys(&entry);
+        for key in &folder_name {
+            push_candidates(&by_folder_name, key, &mut candidate_positions);
+        }
+        for key in &command {
+            push_candidates(&by_command, key, &mut candidate_positions);
+        }
+        for key in &triple {
+            push_candidates(&by_triple, key, &mut candidate_positions);
+        }
+        candidate_positions.sort_unstable();
+        candidate_positions.dedup();
+        let position = candidate_positions
+            .into_iter()
+            .find(|position| registry_entries_match(&kept[*position], &entry));
+        if let Some(position) = position {
+            // Re-index after the merge: filling in missing
+            // details can give the kept entry new match keys.
+            let before = registry_keys(&kept[position]);
+            for key in &before.0 {
+                index_remove(&mut by_folder_name, key, position);
+            }
+            for key in &before.1 {
+                index_remove(&mut by_command, key, position);
+            }
+            for key in &before.2 {
+                index_remove(&mut by_triple, key, position);
+            }
             if kept[position].not_registered != entry.not_registered {
                 // An unregistered folder never replaces
                 // the entry it merges into, and a
@@ -723,7 +877,28 @@ pub fn merge_registry_entries(entries: Vec<App>) -> Vec<App> {
             } else {
                 merge_pair(&mut kept[position], &entry);
             }
+            let after = registry_keys(&kept[position]);
+            for key in &after.0 {
+                index_insert(&mut by_folder_name, key.clone(), position);
+            }
+            for key in &after.1 {
+                index_insert(&mut by_command, key.clone(), position);
+            }
+            for key in &after.2 {
+                index_insert(&mut by_triple, key.clone(), position);
+            }
         } else {
+            let position = kept.len();
+            let keys = registry_keys(&entry);
+            for key in &keys.0 {
+                index_insert(&mut by_folder_name, key.clone(), position);
+            }
+            for key in &keys.1 {
+                index_insert(&mut by_command, key.clone(), position);
+            }
+            for key in &keys.2 {
+                index_insert(&mut by_triple, key.clone(), position);
+            }
             kept.push(entry);
         }
     }
@@ -743,13 +918,40 @@ pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
     let mut incoming = incoming;
     sort_canonical(&mut incoming);
     let mut trimmed: Vec<Option<String>> = base.iter().map(trimmed_name).collect();
+    // Base entries by install folder. An incoming entry with
+    // a folder can only score against a base entry with the
+    // same folder or no folder: any other folder is the Mole
+    // veto, before any score. Entries with no folder are
+    // scanned for every incoming entry.
+    let mut by_folder: std::collections::HashMap<String, Vec<usize>> =
+        std::collections::HashMap::new();
+    let mut folderless: Vec<usize> = Vec::new();
+    for (index, app) in base.iter().enumerate() {
+        match present(&app.install_folder) {
+            Some(folder) => index_insert(&mut by_folder, folder_key(folder), index),
+            None => folderless.push(index),
+        }
+    }
     let mut to_add: Vec<App> = Vec::new();
     for entry in incoming {
         let entry_trimmed = trimmed_name(&entry);
+        let candidates: Vec<usize> = match present(&entry.install_folder) {
+            Some(folder) => {
+                let mut candidates: Vec<usize> = by_folder
+                    .get(&folder_key(folder))
+                    .cloned()
+                    .unwrap_or_default();
+                candidates.extend(folderless.iter().copied());
+                candidates.sort_unstable();
+                candidates.dedup();
+                candidates
+            }
+            None => (0..base.len()).collect(),
+        };
         let mut best: Option<(usize, i32)> = None;
-        for (index, candidate) in base.iter().enumerate() {
+        for index in candidates {
             if let Some(score) = score_with_names(
-                candidate,
+                &base[index],
                 trimmed[index].as_deref(),
                 &entry,
                 entry_trimmed.as_deref(),
@@ -760,6 +962,7 @@ pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
             }
         }
         if let Some((index, _)) = best {
+            let old_folder_key = present(&base[index].install_folder).map(folder_key);
             if entry.not_registered && !base[index].not_registered {
                 // The folder only fills missing details;
                 // it never replaces the entry, and so
@@ -780,8 +983,18 @@ pub fn merge_into_base(base: Vec<App>, incoming: Vec<App>) -> Vec<App> {
             } else {
                 merge_pair(&mut base[index], &entry);
             }
-            // The merge may have changed or filled the name.
+            // The merge may have changed or filled the name,
+            // or filled in a folder: keep the index true.
             trimmed[index] = trimmed_name(&base[index]);
+            if let Some(old_folder_key) = &old_folder_key {
+                index_remove(&mut by_folder, old_folder_key, index);
+            } else {
+                folderless.retain(|candidate| *candidate != index);
+            }
+            match present(&base[index].install_folder) {
+                Some(folder) => index_insert(&mut by_folder, folder_key(folder), index),
+                None => folderless.push(index),
+            }
         } else {
             to_add.push(entry);
         }

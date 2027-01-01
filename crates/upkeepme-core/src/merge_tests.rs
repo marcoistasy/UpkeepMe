@@ -2158,3 +2158,187 @@ fn a_name_taken_over_during_a_merge_is_the_one_compared_next() {
     assert_eq!((alone.len(), after.len()), (2, 1), "the case needs both");
     assert_eq!(together.len(), 1);
 }
+
+// ---- Step 3i, item 4: try to break it ----
+
+#[test]
+fn five_thousand_entries_merge_without_losing_any() {
+    let mut entries = Vec::new();
+    for i in 0..5000 {
+        entries.push(app(
+            RegistryView::View64,
+            &format!("{{APP{i}}}"),
+            Some(&format!("App {i}")),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(&format!(r"C:\Apps\App{i}")),
+            Some(&format!(r"C:\Apps\App{i}\un.exe")),
+        ));
+    }
+    let start = Instant::now();
+    let merged = merge_registry_entries(entries);
+    let registry_elapsed = start.elapsed();
+    assert_eq!(merged.len(), 5000);
+    let mut incoming = Vec::new();
+    for i in 0..5000 {
+        incoming.push(package(
+            &format!("Contoso.App{i}_1.0.0.0_x64__abc"),
+            &format!("App {i}"),
+            Some(&format!(r"C:\Apps\App{i}")),
+        ));
+    }
+    let start = Instant::now();
+    let merged = merge_into_base(merged, incoming);
+    let between_elapsed = start.elapsed();
+    assert_eq!(merged.len(), 5000);
+    println!(
+        "merging 5000 registry entries took {registry_elapsed:?}, \
+         merging 5000 more took {between_elapsed:?}"
+    );
+    assert!(
+        registry_elapsed < Duration::from_secs(10),
+        "registry merge too slow: {registry_elapsed:?}"
+    );
+    assert!(
+        between_elapsed < Duration::from_secs(10),
+        "between-lists merge too slow: {between_elapsed:?}"
+    );
+}
+
+#[test]
+fn two_apps_installed_directly_on_the_drive_root_stay_separate() {
+    // A drive root names no app: two different apps that both
+    // report `C:\` must not merge on that alone.
+    let first = package("Acme.One_1.0.0.0_x64__abc", "Alpha", Some(r"C:\"));
+    let second = package("Contoso.Two_1.0.0.0_x64__abc", "Beta", Some(r"C:\"));
+    let merged = merge_into_base(vec![first], vec![second]);
+    assert_eq!(merged.len(), 2, "distinct apps on C:\\ are two apps");
+    // The same app reported twice at the drive root, with the
+    // same name, version and publisher, still merges.
+    let mut one = package("Acme.One_1.0.0.0_x64__abc", "Alpha", Some(r"C:\"));
+    one.publisher = known("Acme Corp".to_owned());
+    one.version = known("1.0.0".to_owned());
+    let mut two = package("Contoso.One_1.0.0.0_x64__abc", "Alpha", Some(r"C:\"));
+    two.publisher = known("Acme Corp".to_owned());
+    two.version = known("1.0.0".to_owned());
+    assert_eq!(merge_into_base(vec![one], vec![two]).len(), 1);
+}
+
+#[test]
+fn a_ten_thousand_character_name_does_not_break_merging() {
+    let long_a = format!("{} A", "A".repeat(9_999));
+    let long_b = format!("{} B", "B".repeat(9_999));
+    let mut first = package("Acme.Long_1.0.0.0_x64__abc", &long_a, Some(r"C:\Apps\Long"));
+    first.publisher = known("Acme Corp".to_owned());
+    first.version = known("1.0.0".to_owned());
+    let mut same = package(
+        "Contoso.Long_1.0.0.0_x64__abc",
+        &long_a,
+        Some(r"C:\Apps\Long"),
+    );
+    same.publisher = known("Acme Corp".to_owned());
+    same.version = known("1.0.0".to_owned());
+    assert_eq!(merge_into_base(vec![first], vec![same]).len(), 1);
+    // A different folder: the Mole veto keeps them apart
+    // even though the names are long. (A shared folder
+    // scores 100 in BCU's table, whatever the name; see
+    // `between_lists_a_shared_folder_scores_100_and_merges`.)
+    let mut other = package(
+        "Contoso.Long_1.0.0.0_x64__abc",
+        &long_b,
+        Some(r"C:\Apps\Other"),
+    );
+    other.publisher = known("Acme Corp".to_owned());
+    other.version = known("1.0.0".to_owned());
+    let first = package("Acme.Long_1.0.0.0_x64__abc", &long_a, Some(r"C:\Apps\Long"));
+    assert_eq!(merge_into_base(vec![first], vec![other]).len(), 2);
+    // Registry rule on the same long name, no scoring involved.
+    let registry = merge_registry_entries(vec![
+        app(
+            RegistryView::View64,
+            "{LONG1}",
+            Some(&long_a),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Long"),
+            Some(r"C:\Apps\Long\un.exe"),
+        ),
+        app(
+            RegistryView::View32,
+            "{LONG2}",
+            Some(&long_a),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Long"),
+            Some(r"C:\Apps\Long\un.exe"),
+        ),
+    ]);
+    assert_eq!(registry.len(), 1);
+}
+
+#[test]
+fn right_to_left_names_merge_and_stay_apart() {
+    // Hebrew and Arabic names: byte-slicing would panic on
+    // these, and case folding must not mangle them.
+    let hebrew = "אפליקציה";
+    let arabic = "تطبيق";
+    let mut first = package("Acme.Heb_1.0.0.0_x64__abc", hebrew, Some(r"C:\Apps\Heb"));
+    first.publisher = known("Acme Corp".to_owned());
+    first.version = known("1.0.0".to_owned());
+    let mut same = package("Contoso.Heb_1.0.0.0_x64__abc", hebrew, Some(r"C:\Apps\Heb"));
+    same.publisher = known("Acme Corp".to_owned());
+    same.version = known("1.0.0".to_owned());
+    assert_eq!(merge_into_base(vec![first], vec![same]).len(), 1);
+    let mut other = package("Contoso.Ara_1.0.0.0_x64__abc", arabic, Some(r"C:\Apps\Ara"));
+    other.publisher = known("Acme Corp".to_owned());
+    other.version = known("1.0.0".to_owned());
+    let first = package("Acme.Heb_1.0.0.0_x64__abc", hebrew, Some(r"C:\Apps\Heb"));
+    assert_eq!(merge_into_base(vec![first], vec![other]).len(), 2);
+    // Trailing version numbers come off RTL names as well.
+    assert_eq!(
+        strip_string_from_version_number(&format!("{hebrew} 2.0")),
+        hebrew
+    );
+    // Within the registry list too.
+    let registry = merge_registry_entries(vec![
+        app(
+            RegistryView::View64,
+            "{RTL1}",
+            Some(arabic),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Ara"),
+            Some(r"C:\Apps\Ara\un.exe"),
+        ),
+        app(
+            RegistryView::View32,
+            "{RTL2}",
+            Some(arabic),
+            Some("Acme Corp"),
+            Some("1.0.0"),
+            Some(r"C:\Apps\Ara"),
+            Some(r"C:\Apps\Ara\un.exe"),
+        ),
+    ]);
+    assert_eq!(registry.len(), 1);
+}
+
+#[test]
+fn install_folders_in_different_spellings_merge_but_empty_ones_do_not() {
+    let first = package(
+        "Acme.One_1.0.0.0_x64__abc",
+        "Alpha",
+        Some(r#""c:/apps/acme/""#),
+    );
+    let second = package(
+        "Contoso.One_1.0.0.0_x64__abc",
+        "Alpha",
+        Some(r"C:\Apps\Acme"),
+    );
+    assert_eq!(merge_into_base(vec![first], vec![second]).len(), 1);
+    // Two entries with no folder at all must not merge on
+    // "the same empty folder".
+    let first = package("Acme.One_1.0.0.0_x64__abc", "Alpha", Some(""));
+    let second = package("Contoso.Two_1.0.0.0_x64__abc", "Beta", Some(""));
+    assert_eq!(merge_into_base(vec![first], vec![second]).len(), 2);
+}
