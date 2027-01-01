@@ -1,6 +1,6 @@
 # Phase 4 review: Uninstalling
 
-**Status:** To Do
+**Status:** Done
 
 ## How to review
 
@@ -153,7 +153,7 @@
 
 ### Part 9: Finish
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
