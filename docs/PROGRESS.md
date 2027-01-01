@@ -15,11 +15,12 @@ and unknown values, and part 3 (below) added export
 to CSV/JSON and the light/dark screenshots. Step 3i
 is done: items 1, 2, 4, 5 and 6 are recorded in
 `docs/PHASE3-REVIEW.md`; item 3 was done outside
-this PC. Phase 3 is **not approved** — that is the
-user's decision — and Phase 4 has not been started.
-What remains is the user running
-`cargo run --release` without `--demo` (step 3h
-ending) and approving or rejecting Phase 3.
+this PC. Phase 3 is approved by the user on
+2027-01-01, after the user ran the real app
+without `--demo` (`cargo run --release`, step 3h
+ending). Phase 4 is current: steps 4a to 4d in
+`docs/PHASE4-STEPS.md` were written outside and
+are in the code but not connected to the app.
 Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
@@ -2252,12 +2253,13 @@ Setup fixes after Phase 0:
 
 ## Open problems
 
-- Phase 1 and Phase 2 are approved. Phase 3 (steps 3a to
-  3h, plus step 3i items 1, 2, 4, 5 and 6) is finished but
-  **not approved**: approval is the user's decision, and
-  the user still has to run `cargo run --release` without
-  `--demo` (step 3h ending). Do not start Phase 4 until
-  the user approves Phase 3.
+- Phase 1, Phase 2 and Phase 3 are approved. Phase 3 (steps 3a to
+  3h, plus step 3i items 1, 2, 4, 5 and 6) is finished, and
+  the user ran the real app without `--demo`
+  (`cargo run --release`, step 3h ending). Phase 4 is
+  current: steps 4a to 4d in `docs/PHASE4-STEPS.md` were
+  written outside and are in the code but not connected
+  to the app.
 - Timing-sensitive failures are not fully closed. One
   recorded under "Fix: the Apps header tick box did
   not deselect" could not be reproduced in six full
