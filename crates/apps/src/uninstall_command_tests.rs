@@ -190,6 +190,36 @@ fn a_quoted_path_is_taken_exactly() {
 }
 
 #[test]
+fn quotes_in_the_wrong_place_never_start_the_wrong_program() {
+    let program = r"C:\Program Files\Acme\un.exe";
+    let files = FakeFiles::with(&[program]);
+    // A quote that opens but never closes, a quote around the
+    // arguments instead of the program, and a doubled quote
+    // before the program: none may start the program, and none
+    // may panic. Each ends in a refusal or a missing program,
+    // with words, never a launch of something else.
+    for command in [
+        format!("\"{program} /S"),
+        format!("{program} \"/S\""),
+        format!("\"\"{program}\" /S"),
+        format!("{program}\"/S"),
+        format!("\"{program}\"\" /S"),
+    ] {
+        assert!(
+            plan_launch(&entry(&command), Style::Quiet, &files).is_err(),
+            "{command}"
+        );
+        assert!(
+            plan_launch(&entry(&command), Style::OwnWindow, &files).is_err(),
+            "{command}"
+        );
+    }
+    // The one placement that is right still launches.
+    let found = parts(quiet(&format!("\"{program}\" /S"), &files));
+    assert_eq!((found.0.as_str(), found.1.as_str()), (program, "/S"));
+}
+
+#[test]
 fn variables_are_filled_in_first() {
     let files =
         FakeFiles::with(&[r"C:\Apps\Acme One\un.exe"]).with_variable("ACME", r"C:\Apps\Acme One");

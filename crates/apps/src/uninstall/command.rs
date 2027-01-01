@@ -310,10 +310,23 @@ fn split(command: Option<&str>, files: &dyn Files) -> Result<(String, String), N
     if text.contains('\0') {
         return Err(refused("it holds a character no command may hold"));
     }
+    // A quotation mark only belongs around the program, at the
+    // start. One anywhere else, around the arguments or
+    // doubled, makes the program's end doubtful, so nothing is
+    // started rather than guessing.
+    if !text.starts_with('"') && text.contains('"') {
+        return Err(refused("a quotation mark is in the wrong place"));
+    }
     if let Some(rest) = text.strip_prefix('"') {
         let (program, arguments) = rest
             .split_once('"')
             .ok_or_else(|| refused("a quotation mark is missing"))?;
+        // The closing quote ends the program. A second quote
+        // glued to it would make the program's end doubtful.
+        // An argument glued to it, such as `"/a`, is kept.
+        if arguments.starts_with('"') {
+            return Err(refused("a quotation mark is in the wrong place"));
+        }
         return existing(program.trim(), arguments.trim(), command, files);
     }
     if !starts_with_drive(text) {
