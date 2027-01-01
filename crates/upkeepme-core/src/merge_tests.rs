@@ -2342,3 +2342,34 @@ fn install_folders_in_different_spellings_merge_but_empty_ones_do_not() {
     let second = package("Contoso.Two_1.0.0.0_x64__abc", "Beta", Some(""));
     assert_eq!(merge_into_base(vec![first], vec![second]).len(), 2);
 }
+
+#[test]
+fn stray_spaces_do_not_hide_a_match_from_the_index() {
+    let entry = |key: &str, name: &str, version: &str, publisher: &str, folder| {
+        app(
+            RegistryView::View64,
+            key,
+            Some(name),
+            Some(publisher),
+            Some(version),
+            folder,
+            None,
+        )
+    };
+    let folder = Some(r"C:\Apps\Acme");
+    for (first, second) in [
+        // By folder and name.
+        (
+            entry("{ONE}", "Acme", "1.0", "Acme Corp", folder),
+            entry("{TWO}", " acme ", "2.0", "Other", folder),
+        ),
+        // By name, version and publisher.
+        (
+            entry("{ONE}", "Acme", "1.0", "Acme Corp", None),
+            entry("{TWO}", "Acme ", " 1.0", "ACME Corp ", None),
+        ),
+    ] {
+        assert!(registry_entries_match(&first, &second));
+        assert_eq!(merge_registry_entries(vec![first, second]).len(), 1);
+    }
+}

@@ -129,14 +129,13 @@ fn a_source_reported_as_failed_stays_failed_if_it_answers_before_its_turn() {
     // Features are held behind a door and only let through
     // once the scan has reported them as too slow, so the
     // answer arrives after the failure however the threads
-    // are scheduled. The registry is still in flight, so the
-    // late answer would arrive before its merge turn.
+    // are scheduled. The registry waits behind a second door
+    // until that answer is in: features are added only after
+    // the registry, so their turn has not come yet.
     let door = Arc::new(Door::default());
+    let registry_door = Arc::new(Door::default());
     let mut inputs = inputs();
-    inputs.registry = slow(
-        Duration::from_millis(30),
-        vec![registry_app("a", "Alpha", None)],
-    );
+    inputs.registry = behind(&registry_door, vec![registry_app("a", "Alpha", None)]);
     inputs.features = {
         let door = Arc::clone(&door);
         Arc::new(move |_| {
@@ -163,6 +162,11 @@ fn a_source_reported_as_failed_stays_failed_if_it_answers_before_its_turn() {
             )
     });
     door.open();
+    // Time for the late answer to arrive. Were it later still,
+    // the test would pass without proving anything; it cannot
+    // fail because of it.
+    std::thread::sleep(Duration::from_millis(200));
+    registry_door.open();
     let updates = log.finished(generation);
     assert_eq!(
         state(&updates, AppSource::WindowsFeature),

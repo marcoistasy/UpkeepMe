@@ -327,8 +327,11 @@ fn one_failed_source_keeps_the_other_rows_and_names_the_source() {
     ]);
     inputs.steam = failed_source("steam");
     let (window, apps) = start(inputs);
-    wait(&window, &apps, "the registry rows", |w| rows(w).len() == 2);
-    assert_eq!(window.get_scan_state(), 4, "'Some apps may be missing'");
+    // State 4 is "Some apps may be missing". The rows and the
+    // failure arrive in either order.
+    wait(&window, &apps, "the rows and the failure", |w| {
+        rows(w).len() == 2 && w.get_scan_state() == 4
+    });
     let message = window.get_scan_message().to_string();
     assert!(
         message.contains("Steam"),
@@ -402,8 +405,10 @@ fn a_failed_source_is_named_even_while_a_search_has_no_match() {
     let mut inputs = registry_only(vec![registry_app("a", "Alpha", Some(300))]);
     inputs.steam = failed_source("steam");
     let (window, apps) = start(inputs);
-    wait(&window, &apps, "the registry row", |w| rows(w).len() == 1);
-    assert_eq!(window.get_scan_state(), 4);
+    // The row and the failure arrive in either order.
+    wait(&window, &apps, "the row and the failure", |w| {
+        rows(w).len() == 1 && w.get_scan_state() == 4
+    });
     window.set_search_text("zzz".into());
     window.invoke_search_changed("zzz".into());
     assert!(rows(&window).is_empty(), "the search itself hides the row");

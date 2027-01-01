@@ -765,13 +765,15 @@ fn index_remove(
 }
 
 /// The registry match keys of one entry, for the index.
+/// Text is trimmed as [`same_text`] does: a key that is
+/// stricter than the check would hide a match from it.
 fn registry_keys(app: &App) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut folder_name = Vec::new();
     if let (Some(folder), Some(name)) = (present(&app.install_folder), present(&app.name)) {
         folder_name.push(format!(
             "{}\u{1}{}",
             folder_key(folder),
-            name.to_lowercase()
+            name.trim().to_lowercase()
         ));
     }
     let mut commands = Vec::new();
@@ -786,9 +788,9 @@ fn registry_keys(app: &App) -> (Vec<String>, Vec<String>, Vec<String>) {
     ) {
         triple.push(format!(
             "{}\u{1}{}\u{1}{}",
-            name.to_lowercase(),
-            version.to_lowercase(),
-            publisher.to_lowercase()
+            name.trim().to_lowercase(),
+            version.trim().to_lowercase(),
+            publisher.trim().to_lowercase()
         ));
     }
     (folder_name, commands, triple)

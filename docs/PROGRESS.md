@@ -41,6 +41,26 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Step 3i: outside check of the review
+
+1. The one failed `scripts/ci.ps1` run was the test's
+   fault. `a_failed_source_is_named_even_while_a_search_...`
+   asserted the failed state as soon as the first row was
+   there; the failure may arrive after the row. It now
+   waits for both, and so does
+   `one_failed_source_keeps_the_other_rows_and_names_the_source`,
+   which had the same fault.
+2. `a_source_reported_as_failed_stays_failed_if_it_answers_
+   before_its_turn`, rewritten in item 4, no longer proved
+   its rule: with the rule removed it still passed, because
+   the registry had already finished. The registry now waits
+   behind a second door, and the test fails without the rule.
+3. The merge index from item 4 did not trim text where
+   `same_text` does, so a stray space could hide a match.
+   The scanner trims names already, so no real list was
+   affected. The old and new merges were compared on 80,000
+   random lists: no difference after the fix.
+
 ## Step 3i, items 5 and 6: read-only proof and safety still holds
 
 Part 4 of `docs/PHASE3-REVIEW.md` has the full
@@ -2246,12 +2266,9 @@ Setup fixes after Phase 0:
   `docs/PHASE3-REVIEW.md`); it is not identified. The
   one reproduced case, `nothing_from_an_older_scan_…`,
   was fixed by making the test wait for the first worker
-  to enter. And one of the three full `scripts/ci.ps1`
-  runs for step 3i items 5 and 6 failed on
-  `real_steady_tests::a_failed_source_is_named_even_while_a_search_has_no_match`
-  (scan state 1 instead of 4 at `real_steady_tests.rs:406`),
-  passing in the other two runs; it was left unfixed
-  in that session, which was limited to items 5 and 6.
+  to enter. The failure in one of the three full runs for
+  items 5 and 6 is explained and fixed (see "Outside check
+  of the review").
 - Not proved, recorded in Part 2 of
   `docs/PHASE3-REVIEW.md`: the quiet-command fallback
   wiring in `registry_raw.rs`, the Store async-wait /
