@@ -14,7 +14,7 @@ use super::outside::{delayed_run_factory, run_factory};
 use super::pretend_pc::PcState;
 use super::setup::{
     one_app_pc, one_app_setup, registry_app, run_item, start_run, start_setup, start_with,
-    start_with_log, unwritable_log_path, wait_run,
+    start_with_log, temp_log_path, unwritable_log_path, wait_run,
 };
 use super::{PLAYER, SECOND};
 
@@ -160,6 +160,42 @@ fn a_log_that_cannot_be_written_never_changes_a_result_and_is_said_on_finished()
     assert!(
         safety::read_log(std::path::Path::new(&setup.log_path)).is_err(),
         "the log path is a directory, so nothing was written"
+    );
+}
+
+#[test]
+fn a_log_below_a_file_never_changes_a_result_and_is_said_on_finished() {
+    // The log's folder cannot be made: a file sits where the
+    // folder should go. No record lands, the app is still
+    // removed, and Finished says the log was lost.
+    let blocker = temp_log_path().parent().expect("the temp folder").join("blocker");
+    std::fs::write(&blocker, b"not a folder").expect("the blocker file");
+    let log_path = blocker.join("operations.log");
+    let pc = one_app_pc("a", r"C:\a\un.exe /S", act(0, &[("a", SECOND)]));
+    let factory = run_factory(Arc::clone(&pc));
+    let setup = start_with_log(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+        Some(factory),
+        log_path.clone(),
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    assert_eq!(
+        run_item(&setup.window, "Alpha").state,
+        RunRowState::Done,
+        "an unwritable log does not change the app's result"
+    );
+    assert!(setup
+        .window
+        .get_finished_status()
+        .space_note
+        .contains("Some of this run could not be written to the log."));
+    assert!(
+        safety::read_log(&log_path).is_err(),
+        "no log file was written below the blocker"
     );
 }
 
