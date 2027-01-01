@@ -44,6 +44,8 @@ mod export_file_tests;
 #[allow(clippy::disallowed_methods)]
 mod one_door_tests;
 #[cfg(test)]
+mod one_starter_tests;
+#[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod op_log_tests;
 #[cfg(test)]

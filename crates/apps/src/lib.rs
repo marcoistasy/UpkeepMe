@@ -27,6 +27,7 @@ pub mod registry_source;
 pub mod scoop_source;
 pub mod steam_source;
 pub mod store_source;
+pub mod uninstall;
 pub use chocolatey_source::PlatformChocolateySource;
 pub use features_source::PlatformFeatureSource;
 pub use registry_source::PlatformRegistrySource;
@@ -89,3 +90,10 @@ mod scoop_tests;
 mod steam_tests;
 #[cfg(test)]
 mod store_tests;
+#[cfg(test)]
+mod uninstall_command_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod uninstall_process_tests;
+#[cfg(test)]
+mod uninstall_run_tests;

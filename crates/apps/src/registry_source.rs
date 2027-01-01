@@ -8,7 +8,6 @@
 //! entry becomes a [`ScanProblem`] and the scan continues.
 
 use crate::{RegistryEntry, RegistrySource, ScanProblem};
-use platform::registry_apps::UninstallKey;
 use upkeepme_core::app::{RegistryHive, RegistryKeyRef, RegistryView};
 
 /// The uninstall registry, read through `platform`.
@@ -33,18 +32,7 @@ impl RegistrySource for PlatformRegistrySource {
     }
 
     fn read_entry(&self, key: &RegistryKeyRef) -> Result<RegistryEntry, ScanProblem> {
-        let raw_key = UninstallKey {
-            hive: match key.hive {
-                RegistryHive::LocalMachine => platform::RegistryHive::LocalMachine,
-                RegistryHive::CurrentUser => platform::RegistryHive::CurrentUser,
-            },
-            view: match key.view {
-                RegistryView::View64 => platform::RegistryView::View64,
-                RegistryView::View32 => platform::RegistryView::View32,
-            },
-            subkey: key.subkey.clone(),
-        };
-        platform::read_raw_uninstall_entry(&raw_key)
+        platform::read_raw_uninstall_entry(&platform_key(key))
             .map(registry_entry_from_raw)
             .map_err(|err| {
                 ScanProblem::new(
@@ -53,6 +41,21 @@ impl RegistrySource for PlatformRegistrySource {
                     format!("{}: {}", err.operation, err.target),
                 )
             })
+    }
+}
+
+/// The key as `platform` names it.
+pub(crate) fn platform_key(key: &RegistryKeyRef) -> platform::UninstallKey {
+    platform::UninstallKey {
+        hive: match key.hive {
+            RegistryHive::LocalMachine => platform::RegistryHive::LocalMachine,
+            RegistryHive::CurrentUser => platform::RegistryHive::CurrentUser,
+        },
+        view: match key.view {
+            RegistryView::View64 => platform::RegistryView::View64,
+            RegistryView::View32 => platform::RegistryView::View32,
+        },
+        subkey: key.subkey.clone(),
     }
 }
 

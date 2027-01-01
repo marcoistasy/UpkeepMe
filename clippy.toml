@@ -25,7 +25,10 @@
 # operation log's append-only `OpenOptions` in op_log_write.rs and
 # the app-list cache's in app_cache_file.rs, which are not among
 # these methods; `one_door_tests.rs` confines them by file.
+# Phase 4: only `platform::process_family` may start a program,
+# and only the uninstall runner in `apps` may call it.
 disallowed-methods = [
+    { path = "std::process::Command::new", reason = "only platform::process_family may start a program" },
     { path = "platform::delete_entry", reason = "only safety::removal may call the platform delete primitive" },
     { path = "platform::recycle", reason = "only safety::removal may call the platform recycle primitive" },
     { path = "std::fs::remove_file", reason = "only safety may delete files" },

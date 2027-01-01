@@ -17,6 +17,7 @@ pub mod final_path;
 pub mod icon;
 pub mod json;
 pub mod msi_folders;
+pub mod process_family;
 pub mod recycle;
 pub mod registry_apps;
 pub mod registry_raw;
@@ -56,6 +57,8 @@ mod json_tests;
 #[allow(clippy::disallowed_methods)]
 mod msi_folders_tests;
 #[cfg(test)]
+mod process_family_tests;
+#[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod registry_apps_tests;
 #[cfg(test)]
@@ -90,6 +93,10 @@ pub use file_identity::{
 pub use final_path::{ResolvedPath, final_path, is_link, resolve_safe};
 pub use icon::{IconImage, extract_icon, load_image};
 pub use msi_folders::{local_day, msi_product_files, msi_product_icon, packed_product_code};
+pub use process_family::{
+    ELEVATION_REQUIRED, FamilyMember, FamilyUsage, ProcessFamily, mutex_exists, start_family,
+    system_folder,
+};
 pub use recycle::recycle;
 pub use registry_apps::{
     RegistryHive, RegistryView, StorePackageRecord, UninstallEntryRecord, UninstallEntryState,
