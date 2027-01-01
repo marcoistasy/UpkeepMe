@@ -11,7 +11,7 @@ use super::SECOND;
 use super::fake_pc::act;
 use super::pretend_pc::PcState;
 use super::setup::{
-    assert_row, one_app_setup, registry_app, start_run, start_setup, wait_finished,
+    assert_row, one_app_setup, registry_app, run_items, start_run, start_setup, wait_finished,
 };
 
 // ---- Outcome words ----
@@ -239,6 +239,34 @@ fn one_outside_makes_the_whole_run_in_order() {
     assert_eq!(*setup.pc.factory_calls.lock().unwrap(), 1);
     assert_row(&setup.window, "Alpha", RunRowState::Done, "", "");
     assert_row(&setup.window, "Beta", RunRowState::Done, "", "");
+}
+
+#[test]
+fn an_app_refused_in_review_is_not_in_the_run() {
+    // Beta's entry is gone, so Review refuses it. The run must
+    // start Alpha only: Beta is never started and gets no run row.
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_entry("gone", EntryRead::Gone)
+        .with_act("a", act(0, &[("a", SECOND)]));
+    let setup = start_setup(
+        vec![
+            registry_app("a", "Alpha", RegistryHive::CurrentUser),
+            registry_app("gone", "Beta", RegistryHive::CurrentUser),
+        ],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha", "Beta"]);
+    wait_finished(&setup);
+    assert_eq!(setup.pc.started(), [r"C:\a\un.exe"]);
+    assert!(
+        run_items(&setup.window)
+            .iter()
+            .all(|item| item.name != "Beta")
+    );
+    assert_row(&setup.window, "Alpha", RunRowState::Done, "", "");
 }
 
 #[test]

@@ -84,7 +84,7 @@
 
 ### Part 6: Break the rules (2 of 2)
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -194,3 +194,13 @@
 - A late click on Skip or End does not reach the next app: the `controls.take_request()` drain in `run` (`queue.rs`) was removed. 1 failed: `uninstall_run_tests::a_late_click_does_not_reach_the_next_app` (End). That test did not press Skip, so a late-Skip test was added and committed first: `a_late_skip_does_not_reach_the_next_app` passes on the good code and fails with the same drain removed.
 - Stop starts no other app: the `controls.is_stopping()` check in `run` was made `false`. 3 failed, headed by `uninstall_run_tests::stop_finishes_this_app_and_starts_no_other` (also `pause_waits_between_apps_and_stop_ends_a_pause` and `uninstall_helper_tests::stop_lets_the_helper_finish_the_app_it_is_at`).
 - Nothing was weakened; only the one new Skip test was added. `git status` shows no broken code left.
+
+### Part 6 (break the rules, 2 of 2)
+
+- All five rules were broken in turn, that crate's tests run each time, then the file was put back with `git checkout -- <file>`. Only the one new test below was added; nothing was weakened.
+- The helper refuses a command that differs from its own: the `same` comparison in `from_request` (`one_app.rs`) was removed. 1 failed in `cargo test -p apps` (271 passed): `uninstall_helper_tests::the_helper_runs_its_own_command_or_none` (the changed request ran and returned `Removed` instead of `ChangedSinceReview`).
+- Steam is never started as administrator: `may_run_elevated` in `helper.rs` gave `Installer::Steam` the Program Files rule. 1 failed in `cargo test -p apps` (271 passed): `uninstall_helper_tests::only_programs_that_administrators_guard_get_the_helpers_rights` on `C:\Program Files\Steam\steam.exe`.
+- An app refused in Review is not in the run: no test ran a mixed approved/unapproved sheet, so one was added first, `real_run_tests::outcomes::an_app_refused_in_review_is_not_in_the_run` (passes on good code). Then `deliver` gave unapproved apps the first approved app's `Approved`: that test failed (Beta got a run row).
+- No run starts while `Feature::Uninstall` is off: `run_factory_for` in `real_apps.rs` ignored its argument. 1 failed in `cargo test -p app` (211 passed): `real_apps::tests::run_factory_only_when_uninstall_is_on`.
+- `--try` with `--demo` is refused: the `demo` guard in `parse_try` (`allowed.rs`) was removed. 1 failed in `cargo test -p app` (211 passed): `allowed::tests::try_with_demo_or_unknown_or_missing_stops_with_a_message` (`Ok([Uninstall])` instead of an error).
+- `git status` shows no broken code left. Commits could not be signed: the 1Password SSH agent returned `failed to fill whole buffer` on every attempt, so the two commits (the new test, and this part's results) are staged/pending in the working tree and were not made without weakening the signing config.
