@@ -54,7 +54,7 @@
 
 ### Part 4: Rules and tests, steps 4g-4 to 4g-6
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -180,3 +180,8 @@
 - Problem, found by a test, fixed: a late event from a finished run rewrote the Finished row. `apply_event` checked only generation, and `Delivery::Finished` leaves `generation` unchanged, so `a_second_run_drops_the_first_runs_events` (failed against generation 1 after the run ended) rewrote a Done row to Failed. Now `apply_event` also requires `state.active`; the stale-generation test still passes.
 - Problem, fixed with a test: `can_try_window` had only the Store negative tested. Added `a_needs_administrator_app_is_not_offered_the_try_button` and `a_changed_app_is_not_offered_the_try_button` (Skipped is never offered); the StillInstalled-positive, Store, TookTooLong and HelperLost cases already existed.
 - Not built, left as is: none. Nothing was weakened. Full `.\scripts\ci.ps1` passes (the known `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` flake was not touched).
+
+### Part 4 (steps 4g-4 to 4g-6)
+
+- Fine: 13 rules. 4g-4: `push_tray` in `real_apps/tray.rs` had `a_scan_while_review_is_open_changes_only_the_tray`; check numbering in `open`/`try_window` and the drops in `deliver`/`deliver_try` (`is_current_check`, `review_shown`) had `a_late_answer_from_an_older_open_is_dropped_when_a_newer_open_starts`, `a_review_answer_that_arrives_after_the_sheet_is_closed_is_dropped`, `a_try_answer_for_an_older_check_is_dropped` and `a_try_answer_that_arrives_after_the_sheet_is_closed_is_dropped`; `run_button` had `run_button_says_nothing_here_when_a_run_factory_has_no_approved_app`; `log_lost` in `real_run/jobs.rs` had `a_run_with_no_log_file_to_name_is_said_to_be_lost_on_finished`. 4g-5: `allowed.rs` had `on_by_default_is_exactly_empty`, `try_switches_one_feature_on_for_this_start_only`, `try_with_demo_or_unknown_or_missing_stops_with_a_message`, `a_feature_is_on_only_from_the_default_or_try`, `the_title_marks_a_tried_feature` and `feature_names_are_written_lowercase`; `run_factory_for` in `real_apps.rs` had `run_factory_only_when_uninstall_is_on` and `this_pc_for_window_only_in_real_apps`; `removal_of` in `records.rs` had `a_live_store_row_goes_quietly_and_a_saved_one_waits`. 4g-6: the split kept the 49 `real_run_tests` tests (same names, all present at `de7026e`), the four source files are now 296/288/378/40 lines with the moved code under 500, and the source-reading tests still find `ThisPc::for_window`, `ScanEngine::for_this_pc` and `fn run_factory_for` in `real_apps.rs`. Every rule was checked by breaking it once: all 11 mutations failed their test, and each file was restored.
+- Problem, fixed with a test: none. Not built, left as is: none. Nothing was weakened; no code or test was changed. Full `.\scripts\ci.ps1` passes.
