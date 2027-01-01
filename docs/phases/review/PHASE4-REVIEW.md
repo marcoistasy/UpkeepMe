@@ -226,10 +226,23 @@
 - Demo to real: none. Every `demo_*` file in `crates/app/src` imports only other `demo_*` files and shared, non-real modules (`basket`, `rows`, `apps_model`, `treemap`, `upkeepme_core::demo*`); none names `real_apps`, `real_review`, `real_run`, `ThisPc`, `ScanEngine`, `apps::` or `platform::`. The one real→demo call, `real_run/events.rs:169` (`crate::demo::sync_runs`, also used by `demo_run.rs:272`), is the other way round and not a demo→real path. `main.rs` splits demo from real (`demo::wire` vs `RealApps::start`) and no `.slint` file names real code.
 - No faults found, so nothing was fixed. Nothing was weakened; no code or test was changed. Full `.\scripts\ci.ps1` passes.
 
-### Part 9 (finish) — NOT DONE
+### Part 9 (finish)
 
 - CI, three runs without switches, no time limit raised: run 1 passed (`Full run passed.`, tests 52 s). Run 2 failed (exit 101, `error: 1 target failed: -p platform --lib`). Run 3 failed the same way: `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` panicked at `crates\platform\src\process_family_tests.rs:118:5`. That test passes alone (1 passed, 1.50 s). It is the known parallel-load flake already in `docs/PROGRESS.md` (fails on the clean tree); not fixed here, and no timeout was raised.
 - PLAN.md Phase 4 "Done when", met: the test-program clause. Normal exit and failure (`uninstall_process_tests`: `a_real_program_that_removes_its_entry_is_a_success`, `a_real_failure_is_reported_with_its_code`), child outliving parent (`a_real_child_that_outlives_its_parent_is_waited_for` and the platform test above), stall (`an_idle_uninstaller_looks_stuck_after_half_a_minute_and_is_never_ended`), restart request (`exit_codes_mean_what_their_installer_means`: 3010/1641 → `RestartNeeded`), Skip and Stop (`skip_goes_on_and_leaves_it_running`, `stop_finishes_this_app_and_starts_no_other`, `uninstall_run_tests`).
 - PLAN.md Phase 4 "Done when", not met: "A full run in a virtual machine removes at least one MSI, Inno, NSIS, Store and per-user app." No such run has happened. It is step 4i, marked "First, you do this yourself" and still To Do; the model must not start the app or an uninstaller, and `Feature::Uninstall` is off by default (`--try uninstall`, user in a VM only).
 - Could not be tested: any real removal (MSI/Inno/NSIS/Store/per-user, elevation prompt, helper from `Program Files`, Store package removal against the real Windows package API, 10-minute MSI/Steam waits, 30-minute limit); GUI behaviour with real data; light/dark screenshots of the real pages. All need step 4i's VM run by the user, or a real machine, which this review must not use. Also untested here: whether the flake passes reliably under parallel load — 2 of 3 full runs failed on it.
 - Status left as To Do: this part, the review header, and step 4h, because not every part is Done and the VM clause is unmet. Nothing was changed except this record; `git status` is clean apart from this file. No app or uninstaller was started.
+
+### Trial run without Windows (2027-01-01) — not step 4i
+
+Done outside, with Wine 9 instead of Windows. Wine is not Windows, so this does not replace step 4i. The apps were made for the test, with real MSI, Inno Setup and NSIS installers. The GUI was used with real mouse clicks.
+
+- Removed and really gone, entry and folder: one MSI, one Inno Setup, one NSIS for all users, one NSIS for the current user. UpkeepMe called all four removed.
+- An uninstaller that reported success but removed nothing, and one that refused to go quietly: both called "still installed". Correct. The second one went with "Try with its own window". Cancelled there first, it was called "still installed".
+- The four apps that were not ticked kept their entries, and their files were identical. Nothing else outside the Windows folder went away.
+- Stop, closing once and closing twice did what they say. The uninstaller kept running.
+- The release helper worked from Program Files and refused from another folder.
+- The log had the right line for every app that finished.
+- Faults found: the five in step 4h-1.
+- Not tested, because Wine cannot: Windows' administrator prompt with Yes and No, Store apps, "Looks stuck" with Keep waiting, Skip and End, an app that needs a restart, and repairing an MSI app afterwards. The app itself was a debug build with Slint's software renderer.

@@ -59,7 +59,8 @@ fn part_sleeps() {
 #[ignore = "a part played for another test"]
 fn part_sleeps_briefly() {
     if asked_for() {
-        std::thread::sleep(Duration::from_millis(1500));
+        // Long enough to be seen on a busy PC.
+        std::thread::sleep(Duration::from_secs(4));
     }
 }
 
@@ -111,11 +112,13 @@ fn the_exit_code_that_means_still_running_is_read_as_an_end() {
 #[test]
 fn a_child_that_outlives_its_parent_is_still_followed() {
     let family = play("part_leaves_a_child_behind");
-    wait_until("the first one ends", || {
-        family.exit_code().expect("exit code").is_some()
+    // Windows can list the first one for a moment after it gave
+    // its exit code, so the two are waited for together.
+    let mut left = Vec::new();
+    wait_until("the first one ends and only its child is left", || {
+        left = family.members().expect("members");
+        family.exit_code().expect("exit code").is_some() && left.len() == 1
     });
-    let left = family.members().expect("members");
-    assert_eq!(left.len(), 1, "the child is still there: {left:?}");
     let own = std::env::current_exe().expect("own path");
     let own = own.file_name().and_then(|name| name.to_str());
     assert_eq!(left[0].name.as_deref(), own);

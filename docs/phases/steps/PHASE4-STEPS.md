@@ -37,6 +37,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 4g-5 | Features that change the PC stay off until they have been tested. Uninstalling can be switched on for one start. | Done |
 | 4g-6 | Nothing new for the user. The code is easier to work on. | Done |
 | 4h | The uninstall code has been checked by someone who did not write it. | Done |
+| 4h-1 | Small faults from the first trial run are gone. | To Do |
 | 4i | UpkeepMe has really removed five kinds of app, and nothing else changed. | To Do |
 | 4j | Uninstalling works in the normal app, without a test switch. | To Do |
 
@@ -307,6 +308,30 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:** use the prompts in `docs/phases/review/PHASE4-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
+## Step 4h-1: Faults from the trial run
+
+**Status:** To Do
+
+**Functionality added:** Small faults from the first trial run are gone.
+
+**Risk:** Low
+
+**Good to know:**
+
+- The trial run is described under "Trial run without Windows" in `docs/phases/review/PHASE4-REVIEW.md`.
+
+**Prompt:**
+
+> Do step 4h-1 only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/ui/review.slint`, `crates/app/src/real_run/jobs.rs`, `crates/apps/src/uninstall/real.rs` and `crates/apps/src/directory.rs`.
+>
+> 1. On the real Review sheet, the Uninstall button fills half the footer. The text that took up the space is hidden with the restore point. Put an empty stretching element there, so that both buttons keep their own width on the right.
+> 2. On the Review sheet, the reason why an app cannot be removed is cut off with "...". An app without a method may use that column too, and the reason may take two lines.
+> 3. Closing the app during a run leaves no trace of the uninstaller that was started. Write a log record when an app starts: add `LogAction::Started`, written as "started" and read back. Old log lines must still read. The record for the result stays as it is.
+> 4. UpkeepMe lists its own folder as an app that is not registered. Leave out the folder that `upkeepme.exe` runs from. Pass that folder in, so that a test can use a pretend one.
+> 5. If a release build is not in Program Files, a machine-wide app fails with "the helper did not answer". Say "UpkeepMe must be installed in Program Files for this". The app can know this before it starts the helper, so Windows' prompt must not appear at all. Use the same check as the helper, in one place.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
 ## Step 4i: Real uninstalls in a virtual machine
 
 **Status:** To Do
@@ -321,8 +346,10 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 2. On your PC, run `cargo build --release`. Copy `upkeepme.exe` and `upkeepme-helper.exe` into `C:\Program Files\UpkeepMe` in the virtual machine. If the app does not start, install Microsoft's Visual C++ Redistributable (x64) there.
 3. Install at least one app of each kind: MSI, Inno Setup, NSIS, Store, and one installed only for your user. Install a sixth one to cancel.
 4. Start it with `upkeepme.exe --try uninstall`. Uninstall all six in one run. When the sixth one asks, cancel it. If it never asks, cancel it with "Try with its own window" in another run.
-5. Restart the virtual machine. Check that the other apps still work.
-6. Write down for each app: its kind, what UpkeepMe said, and whether it is really gone. Then send the prompt below.
+5. Install an app with an uninstaller that waits for an answer, and leave its window alone for a minute. "Looks stuck" must appear. Try Keep waiting, then End.
+6. Uninstall one more machine-wide app, and say No to Windows' prompt. It must say so, and the app must still be there.
+7. Restart the virtual machine. Check that the other apps still work.
+8. Write down for each app: its kind, what UpkeepMe said, and whether it is really gone. Then send the prompt below.
 
 **Prompt:**
 

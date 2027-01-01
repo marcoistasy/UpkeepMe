@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling
-- **Next step:** 4h, in `docs/phases/steps/PHASE4-STEPS.md`
+- **Next step:** 4h-1, in `docs/phases/steps/PHASE4-STEPS.md`
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** nothing yet. The app finds and exports apps, and changes nothing
 
@@ -17,7 +17,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 | 1 The whole GUI in demo mode | Done |
 | 2 Safety | Done |
 | 3 Finding apps | Done |
-| 4 Uninstalling | 4a to 4g-6 done: uninstalling works from Review to Finished in tests, can be switched on for one start with `--try uninstall`, and the real Apps/Review/Run files are split by subject. No real run has been tried yet |
+| 4 Uninstalling | 4a to 4g-6 done: uninstalling works from Review to Finished in tests, can be switched on for one start with `--try uninstall`, and the real Apps/Review/Run files are split by subject. A trial run under Wine worked. No run on real Windows yet |
 | 5 to 11 | To Do |
 
 ## Decisions that later steps must keep
@@ -50,7 +50,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Open problems
 
 - The helper is only as safe as its folder. Step 11b solves this. Until then, do not give UpkeepMe to anyone else.
-- `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` (platform) fails under parallel load but passes alone; it also fails on the clean tree. Not fixed in 4g-6, which touched only `app`.
+- `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` failed in 2 of 3 full runs. The test was changed to wait longer. If it fails again, write its message here.
 
 ## History
 
