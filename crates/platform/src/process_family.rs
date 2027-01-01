@@ -51,7 +51,7 @@ use crate::wide;
 pub const ELEVATION_REQUIRED: u32 = ERROR_ELEVATION_REQUIRED.0;
 
 /// Windows' limit for a whole command line, closing NUL included.
-const MAX_COMMAND_LINE: usize = 32_767;
+pub(crate) const MAX_COMMAND_LINE: usize = 32_767;
 
 /// Closed on drop. Closing a handle never ends what it refers to.
 pub(crate) struct Owned(pub(crate) HANDLE);

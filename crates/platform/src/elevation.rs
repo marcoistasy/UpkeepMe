@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{GUID, PCWSTR};
 
 use crate::error::PlatformError;
-use crate::process_family::{Owned, failed, system_folder};
+use crate::process_family::{MAX_COMMAND_LINE, Owned, failed, system_folder};
 use crate::wide;
 
 /// The user said no at Windows' prompt. Nothing was started.
@@ -141,6 +141,11 @@ pub fn start_elevated(
         || arguments.contains('\0')
         || !program.to_ascii_lowercase().ends_with(".exe")
     {
+        return Err(PlatformError::new(START, program));
+    }
+    // As in `process_family`: a line over Windows' limit would
+    // be truncated by the prompt, so it never reaches it.
+    if program.len() + arguments.len() > MAX_COMMAND_LINE {
         return Err(PlatformError::new(START, program));
     }
     let (file, parameters, verb) = (wide(program), wide(arguments), wide("runas"));

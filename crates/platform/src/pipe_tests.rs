@@ -193,3 +193,14 @@ fn only_a_full_path_to_a_program_reaches_the_prompt() {
     }
     assert!(start_elevated(r"C:\a.exe", "a\0b", 0).is_err());
 }
+
+#[test]
+fn a_command_line_too_long_for_windows_is_refused_before_the_prompt() {
+    // `start_family` refuses a line over 32,767 characters
+    // before starting anything. `start_elevated` must do the
+    // same: a command that Windows would truncate must never
+    // reach the prompt.
+    let too_long = " ".repeat(32_768);
+    assert!(start_elevated(r"C:\a.exe", &too_long, 0).is_err());
+    assert!(start_elevated(r"C:\a.exe", &format!("x{too_long}"), 0).is_err());
+}
