@@ -192,6 +192,32 @@ fn apps_of_the_user_and_steam_games_never_reach_the_helper() {
 }
 
 #[test]
+fn a_long_or_odd_command_round_trips_through_the_helper_message() {
+    // A 10,000-character argument line with tabs, backslashes
+    // and a right-to-left word survives `to_text`/`from_text`
+    // exactly, so the helper compares what the user reviewed
+    // and starts nothing on a mismatch of even one character.
+    let odd = format!("{} تطبيق", "x".repeat(9_990));
+    let mut run = request(ACME);
+    run.arguments = format!("--flag={odd}\t--back\\slash");
+    let text = ToHelper::Run(run.clone()).to_text();
+    assert_eq!(ToHelper::from_text(&text), Some(ToHelper::Run(run.clone())));
+    // One character different is not the same message.
+    let changed = text.replacen("xxx", "yyy", 1);
+    assert_ne!(ToHelper::from_text(&changed), Some(ToHelper::Run(run.clone())));
+    // A key name over 255 characters is not a key at all.
+    let mut long_key = request(ACME);
+    long_key.target = MachineTarget::Entry {
+        view: RegistryView::View64,
+        subkey: "a".repeat(256),
+    };
+    assert_eq!(
+        ToHelper::from_text(&ToHelper::Run(long_key).to_text()),
+        None
+    );
+}
+
+#[test]
 fn the_helper_runs_its_own_command_or_none() {
     let asked =
         |request: RunRequest| send_raw(&[ToHelper::Run(request).to_text()], act(0, &["acme"]));
