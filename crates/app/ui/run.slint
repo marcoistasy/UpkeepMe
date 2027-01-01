@@ -26,6 +26,15 @@ export struct RunItem {
     icon: IconName,
     state: RunRowState,
     detail: string,
+    // Shown instead of the state's usual word when not empty.
+    word: string,
+    // The real run sets these from the reviewed app: Skip and End
+    // hide when false, and "Try with its own window" only shows
+    // when true, which the real run keeps false while a run goes.
+    // The demo sets them to what it has always shown.
+    can-skip: bool,
+    can-end: bool,
+    can-try-window: bool,
 }
 
 export struct RunStatus {
@@ -73,12 +82,15 @@ export component RunRow inherits Rectangle {
 
     property <bool> failed: root.item.state == RunRowState.failed;
     property <bool> stuck: root.item.state == RunRowState.stuck;
+    // A detail shows on failed and stuck rows, and on any other
+    // row that carries one, such as a skipped or done row.
+    property <bool> expanded: root.failed || root.stuck || root.item.detail != "";
     property <color> state-color: root.item.state == RunRowState.done ? Theme.moss
         : root.failed ? Theme.rust
         : root.stuck ? Theme.amber
         : root.item.state == RunRowState.removing ? Theme.petrol : Theme.muted;
 
-    height: root.failed || root.stuck ? Theme.sheet-row-height * 2 + Theme.space-8 : Theme.sheet-row-height;
+    height: root.expanded ? Theme.sheet-row-height * 2 + Theme.space-8 : Theme.sheet-row-height;
     vertical-stretch: 0;
     // A row that finishes settles into its new height.
     animate height { duration: 120ms; easing: ease-out; }
@@ -131,7 +143,8 @@ export component RunRow inherits Rectangle {
                 }
 
                 Label {
-                    text: root.item.state == RunRowState.done ? "Done"
+                    text: root.item.word != "" ? root.item.word
+                        : root.item.state == RunRowState.done ? "Done"
                         : root.failed ? "Failed"
                         : root.stuck ? "Looks stuck"
                         : root.item.state == RunRowState.skipped ? "Skipped"
@@ -143,13 +156,13 @@ export component RunRow inherits Rectangle {
             }
         }
 
-        if root.failed || root.stuck : HorizontalLayout {
+        if root.expanded : HorizontalLayout {
             height: Theme.control-height;
             padding-left: Theme.sheet-icon + Theme.space-12;
             spacing: Theme.space-8;
 
-            // On a small window this takes two lines, never "...".
-            Label {
+            if root.item.detail != "" : Label {
+                // On a small window this takes two lines, never "...".
                 text: root.item.detail;
                 label-color: Theme.muted;
                 horizontal-stretch: 1;
@@ -157,7 +170,7 @@ export component RunRow inherits Rectangle {
                 overflow: TextOverflow.elide;
             }
 
-            if root.failed : Button {
+            if root.item.can-try-window : Button {
                 text: "Try with its own window";
                 label: "Try " + root.item.name + " with its own window";
                 control-height: Theme.min-touch;
@@ -173,13 +186,13 @@ export component RunRow inherits Rectangle {
                     clicked => { root.command(RunCommand.keep-waiting); }
                 }
 
-                Button {
+                if root.item.can-skip : Button {
                     text: "Skip";
                     control-height: Theme.min-touch;
                     clicked => { root.command(RunCommand.skip); }
                 }
 
-                Button {
+                if root.item.can-end : Button {
                     text: "End it";
                     control-height: Theme.min-touch;
                     clicked => { root.command(RunCommand.end); }

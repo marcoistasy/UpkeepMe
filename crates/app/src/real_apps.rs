@@ -45,6 +45,7 @@ use crate::MainWindow;
 use crate::apps_model::{Filters, List};
 use crate::export::{self, DialogOutcome, ExportFormat, SaveDialog};
 use crate::real_review::OutsideFactory;
+use crate::real_run::RunFactory;
 use crate::records::{entry_from_app, entry_from_cached, pixels_from, record};
 
 pub struct RealApps {
@@ -104,11 +105,14 @@ impl RealApps {
         let factory: OutsideFactory = Arc::new(|_window: isize| {
             Box::new(apps::uninstall::real::ThisPc::new()) as Box<dyn apps::uninstall::Outside>
         });
-        Self::with_engine_and_dialog_and_factory(
+        // No run factory: real uninstalling stays switched off,
+        // so Run stays disabled. Only tests pass a run factory.
+        Self::with_engine_and_dialog_and_factories(
             window,
             ScanEngine::for_this_pc(),
             export::default_dialog(),
             Some(factory),
+            None,
         )
     }
 
@@ -134,12 +138,27 @@ impl RealApps {
 
     /// Builds the real page with a Review factory of the
     /// caller's choosing, for Review tests. The factory is
-    /// called only on the Review worker thread.
+    /// called only on the Review worker thread. No run
+    /// factory, so Run stays off.
+    #[cfg(test)]
     pub fn with_engine_and_dialog_and_factory(
         window: &MainWindow,
         engine: ScanEngine,
         dialog: Arc<dyn SaveDialog>,
         factory: Option<OutsideFactory>,
+    ) -> Arc<Self> {
+        Self::with_engine_and_dialog_and_factories(window, engine, dialog, factory, None)
+    }
+
+    /// Builds the real page with both factories, for Run
+    /// tests. Each factory is called only on its own worker
+    /// thread.
+    pub fn with_engine_and_dialog_and_factories(
+        window: &MainWindow,
+        engine: ScanEngine,
+        dialog: Arc<dyn SaveDialog>,
+        factory: Option<OutsideFactory>,
+        run_factory: Option<RunFactory>,
     ) -> Arc<Self> {
         // One model, installed once, updated in place. `VecModel`
         // is not `Send`, so it lives in the window and `refresh`
@@ -167,7 +186,8 @@ impl RealApps {
             pending: Mutex::new(VecDeque::new()),
         });
         if let Some(factory) = factory {
-            let review = crate::real_review::RealReview::new(Arc::clone(&apps), factory);
+            let review =
+                crate::real_review::RealReview::new(Arc::clone(&apps), factory, run_factory);
             *lock(&apps.review) = Some(review);
         }
         apps.start_scan();
@@ -181,6 +201,25 @@ impl RealApps {
 
     pub(crate) fn window_weak(&self) -> slint::Weak<MainWindow> {
         self.window.clone()
+    }
+
+    /// Whether a run is going. During a run, Rescan and
+    /// ticking do nothing, and a second Run does nothing.
+    pub fn run_active(&self) -> bool {
+        self.review().is_some_and(|review| review.run_active())
+    }
+
+    pub fn on_run_command(&self, window: &MainWindow, command: crate::RunCommand, row: i32) {
+        if let Some(review) = self.review() {
+            review.on_run_command(window, command, row);
+        }
+    }
+
+    pub fn on_close_requested(&self, window: &MainWindow) -> slint::CloseRequestResponse {
+        match self.review() {
+            Some(review) => review.on_close_requested(window),
+            None => slint::CloseRequestResponse::HideWindow,
+        }
     }
 
     /// The ticked live apps, with the generation they belong
@@ -289,6 +328,9 @@ impl RealApps {
     /// updates from the old scan are dropped by the delivery
     /// check. The sink is the same one `start_scan` installs.
     pub fn rescan(self: &Arc<Self>, window: &MainWindow) {
+        if self.run_active() {
+            return;
+        }
         // It was about the last scan's list.
         window.set_export_note("".into());
         {
@@ -502,6 +544,9 @@ impl RealApps {
     }
 
     pub fn on_toggle(&self, visible_index: i32, window: &MainWindow) {
+        if self.run_active() {
+            return;
+        }
         let mut state = lock(&self.state);
         let visible = state
             .list
@@ -520,6 +565,9 @@ impl RealApps {
     }
 
     pub fn on_range(&self, to: i32, window: &MainWindow) {
+        if self.run_active() {
+            return;
+        }
         let mut state = lock(&self.state);
         let visible = state
             .list
@@ -531,6 +579,9 @@ impl RealApps {
     }
 
     pub fn on_select_all(&self, window: &MainWindow) {
+        if self.run_active() {
+            return;
+        }
         let mut state = lock(&self.state);
         let visible = state
             .list
@@ -542,6 +593,9 @@ impl RealApps {
     }
 
     pub fn on_invert(&self, window: &MainWindow) {
+        if self.run_active() {
+            return;
+        }
         let mut state = lock(&self.state);
         let visible = state
             .list
@@ -553,6 +607,9 @@ impl RealApps {
     }
 
     pub fn on_clear(&self, window: &MainWindow) {
+        if self.run_active() {
+            return;
+        }
         {
             let mut state = lock(&self.state);
             state.list.clear();
@@ -733,6 +790,22 @@ pub fn wire(window: &MainWindow, apps: Arc<RealApps>) {
             a.push_tray(w);
         }
     });
+    on!(on_run_command, |a, w, command, row| {
+        a.on_run_command(w, command, row);
+    });
+    // Closing during a run is kept open once, with a warning;
+    // a second close closes the app.
+    {
+        let apps_ref = Arc::clone(&apps);
+        let weak = window.as_weak();
+        window.window().on_close_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                apps_ref.on_close_requested(&window)
+            } else {
+                slint::CloseRequestResponse::HideWindow
+            }
+        });
+    }
 }
 
 /// The sink handed to the engine: hand every update to the UI

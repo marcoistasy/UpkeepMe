@@ -536,3 +536,177 @@ fn the_menu_and_review_are_drawn_inside_the_window() {
     assert!(sheet.size().width > 900.0, "{:?}", sheet.size());
     assert!(sheet.size().height > 600.0, "{:?}", sheet.size());
 }
+
+// ---- The real Run view, clicked and keyed ----
+
+use crate::RunRowState;
+use crate::real_run_tests::{
+    Setup, act, drain, one_app_setup, registry_app, run_item, start_run, wait_finished, wait_run,
+};
+use upkeepme_core::app::RegistryHive;
+
+fn button(window: &MainWindow, text: &str) -> ElementHandle {
+    ElementHandle::find_by_accessible_label(window, text)
+        .next()
+        .unwrap_or_else(|| panic!("the {text} button is shown"))
+}
+
+fn click_button(setup: &Setup, text: &str) {
+    // Let the row's height animation finish and the rows be
+    // created, so the button's geometry is where it is drawn.
+    for _ in 0..4 {
+        mock_elapsed_time(Duration::from_millis(100));
+        let _ = ElementHandle::find_by_element_type_name(&setup.window, "RunRow").count();
+        drain(setup);
+    }
+    let handle = button(&setup.window, text);
+    handle.mock_single_click(PointerEventButton::Left);
+    drain(setup);
+    mock_elapsed_time(Duration::from_millis(10));
+}
+
+fn key(setup: &Setup, text: SharedString) {
+    setup
+        .window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    setup
+        .window
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text });
+    drain(setup);
+}
+
+fn two_app_setup() -> Setup {
+    use crate::real_run_tests::PcState;
+    // Long enough in real time (one pretend wait is one real
+    // millisecond) to click the buttons between apps.
+    let mut slow = act(0, &[("a", Duration::from_secs(120))]);
+    slow.ends = Duration::from_secs(120);
+    let mut slow_b = act(0, &[("b", Duration::from_secs(120))]);
+    slow_b.ends = Duration::from_secs(120);
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_command("b", r"C:\b\un.exe /S")
+        .with_act("a", slow)
+        .with_act("b", slow_b);
+    crate::real_run_tests::start_setup(
+        vec![
+            registry_app("a", "Alpha", RegistryHive::CurrentUser),
+            registry_app("b", "Beta", RegistryHive::CurrentUser),
+        ],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    )
+}
+
+/// Clicking Pause asks the controls to pause, clicking it
+/// again unpauses, and clicking Stop stops after this app.
+#[test]
+fn real_run_pause_and_stop_buttons_reach_the_controls() {
+    let setup = two_app_setup();
+    start_run(&setup, &["Alpha", "Beta"]);
+    click_button(&setup, "Pause after this one");
+    assert!(setup.window.get_run_status().pause_asked);
+    click_button(&setup, "Do not pause");
+    assert!(!setup.window.get_run_status().pause_asked);
+
+    wait_run(&setup, "Alpha to be removing", |window| {
+        run_item(window, "Alpha").state == RunRowState::Removing
+    });
+    click_button(&setup, "Stop");
+    assert!(setup.window.get_run_status().stopping);
+    wait_finished(&setup);
+    assert_eq!(
+        run_item(&setup.window, "Alpha").state,
+        RunRowState::Done,
+        "the current app finishes"
+    );
+    assert_eq!(
+        run_item(&setup.window, "Beta").state,
+        RunRowState::Skipped,
+        "the next app is not started"
+    );
+    assert_eq!(run_item(&setup.window, "Beta").word.as_str(), "Not started");
+}
+
+/// The keyboard reaches the footer: Tab to Pause, Space asks
+/// for a pause after this one.
+#[test]
+fn real_run_pause_works_from_the_keyboard() {
+    let setup = two_app_setup();
+    start_run(&setup, &["Alpha", "Beta"]);
+    for _ in 0..12 {
+        key(&setup, Key::Tab.into());
+        if setup.window.get_run_status().pause_asked {
+            break;
+        }
+        key(&setup, " ".into());
+        if setup.window.get_run_status().pause_asked {
+            break;
+        }
+    }
+    // Tabbing through the footer pauses only from the Pause
+    // button; a Stop click would have ended the run instead.
+    assert!(
+        setup.window.get_run_status().pause_asked,
+        "Tab and Space reached Pause"
+    );
+    assert!(!setup.window.get_run_status().stopping);
+}
+
+/// Clicking Keep waiting clears the stuck notice, and the
+/// next Skip click goes on without waiting.
+#[test]
+fn real_run_stuck_buttons_click_through_to_the_controls() {
+    let mut act = act(0, &[]);
+    act.idle = true;
+    act.ends = crate::real_run_tests::NEVER;
+    let setup = one_app_setup(
+        "a",
+        "Alpha",
+        RegistryHive::CurrentUser,
+        r"C:\a\un.exe /S",
+        act,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_run(&setup, "Alpha to look stuck", |window| {
+        run_item(window, "Alpha").state == RunRowState::Stuck
+    });
+    click_button(&setup, "Keep waiting");
+    wait_run(&setup, "Alpha to go on", |window| {
+        run_item(window, "Alpha").state == RunRowState::Removing
+    });
+    wait_run(&setup, "Alpha to look stuck again", |window| {
+        run_item(window, "Alpha").state == RunRowState::Stuck
+    });
+    click_button(&setup, "Skip");
+    wait_finished(&setup);
+    assert_eq!(run_item(&setup.window, "Alpha").state, RunRowState::Skipped);
+    assert_eq!(setup.pc.end_calls(), 0, "Skip does not end it");
+}
+
+/// Clicking End it ends the stuck app.
+#[test]
+fn real_run_end_button_clicks_through_to_the_controls() {
+    let mut act = act(0, &[]);
+    act.idle = true;
+    act.ends = crate::real_run_tests::NEVER;
+    let setup = one_app_setup(
+        "a",
+        "Alpha",
+        RegistryHive::CurrentUser,
+        r"C:\a\un.exe /S",
+        act,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_run(&setup, "Alpha to look stuck", |window| {
+        run_item(window, "Alpha").state == RunRowState::Stuck
+    });
+    click_button(&setup, "End it");
+    wait_finished(&setup);
+    assert_eq!(run_item(&setup.window, "Alpha").state, RunRowState::Failed);
+    assert_eq!(run_item(&setup.window, "Alpha").word.as_str(), "Ended");
+    assert_eq!(setup.pc.end_calls(), 1);
+}

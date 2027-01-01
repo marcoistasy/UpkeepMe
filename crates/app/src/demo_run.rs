@@ -248,6 +248,13 @@ impl RunController {
                     _ => String::new(),
                 }
                 .into(),
+                // The demo keeps what it has always shown: every
+                // stuck row offers Skip and End, and a failed row
+                // offers its own window.
+                word: String::new().into(),
+                can_skip: true,
+                can_end: true,
+                can_try_window: step.state == RunRowState::Failed,
             })
             .collect();
         let apps = self.steps.iter().filter(|step| step.is_app()).count();

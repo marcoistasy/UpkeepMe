@@ -1,6 +1,7 @@
 //! The real Review sheet (step 4g, part 1): checking the ticked
 //! live apps and showing what would happen. Nothing is
-//! uninstalled here; the Run button stays off.
+//! uninstalled here; the Run button starts the Run view in
+//! `real_run` only when a run factory was supplied.
 //!
 //! Opening Review hands the ticked live apps and the scan
 //! generation to a worker thread. Only that thread calls the
@@ -33,6 +34,7 @@ use crate::IconName;
 use crate::MainWindow;
 use crate::ReviewItem;
 use crate::real_apps::RealApps;
+use crate::real_run::{RealRun, RunFactory};
 
 /// Makes an `Outside`, given the window's handle (0 when it
 /// cannot be read). Called only on the worker thread.
@@ -45,6 +47,7 @@ const ADMIN_NOTE: &str =
 pub struct RealReview {
     apps: Arc<RealApps>,
     factory: OutsideFactory,
+    run: Arc<RealRun>,
     state: Mutex<ReviewState>,
     /// Answers queued when no event loop is running (headless
     /// tests). The UI thread drains them with the freshness
@@ -74,16 +77,41 @@ struct Delivery {
 }
 
 impl RealReview {
-    pub fn new(apps: Arc<RealApps>, factory: OutsideFactory) -> Arc<Self> {
+    pub fn new(
+        apps: Arc<RealApps>,
+        factory: OutsideFactory,
+        run_factory: Option<RunFactory>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             apps,
             factory,
+            run: RealRun::new(run_factory),
             state: Mutex::new(ReviewState {
                 items: Vec::new(),
                 checking: false,
             }),
             pending: Mutex::new(VecDeque::new()),
         })
+    }
+
+    /// The Run button's label and enabled state: only with a
+    /// run factory, after checking, and with approved apps.
+    fn run_button(&self, checking: bool, items: &[Held]) -> (String, bool) {
+        if !self.run.has_factory() || checking {
+            return (RUN_LABEL.to_owned(), false);
+        }
+        let count = items.iter().filter(|held| held.approved.is_some()).count();
+        if count == 0 {
+            return (RUN_LABEL.to_owned(), false);
+        }
+        (
+            format!(
+                "Uninstall {} {}",
+                count,
+                if count == 1 { "app" } else { "apps" }
+            ),
+            true,
+        )
     }
 
     /// Opens the sheet and checks the ticked live apps on a
@@ -173,10 +201,42 @@ impl RealReview {
         self.push(window);
     }
 
-    /// Part 1 never runs anything. The button is disabled
-    /// and this does nothing, so there is no path from the
-    /// sheet to an uninstaller.
-    pub fn run(&self, _window: &MainWindow) {}
+    #[cfg(test)]
+    pub(crate) fn run_controller(&self) -> Arc<RealRun> {
+        Arc::clone(&self.run)
+    }
+
+    /// Starts the approved apps, when a run factory was
+    /// supplied. With none, Run stays disabled and this does
+    /// nothing, so there is no path from the sheet to an
+    /// uninstaller. The reviewed `Approved` list is kept in
+    /// the sheet's order and handed to the run as it stands.
+    pub fn run(&self, window: &MainWindow) {
+        let items: Vec<(App, Approved)> = lock(&self.state)
+            .items
+            .iter()
+            .filter_map(|held| {
+                held.approved
+                    .as_ref()
+                    .map(|approved| (held.app.clone(), approved.clone()))
+            })
+            .collect();
+        self.run.start(window, items);
+    }
+
+    /// The run's buttons, the run's close rule and whether a
+    /// run is going, for the window wiring.
+    pub fn on_run_command(&self, window: &MainWindow, command: crate::RunCommand, row: i32) {
+        self.run.command(window, command, row);
+    }
+
+    pub fn on_close_requested(&self, window: &MainWindow) -> slint::CloseRequestResponse {
+        self.run.on_close_requested(window)
+    }
+
+    pub fn run_active(&self) -> bool {
+        self.run.is_active()
+    }
 
     /// Drains answers queued by the no-event-loop fallback,
     /// applying each with the freshness check. Only the
@@ -252,8 +312,9 @@ impl RealReview {
         window.set_review_total("".into());
         window.set_review_uninstall_total("".into());
         window.set_review_admin_note("".into());
-        window.set_review_run_label(RUN_LABEL.into());
-        window.set_review_run_enabled(false);
+        let (label, enabled) = self.run_button(false, &[]);
+        window.set_review_run_label(label.into());
+        window.set_review_run_enabled(enabled);
         window.set_review_restore_point_shown(false);
         window.set_review_checking(false);
         window.set_review_shown(true);
@@ -312,10 +373,12 @@ impl RealReview {
         window.set_review_holding_total("".into());
         window.set_review_permanent_total("".into());
         window.set_review_admin_note(if any_admin { ADMIN_NOTE } else { "" }.into());
-        window.set_review_run_label(RUN_LABEL.into());
-        window.set_review_run_enabled(false);
+        let checking = lock(&self.state).checking;
+        let (label, enabled) = self.run_button(checking, &items);
+        window.set_review_run_label(label.into());
+        window.set_review_run_enabled(enabled);
         window.set_review_restore_point_shown(false);
-        window.set_review_checking(lock(&self.state).checking);
+        window.set_review_checking(checking);
     }
 }
 
@@ -347,7 +410,7 @@ fn approved_total(items: &[Held]) -> String {
     }
 }
 
-fn display_name(app: &App) -> String {
+pub(crate) fn display_name(app: &App) -> String {
     app.name
         .as_known()
         .cloned()
@@ -355,7 +418,7 @@ fn display_name(app: &App) -> String {
         .unwrap_or_else(|| app.id.clone())
 }
 
-fn size_text(app: &App) -> String {
+pub(crate) fn size_text(app: &App) -> String {
     match app.size.as_known() {
         Some(size) => format_size(size.bytes),
         None => "Unknown".to_owned(),
@@ -407,7 +470,7 @@ pub fn no_launch_text(no_launch: &NoLaunch) -> String {
     }
 }
 
-fn window_id(window: &MainWindow) -> isize {
+pub(crate) fn window_id(window: &MainWindow) -> isize {
     let handle = window.window().window_handle();
     let Ok(raw) = handle.window_handle() else {
         return 0;

@@ -19,12 +19,16 @@ mod export;
 mod export_tests;
 #[cfg(test)]
 mod keyboard_tests;
+mod outcome_words;
 #[cfg(test)]
 mod page_tests;
 mod real_apps;
 mod real_review;
 #[cfg(test)]
 mod real_review_tests;
+mod real_run;
+#[cfg(test)]
+mod real_run_tests;
 #[cfg(test)]
 mod real_steady_tests;
 #[cfg(test)]

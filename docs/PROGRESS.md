@@ -42,6 +42,53 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Step 4g, part 2: the real Run view
+
+New `crates/app/src/real_run.rs`: one run is one new
+thread, which makes one `Outside` from the run factory with
+the window's handle and calls `queue::run` with the
+reviewed `Approved` list. Every `Event` is sent back to
+the window's thread in order, numbered by run, and dropped
+when it arrives from an older run. The `Controls` are shared
+with the thread: Pause, Stop, Keep waiting, Skip and End
+only call `Controls`, and only an `Event` changes a row.
+The run has its own factory,
+`Option<Arc<dyn Fn(isize) -> Box<dyn Outside> + Send + Sync>>`:
+`RealApps::start` passes `None`, so Run stays disabled;
+only tests pass `Some`. A source test reads every `src/*.rs`
+file and fails if `ThisPc::for_window` appears anywhere in
+`crates/app`. `crates/app/src/outcome_words.rs` gives every
+`Outcome` its row state, word and detail with no catch-all
+arm, and details also show on skipped and done rows.
+`RunItem` gained `can-skip`, `can-end`, `can-try-window`
+and `word`; Skip and End hide by `can_be_skipped()` /
+`can_be_ended()`, and "Try with its own window" stays
+hidden while a run goes, then retries one failed app with
+`Style::OwnWindow`. During a run, Rescan, ticking and a
+second Run do nothing. Closing the window during a run is
+kept open once with "An app is still being removed. Close
+again to leave its uninstaller running."; a second close
+closes the app and asks no app to end. A panicked run thread
+marks the last app Unknown and says the run stopped.
+Finished, leftovers, the operation log and the post-run
+rescan are still not built. Real uninstalling stays
+switched off: nothing in production starts a run.
+
+Tests: 31 in `real_run_tests.rs` over a pretend `Outside`
+with a pretend clock (every outcome's words, the order of
+events and one `Outside` for the whole run, hidden buttons,
+each button reaching `Controls`, an old run's events
+dropped, closing twice, a panic, and no run when the
+factory is `None`), plus 4 click and key tests in
+`keyboard_tests.rs` for Pause, Stop, Keep waiting, Skip
+and End. Demo defaults are unchanged (new `RunItem`
+fields set to what the demo showed); `slint-viewer --check`
+passes and light and dark screenshots of the Run view were
+checked in a temp folder, not committed.
+`scripts/ci.ps1` with no switches passed: app 175,
+apps 266 passed (7 ignored), platform 138 passed (6
+ignored), safety 202, upkeepme-core 90.
+
 ## Step 4g, part 1: the real Review sheet
 
 New `crates/app/src/real_review.rs` (425 lines; the
