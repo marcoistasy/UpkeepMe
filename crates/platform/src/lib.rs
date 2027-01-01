@@ -10,6 +10,7 @@
 pub mod chocolatey;
 pub mod delete_entry;
 pub mod drives;
+pub mod elevation;
 pub mod error;
 pub mod features;
 pub mod file_identity;
@@ -17,6 +18,7 @@ pub mod final_path;
 pub mod icon;
 pub mod json;
 pub mod msi_folders;
+pub mod pipe;
 pub mod process_family;
 pub mod recycle;
 pub mod registry_apps;
@@ -58,6 +60,8 @@ mod json_tests;
 #[allow(clippy::disallowed_methods)]
 mod msi_folders_tests;
 #[cfg(test)]
+mod pipe_tests;
+#[cfg(test)]
 mod process_family_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
@@ -86,6 +90,9 @@ mod test_support;
 pub use chocolatey::{ChocolateyAppRecord, ChocolateyEnumeration, enumerate_chocolatey};
 pub use delete_entry::delete_entry;
 pub use drives::{DriveKind, LogicalDrive, logical_drives};
+pub use elevation::{
+    KnownPlaces, PROMPT_DECLINED, PromptedProgram, is_elevated, known_places, start_elevated,
+};
 pub use error::PlatformError;
 pub use features::{
     FEATURE_QUERY_TIMEOUT, WindowsFeatureRecord, feature_from_state, list_windows_features,
@@ -96,6 +103,7 @@ pub use file_identity::{
 pub use final_path::{ResolvedPath, final_path, is_link, resolve_safe};
 pub use icon::{IconImage, extract_icon, load_image};
 pub use msi_folders::{local_day, msi_product_files, msi_product_icon, packed_product_code};
+pub use pipe::{Pipe, PipeServer, Received, is_pipe_name};
 pub use process_family::{
     ELEVATION_REQUIRED, FamilyMember, FamilyUsage, ProcessFamily, mutex_exists, start_family,
     system_folder,

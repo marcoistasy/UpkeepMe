@@ -10,10 +10,10 @@ use crate::scan_store::hidden_store_reason;
 use crate::types::{PROTECTED_PACKAGE_NAMES, StoreManifest, StorePackage};
 
 pub(super) fn package_may_go(package: &StorePackage, files: &dyn Files) -> Result<(), NoLaunch> {
-    let refused = |reason| {
+    let refused = |reason: &'static str| {
         Err(NoLaunch::Refused {
             command: package.package_name.clone(),
-            reason,
+            reason: reason.into(),
         })
     };
     if PROTECTED_PACKAGE_NAMES

@@ -10,13 +10,16 @@
 //! Apache-2.0), but here it only shows a notice. Nothing is ever
 //! ended without a click, and nothing is ever tried twice.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use upkeepme_core::app::{App, AppSource, RegistryHive, RegistryKeyRef};
+use upkeepme_core::app::{App, AppSource, RegistryHive, RegistryKeyRef, RegistryView};
 
 use super::command::{
     Action, Files, How, Installer, Launch, NoLaunch, Registered, Style, plan_feature, plan_launch,
 };
+use super::helper::Line;
+use super::message::{MachineTarget, RunRequest};
 use super::package::{package_may_go, was_replaced};
 use super::queue::{Controls, Event, Request};
 use super::result::{Exit, Outcome, read_exit};
@@ -32,6 +35,9 @@ pub const STEAM_WAIT: Duration = Duration::from_secs(10 * 60);
 /// An entry may go a moment after its uninstaller has ended.
 pub const SETTLE: Duration = Duration::from_secs(5);
 /// How often the PC is looked at.
+/// The same for a program whose children cannot be followed. An
+/// NSIS uninstaller is then still at work in a copy of itself.
+pub const SETTLE_UNSEEN: Duration = Duration::from_secs(60);
 const LOOK: Duration = Duration::from_millis(250);
 const SLOW_LOOK: Duration = Duration::from_secs(2);
 
@@ -76,6 +82,9 @@ pub struct Look {
     /// Processor time and bytes read and written so far, or
     /// `None` when Windows does not say.
     pub used: Option<(Duration, u64)>,
+    /// What it started is followed too. A program with more
+    /// rights than we have can only be watched itself.
+    pub sees_children: bool,
 }
 
 /// A started uninstaller. Dropping it never ends it.
@@ -87,7 +96,24 @@ pub trait Family {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartFailure {
     NeedsAdministrator,
-    Other { reason: String, code: Option<u32> },
+    /// See [`Outcome::NeedsOwnPrompt`].
+    NeedsOwnPrompt,
+    PromptDeclined,
+    Other {
+        reason: String,
+        code: Option<u32>,
+    },
+}
+
+impl From<StartFailure> for Outcome {
+    fn from(failure: StartFailure) -> Self {
+        match failure {
+            StartFailure::NeedsAdministrator => Self::NeedsAdministrator,
+            StartFailure::NeedsOwnPrompt => Self::NeedsOwnPrompt,
+            StartFailure::PromptDeclined => Self::PromptDeclined,
+            StartFailure::Other { reason, code } => Self::StartFailed { reason, code },
+        }
+    }
 }
 
 /// The PC, as this module sees it.
@@ -99,6 +125,13 @@ pub trait Outside {
     /// Windows Installer is at work.
     fn installer_busy(&self) -> bool;
     fn start(&self, launch: &Launch) -> Result<Box<dyn Family>, StartFailure>;
+    /// Starts it through Windows' own prompt, which shows the
+    /// user which program asks for administrator rights.
+    fn start_with_prompt(&self, launch: &Launch) -> Result<Box<dyn Family>, StartFailure>;
+    /// The elevated helper, started on first use. The user is
+    /// asked once a run: after a no, or after the helper was
+    /// lost, this fails without asking again.
+    fn helper(&self) -> Result<Arc<dyn Line>, StartFailure>;
     /// Asks Windows to remove a Store package. It is followed
     /// like a program, but it cannot be ended.
     fn remove_package(&self, full_name: &str) -> Result<Box<dyn Family>, StartFailure>;
@@ -140,6 +173,14 @@ enum Now {
 }
 
 impl Target {
+    fn machine_entry(view: RegistryView, subkey: &str) -> Self {
+        Self::Entry(RegistryKeyRef {
+            hive: RegistryHive::LocalMachine,
+            view,
+            subkey: subkey.to_owned(),
+        })
+    }
+
     fn of(app: &App) -> Result<Self, NotApproved> {
         // The app's ID is what its details were read from. A
         // merged app has more keys, and running each would start
@@ -276,15 +317,70 @@ impl Approved {
         self.action.how()
     }
 
-    /// A machine-wide entry belongs to the elevated helper. Any
-    /// program can write the current user's entries, so those are
-    /// never started with administrator rights.
-    pub fn is_machine_wide(&self) -> bool {
-        match &self.target {
-            Target::Entry(key) => key.hive == RegistryHive::LocalMachine,
-            Target::Package(_) => false,
-            Target::Feature(_) => true,
+    /// What to ask the elevated helper, or `None` when this app
+    /// is not the helper's: an app of the current user, because
+    /// any program can write its entry, a Store package, and a
+    /// Steam game, because Steam must not run as administrator.
+    pub(super) fn for_helper(&self, something_ran: bool) -> Option<RunRequest> {
+        let Action::Start(launch) = &self.action else {
+            return None;
+        };
+        let target = match &self.target {
+            _ if launch.installer == Installer::Steam => return None,
+            Target::Entry(key) if key.hive == RegistryHive::LocalMachine => MachineTarget::Entry {
+                view: key.view,
+                subkey: key.subkey.clone(),
+            },
+            Target::Feature(name) => MachineTarget::Feature(name.clone()),
+            Target::Entry(_) | Target::Package(_) => return None,
+        };
+        Some(RunRequest {
+            target,
+            style: self.style,
+            unlocked: self.unlocked,
+            something_ran,
+            program: launch.program.clone(),
+            arguments: launch.arguments.clone(),
+        })
+    }
+
+    /// Whether Windows will ask for administrator rights.
+    pub fn needs_administrator(&self) -> bool {
+        self.for_helper(false).is_some()
+    }
+
+    /// The helper's own review. The command is built here, from
+    /// the entry as it is now, and only compared with the one in
+    /// the request.
+    pub(super) fn from_request(
+        request: &RunRequest,
+        something_ran: bool,
+        outside: &dyn Outside,
+    ) -> Result<Self, Outcome> {
+        let target = match &request.target {
+            MachineTarget::Entry { view, subkey } => Target::machine_entry(*view, subkey),
+            MachineTarget::Feature(name) => Target::Feature(name.clone()),
+        };
+        let action = check_now(
+            &target,
+            request.style,
+            request.unlocked,
+            something_ran,
+            outside,
+        )?;
+        let same = matches!(&action, Action::Start(launch)
+            if launch.program.to_lowercase() == request.program.to_lowercase()
+                && launch.arguments == request.arguments);
+        if !same {
+            return Err(Outcome::ChangedSinceReview);
         }
+        Ok(Self {
+            app_id: String::new(),
+            target,
+            action,
+            style: request.style,
+            unlocked: request.unlocked,
+        })
     }
 
     /// Going on while an MSI uninstall runs would only make every
@@ -300,11 +396,50 @@ impl Approved {
     }
 }
 
+/// How a program is started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Way {
+    /// With our own rights. If Windows says that is not enough,
+    /// its prompt is shown for this one program.
+    Direct,
+    /// Through Windows' prompt at once.
+    Prompt,
+}
+
+/// Reads the target again and builds what would remove it now.
+fn check_now(
+    target: &Target,
+    style: Style,
+    unlocked: bool,
+    something_ran: bool,
+    outside: &dyn Outside,
+) -> Result<Action, Outcome> {
+    let now = target.read(outside);
+    match &now {
+        Now::Gone if something_ran => return Err(Outcome::RemovedWithAnother),
+        Now::Gone => return Err(Outcome::NoLongerRegistered),
+        Now::Replaced => return Err(Outcome::ChangedSinceReview),
+        Now::Unreadable(reason) => {
+            return Err(Outcome::Unreadable {
+                reason: reason.clone(),
+            });
+        }
+        Now::Entry(entry) if entry.protected && !unlocked => {
+            return Err(Outcome::ChangedSinceReview);
+        }
+        Now::Entry(_) | Now::Package(_) | Now::FeatureOn => {}
+    }
+    target
+        .plan(&now, style, outside.files())
+        .map_err(Outcome::CannotStart)
+}
+
 /// Runs one approved app. `something_ran` is true once an earlier
 /// uninstaller in this run has been started.
 pub(super) fn run_one(
     approved: &Approved,
     something_ran: &mut bool,
+    way: Way,
     outside: &dyn Outside,
     controls: &Controls,
     tell: &mut dyn FnMut(Event),
@@ -312,36 +447,30 @@ pub(super) fn run_one(
     if approved.installer() == Installer::Msi && !wait_for_installer(outside, controls, tell) {
         return Outcome::NotStarted;
     }
-    // Read only now: what was being installed may have replaced
+    // Checked only now: what was being installed may have replaced
     // this very entry.
-    let now = approved.target.read(outside);
-    match &now {
-        Now::Gone if *something_ran => return Outcome::RemovedWithAnother,
-        Now::Gone => return Outcome::NoLongerRegistered,
-        Now::Replaced => return Outcome::ChangedSinceReview,
-        Now::Unreadable(reason) => {
-            return Outcome::Unreadable {
-                reason: reason.clone(),
-            };
-        }
-        Now::Entry(entry) if entry.protected && !approved.unlocked => {
-            return Outcome::ChangedSinceReview;
-        }
-        Now::Entry(_) | Now::Package(_) | Now::FeatureOn => {}
-    }
-    match approved.target.plan(&now, approved.style, outside.files()) {
-        Ok(action) if action.is_same(&approved.action) => {}
+    let action = match check_now(
+        &approved.target,
+        approved.style,
+        approved.unlocked,
+        *something_ran,
+        outside,
+    ) {
+        Ok(action) if action.is_same(&approved.action) => action,
         Ok(_) => return Outcome::ChangedSinceReview,
-        Err(reason) => return Outcome::CannotStart(reason),
-    }
-    let started = match &approved.action {
-        Action::Start(launch) => outside.start(launch),
-        Action::RemovePackage(name) => outside.remove_package(name),
+        Err(outcome) => return outcome,
+    };
+    let started = match (&action, way) {
+        (Action::RemovePackage(name), _) => outside.remove_package(name),
+        (Action::Start(launch), Way::Prompt) => outside.start_with_prompt(launch),
+        (Action::Start(launch), Way::Direct) => match outside.start(launch) {
+            Err(StartFailure::NeedsAdministrator) => outside.start_with_prompt(launch),
+            started => started,
+        },
     };
     let mut family = match started {
         Ok(family) => family,
-        Err(StartFailure::NeedsAdministrator) => return Outcome::NeedsAdministrator,
-        Err(StartFailure::Other { reason, code }) => return Outcome::StartFailed { reason, code },
+        Err(failure) => return failure.into(),
     };
     *something_ran = true;
     if approved.installer() == Installer::Steam {
@@ -350,12 +479,12 @@ pub(super) fn run_one(
         return wait_for_steam(approved, outside, controls);
     }
     let end = follow(approved, family.as_mut(), outside, controls, tell);
-    let code = match end {
-        End::Finished(code) => code,
+    let (code, settle) = match end {
+        End::Finished { code, settle } => (code, settle),
         End::Skipped => return Outcome::Skipped,
         End::TookTooLong => return Outcome::TookTooLong,
         End::Ended => {
-            return if is_gone_soon(approved, outside) {
+            return if is_gone_soon(approved, SETTLE, outside) {
                 Outcome::Removed {
                     restart_needed: false,
                 }
@@ -365,7 +494,7 @@ pub(super) fn run_one(
         }
     };
     let exit = read_exit(approved.installer(), code);
-    if is_gone_soon(approved, outside) {
+    if is_gone_soon(approved, settle, outside) {
         return Outcome::Removed {
             restart_needed: exit == Exit::RestartNeeded,
         };
@@ -424,7 +553,11 @@ fn wait_for_steam(approved: &Approved, outside: &dyn Outside, controls: &Control
 }
 
 enum End {
-    Finished(u32),
+    Finished {
+        code: u32,
+        /// How long its entry may still take to go.
+        settle: Duration,
+    },
     Skipped,
     Ended,
     TookTooLong,
@@ -445,7 +578,12 @@ fn follow(
             if look.running == 0
                 && let Some(code) = look.exit_code
             {
-                return End::Finished(code);
+                // A failure is not waited on for long.
+                let unseen = !look.sees_children && code == 0;
+                return End::Finished {
+                    code,
+                    settle: if unseen { SETTLE_UNSEEN } else { SETTLE },
+                };
             }
             if !approved.installer().works_in_a_service()
                 && let Some(stuck) = idle.look(outside.now(), look.used)
@@ -464,8 +602,14 @@ fn follow(
                 if family.end().is_ok() {
                     return End::Ended;
                 }
+                tell(Event::CouldNotEnd);
             }
             Some(Request::Skip) | None => {}
+        }
+        // Nobody is listening any more, so there is nothing left to
+        // do here. It goes on by itself.
+        if controls.is_let_go() {
+            return End::Skipped;
         }
         if outside.now().saturating_sub(started) >= LONGEST_RUN {
             return End::TookTooLong;
@@ -474,13 +618,13 @@ fn follow(
     }
 }
 
-fn is_gone_soon(approved: &Approved, outside: &dyn Outside) -> bool {
+fn is_gone_soon(approved: &Approved, settle: Duration, outside: &dyn Outside) -> bool {
     let started = outside.now();
     loop {
         if approved.target.is_gone(outside) {
             return true;
         }
-        if outside.now().saturating_sub(started) >= SETTLE {
+        if outside.now().saturating_sub(started) >= settle {
             return false;
         }
         outside.wait(LOOK);

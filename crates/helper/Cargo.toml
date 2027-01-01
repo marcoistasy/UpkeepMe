@@ -7,8 +7,9 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-upkeepme-core = { path = "../upkeepme-core" }
 platform = { path = "../platform" }
-safety = { path = "../safety" }
 apps = { path = "../apps" }
-care = { path = "../care" }
+
+[[bin]]
+name = "upkeepme-helper"
+path = "src/main.rs"

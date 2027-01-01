@@ -7,7 +7,7 @@ This file splits Phase 4 of `PLAN.md` into steps. Do one step per session, in or
 1. Follow "Start of each session" in `AGENTS.md`. Do only the step you were asked for.
 2. **Never uninstall anything on the development PC, not even to test.** No real app, no Store package, no Windows feature. Real runs happen only in step 4h, in a virtual machine, started by the user.
 3. Tests use `Outside` with a pretend PC and a pretend clock, as in `uninstall_run_tests.rs`. A test that starts a real process may start only the test program itself, as in `uninstall_process_tests.rs`.
-4. Only `platform/src/process_family.rs` may start or end a program, and only `apps/src/uninstall/real.rs` may call it. `one_starter_tests.rs` checks this. If a step needs another place, stop and ask.
+4. Only `platform/src/process_family.rs` may start or end a program, and only `platform/src/elevation.rs` may start one through Windows' administrator prompt. Only `apps/src/uninstall/real.rs` may call either. `one_starter_tests.rs` checks this. If a step needs another place, stop and ask.
 5. Never build a command from text the UI or another process sends. A command comes from the registry entry, read at that moment.
 6. An app is removed only when its uninstall entry is gone. An entry that could not be read is not gone.
 7. Never end a process without a click. Never run an uninstaller twice by itself.
@@ -24,7 +24,7 @@ This file splits Phase 4 of `PLAN.md` into steps. Do one step per session, in or
 | 4c | Run one app and prove it is gone | outside | written |
 | 4d | The queue: order, pause, stop, skip, end | outside | written |
 | 4e | Store apps and Windows Features (Scoop and Chocolatey later) | outside | written |
-| 4f | The elevated helper | outside | to do |
+| 4f | The elevated helper | outside | written |
 | 4g | Review, Run and Finished with real results; the log | local model | to do |
 | 4h | Phase review, then real runs in a virtual machine | local model, then the user | to do |
 
@@ -56,17 +56,29 @@ Decisions made while writing them:
 
 ## Step 4f: the elevated helper
 
-Everything in "Administrator rights" in section 6 of `PLAN.md`, and:
+`crates/helper` is small on purpose. What it agrees to do is in `uninstall/helper.rs`, and every message in `uninstall/message.rs`. The channel is `platform/pipe.rs`.
 
-- A request names a registry key in `HKEY_LOCAL_MACHINE` or a package, never a command, path or argument.
-- The helper reviews the app itself. The app sends what the user was shown; if the helper's own command differs, it does not run it.
-- A `HKEY_CURRENT_USER` key is refused, always.
-- The pipe has a random name and an access list for the current user only. Both sides check the other's process.
-- If the pipe closes, the helper starts nothing more. It does not end an uninstaller that is running.
+- **It cannot be told what to run.** A request names a key under `HKEY_LOCAL_MACHINE` or a Windows feature. The reviewed command comes with it, but only to be compared with the command the helper builds itself. An app of the current user cannot even be named.
+- **The pipe** has a random name and takes one connection, from this PC, by this user or an administrator. Each side asks Windows which process is at the other end. The app cannot borrow the helper's rights through it.
+- **One prompt a run**, at the first app that needs it. After a no, the other machine-wide apps end as `PromptDeclined` and the rest goes on.
+- **Programs that anyone can change are left to Windows' own prompt**, one for each. With the helper's rights they would run unseen. The helper itself starts only: `msiexec` with a product code, `Dism.exe` for a feature, and programs in Program Files or `ProgramData\Package Cache`. `rundll32.exe`, `cmd.exe` and the like run whatever they are given, so they get the prompt too.
+- **Such a prompted program can only be watched, not followed or ended.** Its entry gets 60 seconds to go instead of 5.
+- **Steam never goes through the helper.** It must not run as administrator.
+- **If the app goes away**, the helper starts nothing more, leaves a running uninstaller alone and ends. If the helper goes away, the run stops, because its uninstaller may still be at work.
+
+Known limits, for Phase 11:
+
+- The helper is only as safe as the folder it is in. UpkeepMe must be installed in Program Files before it is given to anyone else, and the helper should be signed, so that Windows' prompt names its publisher.
+- Some vendors let every user change their own folder inside Program Files. Those programs still get the helper's rights.
+
+`cargo run` builds only the app. Run `cargo build` first, so that the helper is beside it. `by_hand_the_real_helper_answers` starts the real helper and shows the real prompt; it changes nothing.
 
 ## Step 4g: joining it to the app
 
 - Demo mode must still be unable to reach any of this.
+- Make one `ThisPc::for_window(...)` for each run, on the run's own thread, never the window's. It keeps the user's answer, and the helper ends when it is dropped.
+- Say before Run that Windows will ask for administrator rights: `needs_administrator()`.
+- `PromptDeclined`, `NeedsAdministrator` and `HelperLost` each get their own words. After `HelperLost`, say that the uninstaller may still be running.
 - The Run view shows each `Event`. "Looks stuck" also says that the uninstaller may be waiting for an answer in its own window.
 - Skip is hidden when `can_be_skipped()` is false, and End when `can_be_ended()` is false.
 - `NotSupportedYet` is said on the row, before Review, not after Run.

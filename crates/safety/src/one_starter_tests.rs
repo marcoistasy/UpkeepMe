@@ -1,6 +1,7 @@
-//! Only one file in UpkeepMe may start a program:
-//! `platform/src/process_family.rs`. Only one may ask it to:
-//! `apps/src/uninstall/real.rs`. And only the run's `End` button
+//! Two files in UpkeepMe may start a program:
+//! `platform/src/process_family.rs`, and, through Windows'
+//! administrator prompt, `platform/src/elevation.rs`. Only one
+//! may ask them to: `apps/src/uninstall/real.rs`. And only the run's `End` button
 //! may end one. This reads the production source of every crate
 //! and fails on anything else.
 
@@ -61,10 +62,20 @@ fn files_with(words: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn only_one_file_starts_or_ends_a_program() {
-    let only = ["platform/src/process_family.rs"];
-    assert_eq!(files_with(STARTS), only);
-    assert_eq!(files_with(ENDS), only);
+fn only_these_files_start_or_end_a_program() {
+    assert_eq!(
+        files_with(STARTS),
+        [
+            "platform/src/elevation.rs",
+            "platform/src/process_family.rs",
+        ]
+    );
+    assert_eq!(files_with(ENDS), ["platform/src/process_family.rs"]);
+    assert_eq!(
+        files_with(&["runas"]),
+        ["platform/src/elevation.rs"],
+        "the one way to ask for administrator rights"
+    );
 }
 
 #[test]
@@ -75,6 +86,14 @@ fn only_the_uninstall_runner_asks_for_a_program_to_be_started() {
             "apps/src/uninstall/real.rs",
             "platform/src/lib.rs",
             "platform/src/process_family.rs",
+        ]
+    );
+    assert_eq!(
+        files_with(&["start_elevated"]),
+        [
+            "apps/src/uninstall/real.rs",
+            "platform/src/elevation.rs",
+            "platform/src/lib.rs",
         ]
     );
 }

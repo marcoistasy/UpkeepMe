@@ -2,6 +2,7 @@
 //!
 //! - [`command`] decides exactly what to start.
 //! - [`package`] decides whether a Store package may go.
+//! - [`helper`] runs machine-wide apps with administrator rights.
 //! - [`result`] says what an exit code means.
 //! - [`one_app`] runs one uninstaller and proves the app is gone.
 //! - [`queue`] puts the apps in order and runs them.
@@ -11,6 +12,8 @@
 //! this yet.
 
 pub mod command;
+pub mod helper;
+pub(crate) mod message;
 pub mod one_app;
 pub mod package;
 pub mod queue;

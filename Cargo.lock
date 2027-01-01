@@ -1661,10 +1661,7 @@ name = "helper"
 version = "0.1.0"
 dependencies = [
  "apps",
- "care",
  "platform",
- "safety",
- "upkeepme-core",
 ]
 
 [[package]]

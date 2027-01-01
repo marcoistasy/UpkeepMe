@@ -12,7 +12,8 @@ use std::time::Duration;
 use upkeepme_core::app::App;
 
 use super::command::{How, Installer};
-use super::one_app::{Approved, Outside, run_one};
+use super::helper::ask;
+use super::one_app::{Approved, Outside, Way, run_one};
 use super::result::Outcome;
 
 /// What the user can ask about the app that is being removed.
@@ -30,6 +31,7 @@ pub enum Request {
 pub struct Controls {
     stop: AtomicBool,
     pause: AtomicBool,
+    let_go: AtomicBool,
     request: Mutex<Option<Request>>,
 }
 
@@ -41,6 +43,17 @@ impl Controls {
 
     pub fn is_stopping(&self) -> bool {
         self.stop.load(Ordering::SeqCst)
+    }
+
+    /// Nobody waits for the answer any more: start nothing, wait
+    /// for nothing, and end nothing.
+    pub(super) fn let_go(&self) {
+        self.stop();
+        self.let_go.store(true, Ordering::SeqCst);
+    }
+
+    pub(super) fn is_let_go(&self) -> bool {
+        self.let_go.load(Ordering::SeqCst)
     }
 
     /// Finish the current app, then wait.
@@ -73,6 +86,8 @@ pub enum Event {
     WaitingForInstaller,
     /// "This looks stuck" appears, or goes away again.
     LooksStuck(bool),
+    /// The user asked to end it and Windows refused.
+    CouldNotEnd,
     /// The run is paused before this app.
     Paused,
     Finished(Outcome),
@@ -86,6 +101,9 @@ pub enum QueueEnd {
     /// An uninstaller took too long. Nothing else may be started
     /// beside it.
     TookTooLong,
+    /// The helper closed while an uninstaller ran. Nothing else
+    /// may be started beside it either.
+    HelperLost,
 }
 
 /// Puts reviewed apps in the order they should run.
@@ -142,19 +160,57 @@ pub fn run(
         // A click meant for the app before must not reach this one.
         controls.take_request();
         tell(index, Event::Started);
-        let outcome = run_one(
+        let outcome = run_with_the_right_rights(
             approved,
             &mut something_ran,
             outside,
             controls,
             &mut |event| tell(index, event),
         );
-        if outcome == Outcome::TookTooLong {
-            end = QueueEnd::TookTooLong;
+        match outcome {
+            Outcome::TookTooLong => end = QueueEnd::TookTooLong,
+            Outcome::HelperLost => end = QueueEnd::HelperLost,
+            _ => {}
         }
         tell(index, Event::Finished(outcome));
     }
     end
+}
+
+/// Machine-wide apps go to the helper. The ones it leaves to
+/// Windows' own prompt come back and are started through it.
+fn run_with_the_right_rights(
+    approved: &Approved,
+    something_ran: &mut bool,
+    outside: &dyn Outside,
+    controls: &Controls,
+    tell: &mut dyn FnMut(Event),
+) -> Outcome {
+    let Some(request) = approved.for_helper(*something_ran) else {
+        return run_one(
+            approved,
+            something_ran,
+            Way::Direct,
+            outside,
+            controls,
+            tell,
+        );
+    };
+    let outcome = match outside.helper() {
+        Ok(line) => ask(&request, something_ran, line.as_ref(), controls, tell),
+        Err(failure) => failure.into(),
+    };
+    if outcome != Outcome::NeedsOwnPrompt {
+        return outcome;
+    }
+    run_one(
+        approved,
+        something_ran,
+        Way::Prompt,
+        outside,
+        controls,
+        tell,
+    )
 }
 
 fn wait_while_paused(outside: &dyn Outside, controls: &Controls, tell: &mut dyn FnMut()) {

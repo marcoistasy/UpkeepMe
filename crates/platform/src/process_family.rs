@@ -54,10 +54,11 @@ pub const ELEVATION_REQUIRED: u32 = ERROR_ELEVATION_REQUIRED.0;
 const MAX_COMMAND_LINE: usize = 32_767;
 
 /// Closed on drop. Closing a handle never ends what it refers to.
-struct Owned(HANDLE);
+pub(crate) struct Owned(pub(crate) HANDLE);
 
 // A handle is a number that any thread of this process may use.
 unsafe impl Send for Owned {}
+unsafe impl Sync for Owned {}
 
 impl Drop for Owned {
     fn drop(&mut self) {
@@ -91,7 +92,7 @@ pub struct FamilyUsage {
     pub bytes: u64,
 }
 
-fn failed(operation: &'static str, target: &str, error: &Error) -> PlatformError {
+pub(crate) fn failed(operation: &'static str, target: &str, error: &Error) -> PlatformError {
     let code = WIN32_ERROR::from_error(error).map_or(error.code().0 as u32, |code| code.0);
     PlatformError::with_code(operation, target, code)
 }
@@ -286,6 +287,12 @@ impl ProcessFamily {
 }
 
 pub(crate) fn process_name(id: u32) -> Option<String> {
+    let path = process_path(id)?;
+    path.rsplit('\\').next().map(str::to_owned)
+}
+
+/// The full path of a running program.
+pub(crate) fn process_path(id: u32) -> Option<String> {
     // unsafe: read-only access; the handle is owned at once.
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id) }
         .map(Owned)
@@ -303,8 +310,7 @@ pub(crate) fn process_name(id: u32) -> Option<String> {
         )
     }
     .ok()?;
-    let path = String::from_utf16_lossy(buffer.get(..length as usize)?);
-    path.rsplit('\\').next().map(str::to_owned)
+    Some(String::from_utf16_lossy(buffer.get(..length as usize)?))
 }
 
 /// Whether a named mutex exists, such as `Global\_MSIExecute`,

@@ -2,11 +2,13 @@
 //! can start a program.
 
 use std::io::Read;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use upkeepme_core::app::RegistryKeyRef;
 
 use super::command::{Files, Launch, Registered};
+use super::helper::{ElevatedRules, Line, is_ready};
 use super::one_app::{EntryRead, Family, FeatureRead, Look, Outside, PackageRead, StartFailure};
 use crate::registry_source::platform_key;
 use crate::store_source::package_from_raw;
@@ -34,9 +36,25 @@ const NOT_AT_WORK: &[&str] = &[
     "vivaldi.exe",
 ];
 
+/// The elevated program, beside the app's own.
+pub const HELPER_PROGRAM: &str = "upkeepme-helper.exe";
+
+/// How long the helper may take to answer once the user has said
+/// yes.
+const HELPER_START: Duration = Duration::from_secs(30);
+
 pub struct ThisPc {
     started: Instant,
     files: RealFiles,
+    helper: Mutex<HelperState>,
+    /// The window that Windows' prompts belong to, or zero.
+    window: isize,
+}
+
+enum HelperState {
+    NotStarted,
+    Ready(Arc<dyn Line>),
+    Failed(StartFailure),
 }
 
 impl ThisPc {
@@ -44,8 +62,75 @@ impl ThisPc {
         Self {
             started: Instant::now(),
             files: RealFiles,
+            helper: Mutex::new(HelperState::NotStarted),
+            window: 0,
         }
     }
+
+    /// With the window that Windows' prompts belong to. Make one
+    /// for each run: the user's answer is kept until this is
+    /// dropped, and the helper ends with it.
+    pub fn for_window(window: isize) -> Self {
+        Self {
+            window,
+            ..Self::new()
+        }
+    }
+
+    fn prompt(
+        &self,
+        program: &str,
+        arguments: &str,
+    ) -> Result<platform::PromptedProgram, StartFailure> {
+        platform::start_elevated(program, arguments, self.window).map_err(|err| {
+            if err.code() == Some(platform::PROMPT_DECLINED) {
+                StartFailure::PromptDeclined
+            } else {
+                other(&err)
+            }
+        })
+    }
+
+    fn start_helper(&self) -> Result<Arc<dyn Line>, StartFailure> {
+        let failed = |reason: &str| StartFailure::Other {
+            reason: reason.to_owned(),
+            code: None,
+        };
+        let program = std::env::current_exe()
+            .ok()
+            .and_then(|own| Some(own.parent()?.join(HELPER_PROGRAM)))
+            .filter(|program| program.is_file())
+            .and_then(|program| program.to_str().map(str::to_owned))
+            .ok_or_else(|| failed("the helper program is missing"))?;
+        let server = platform::PipeServer::new().map_err(|err| other(&err))?;
+        let arguments = format!("--pipe {} --app {}", server.name(), std::process::id());
+        let started = self.prompt(&program, &arguments)?;
+        let pipe = server
+            .accept(started.id(), HELPER_START)
+            .map_err(|err| other(&err))?;
+        if !is_ready(&pipe, HELPER_START) {
+            return Err(failed("the helper did not answer"));
+        }
+        Ok(Arc::new(pipe))
+    }
+}
+
+fn other(err: &platform::PlatformError) -> StartFailure {
+    StartFailure::Other {
+        reason: err.to_string(),
+        code: err.code(),
+    }
+}
+
+/// The helper's rules on this PC.
+pub fn elevated_rules() -> Result<ElevatedRules, platform::PlatformError> {
+    Ok(ElevatedRules {
+        places: platform::known_places()?,
+        real_path: |path| match platform::final_path(path) {
+            Ok(platform::ResolvedPath::Resolved(real)) => Some(real),
+            _ => None,
+        },
+    })
 }
 
 impl Default for ThisPc {
@@ -121,20 +206,34 @@ impl Outside for ThisPc {
             Err(err) if err.code() == Some(platform::ELEVATION_REQUIRED) => {
                 Err(StartFailure::NeedsAdministrator)
             }
-            Err(err) => Err(StartFailure::Other {
-                reason: err.to_string(),
-                code: err.code(),
-            }),
+            Err(err) => Err(other(&err)),
+        }
+    }
+
+    fn start_with_prompt(&self, launch: &Launch) -> Result<Box<dyn Family>, StartFailure> {
+        let program = self.prompt(&launch.program, &launch.arguments)?;
+        Ok(Box::new(RealPrompted(program)))
+    }
+
+    fn helper(&self) -> Result<Arc<dyn Line>, StartFailure> {
+        let mut state = self.helper.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(*state, HelperState::NotStarted) {
+            *state = match self.start_helper() {
+                Ok(line) => HelperState::Ready(line),
+                Err(failure) => HelperState::Failed(failure),
+            };
+        }
+        match &*state {
+            HelperState::Ready(line) => Ok(Arc::clone(line)),
+            HelperState::Failed(failure) => Err(failure.clone()),
+            HelperState::NotStarted => Err(StartFailure::NeedsAdministrator),
         }
     }
 
     fn remove_package(&self, full_name: &str) -> Result<Box<dyn Family>, StartFailure> {
         match platform::start_store_removal(full_name) {
             Ok(removal) => Ok(Box::new(RealRemoval(removal))),
-            Err(err) => Err(StartFailure::Other {
-                reason: err.to_string(),
-                code: err.code(),
-            }),
+            Err(err) => Err(other(&err)),
         }
     }
 
@@ -215,11 +314,31 @@ impl Family for RealRemoval {
             running: usize::from(code.is_none()),
             exit_code: code,
             used: None,
+            sees_children: true,
         })
     }
 
     fn end(&mut self) -> Result<(), String> {
         Err("Windows is removing this package and cannot be stopped".to_owned())
+    }
+}
+
+/// A program that Windows' prompt gave more rights than ours.
+struct RealPrompted(platform::PromptedProgram);
+
+impl Family for RealPrompted {
+    fn look(&mut self) -> Result<Look, String> {
+        let exit_code = self.0.exit_code().map_err(|err| err.to_string())?;
+        Ok(Look {
+            running: usize::from(exit_code.is_none()),
+            exit_code,
+            used: None,
+            sees_children: false,
+        })
+    }
+
+    fn end(&mut self) -> Result<(), String> {
+        Err("it has administrator rights and this app has not".to_owned())
     }
 }
 
@@ -244,6 +363,7 @@ impl Family for RealFamily {
                 .usage()
                 .ok()
                 .map(|used| (used.processor, used.bytes)),
+            sees_children: true,
         })
     }
 

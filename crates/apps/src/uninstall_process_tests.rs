@@ -9,11 +9,13 @@ use std::time::Duration;
 use upkeepme_core::app::{App, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView};
 
 use crate::uninstall::command::{Files, Launch, Style};
+use crate::uninstall::helper::{Line, ask};
+use crate::uninstall::message::{MachineTarget, RunRequest};
 use crate::uninstall::one_app::{
     Approved, EntryRead, Family, FeatureRead, Outside, PackageRead, StartFailure,
 };
 use crate::uninstall::queue::{Controls, Event, QueueEnd, Request, run};
-use crate::uninstall::real::ThisPc;
+use crate::uninstall::real::{HELPER_PROGRAM, ThisPc};
 use crate::uninstall::result::Outcome;
 use crate::uninstall_command_tests::entry;
 
@@ -56,6 +58,12 @@ impl Outside for Mixed<'_> {
     }
     fn read_feature(&self, _: &str) -> FeatureRead {
         unreachable!("no test here has a feature")
+    }
+    fn start_with_prompt(&self, _: &Launch) -> Result<Box<dyn Family>, StartFailure> {
+        unreachable!("no test here needs a prompt")
+    }
+    fn helper(&self) -> Result<std::sync::Arc<dyn Line>, StartFailure> {
+        unreachable!("no test here needs the helper")
     }
     fn remove_package(&self, _: &str) -> Result<Box<dyn Family>, StartFailure> {
         unreachable!("no test here removes a package")
@@ -209,4 +217,88 @@ fn a_real_program_is_ended_only_when_asked() {
         run_part(&folder, "part_waits", &controls)
     });
     assert_eq!(done.0, Outcome::Ended);
+}
+
+// ---- The real helper, by hand ----
+
+/// Starts the real helper, so Windows asks for administrator
+/// rights. It is asked about an app that does not exist, and
+/// changes nothing. Run it by hand, after `cargo build`:
+///
+/// `cargo test -p apps by_hand_the_real_helper -- --ignored --nocapture`
+#[test]
+#[ignore = "Windows asks for administrator rights; run it by hand"]
+fn by_hand_the_real_helper_answers() {
+    let own = std::env::current_exe().expect("own path");
+    let built = own
+        .ancestors()
+        .skip(1)
+        .map(|folder| folder.join(HELPER_PROGRAM))
+        .find(|program| program.is_file())
+        .expect("run `cargo build` first");
+    // The helper only talks to an `upkeepme.exe` beside it, so a
+    // copy of this test program takes that name for a moment.
+    let folder = Folder::new("helper");
+    let app = folder.0.join("upkeepme.exe");
+    std::fs::copy(&own, &app).expect("copy the test program");
+    std::fs::copy(built, folder.0.join(HELPER_PROGRAM)).expect("copy the helper");
+    let output = std::process::Command::new(&app)
+        .args([
+            "uninstall_process_tests::part_asks_the_real_helper",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+        ])
+        .output()
+        .expect("start the copy");
+    println!("{}", String::from_utf8_lossy(&output.stdout));
+    println!("{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(output.status.code(), Some(42), "42 means it all worked");
+    // The helper ends by itself once the app is gone. Until then
+    // its file is in use and cannot be deleted.
+    let helper = folder.0.join(HELPER_PROGRAM);
+    let ended = (0..50).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::remove_file(&helper).is_ok()
+    });
+    assert!(ended, "the helper did not end with the app");
+}
+
+#[test]
+#[ignore = "a part played for another test"]
+fn part_asks_the_real_helper() {
+    let own = std::env::current_exe().expect("own path");
+    if own.file_name().and_then(|name| name.to_str()) != Some("upkeepme.exe") {
+        return;
+    }
+    let pc = ThisPc::new();
+    let line = match pc.helper() {
+        Ok(line) => line,
+        Err(failure) => {
+            println!("no helper: {failure:?}");
+            std::process::exit(1);
+        }
+    };
+    let request = RunRequest {
+        target: MachineTarget::Entry {
+            view: RegistryView::View64,
+            subkey: "UpkeepMe test, no such app".to_owned(),
+        },
+        style: Style::Quiet,
+        unlocked: false,
+        something_ran: false,
+        program: r"C:\No Such Folder\un.exe".to_owned(),
+        arguments: String::new(),
+    };
+    let mut ran = false;
+    let outcome = ask(
+        &request,
+        &mut ran,
+        line.as_ref(),
+        &Controls::default(),
+        &mut |_| {},
+    );
+    println!("the real helper answered: {outcome:?}");
+    let right = outcome == Outcome::NoLongerRegistered && !ran;
+    std::process::exit(if right { 42 } else { 2 });
 }

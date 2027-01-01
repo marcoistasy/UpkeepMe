@@ -12,6 +12,7 @@ use crate::uninstall::queue::{QueueEnd, Request};
 use crate::uninstall::real::feature_state;
 use crate::uninstall::result::Outcome;
 use crate::uninstall_command_tests::FakeFiles;
+use crate::uninstall_helper_tests::helped;
 use crate::uninstall_run_tests::{Act, MINUTE, NEVER, Pc, REMOVED, SECOND, act, stuck_notices};
 
 const PLAYER: &str = "Acme.Player_1.2.3.0_x64__8wekyb3d8bbwe";
@@ -71,7 +72,7 @@ fn a_package_is_removed_by_its_exact_name() {
     let approved = review(&pc, &store_app(PLAYER)).expect("approved");
     assert_eq!(approved.action(), &Action::RemovePackage(PLAYER.to_owned()));
     assert_eq!(approved.how(), How::Quietly);
-    assert!(!approved.is_machine_wide());
+    assert!(!approved.needs_administrator());
     assert_eq!(pc.run_approved(&[approved]).0, [REMOVED]);
     assert_eq!(*pc.started.borrow(), [format!("remove {PLAYER}")]);
 }
@@ -243,7 +244,7 @@ fn feature_app() -> App {
 fn feature_pc(act: Act) -> Pc {
     let pc = Pc::with(&[]);
     *pc.feature.borrow_mut() = Some(FeatureRead::On);
-    pc.acts.borrow_mut().insert("Windows", Ok(act));
+    pc.acts.borrow_mut().insert("windows", Ok(act));
     pc
 }
 
@@ -252,12 +253,18 @@ fn a_feature_is_turned_off_by_name_and_keeps_its_files() {
     let pc = feature_pc(act(0, &["the feature"]));
     let approved = review(&pc, &feature_app()).expect("approved");
     assert_eq!(approved.installer(), Installer::Feature);
-    assert!(approved.is_machine_wide(), "only the helper may do it");
+    assert!(approved.needs_administrator(), "only the helper may do it");
     assert!(!approved.can_be_skipped() && approved.can_be_ended());
-    assert_eq!(pc.run_approved(&[approved]).0, [REMOVED]);
+    let (outcomes, started) = helped(
+        &pc,
+        || feature_pc(act(0, &["the feature"])),
+        || pc.run_approved(&[approved]).0,
+    );
+    assert_eq!(outcomes, [REMOVED]);
+    assert!(pc.started.borrow().is_empty(), "the app itself ran nothing");
     // `/remove` would delete its files from the PC.
     assert_eq!(
-        *pc.started.borrow(),
+        started,
         [format!(
             "{DISM} /online /disable-feature /featurename:Acme-Viewer.1 /norestart /quiet"
         )]
@@ -266,7 +273,11 @@ fn a_feature_is_turned_off_by_name_and_keeps_its_files() {
 
 #[test]
 fn the_state_of_the_feature_decides_not_the_exit_code() {
-    let end = |code, goes: &[&'static str]| run_app(&feature_pc(act(code, goes)), &feature_app());
+    let end = |code, goes: &'static [&'static str]| {
+        let pc = feature_pc(act(0, &[]));
+        let build = move || feature_pc(act(code, goes));
+        helped(&pc, build, || run_app(&pc, &feature_app())).0
+    };
     assert_eq!(end(0, &[]), Outcome::StillInstalled);
     assert_eq!(end(3010, &[]), Outcome::RestartToFinish);
     assert_eq!(
@@ -334,12 +345,11 @@ fn kinds_that_cannot_be_removed_yet_say_so() {
 fn different_kinds_run_in_one_queue() {
     let pc = store_pc(act(0, &[PLAYER]));
     *pc.feature.borrow_mut() = Some(FeatureRead::On);
-    let off = act(0, &["the feature"]);
-    pc.acts.borrow_mut().insert("Windows", Ok(off));
     let approved = [
         review(&pc, &store_app(PLAYER)).expect("approved"),
         review(&pc, &feature_app()).expect("approved"),
     ];
-    let (outcomes, end, _) = pc.run_approved(&approved);
+    let build = || feature_pc(act(0, &["the feature"]));
+    let (outcomes, end, _) = helped(&pc, build, || pc.run_approved(&approved)).0;
     assert_eq!((outcomes, end), (vec![REMOVED, REMOVED], QueueEnd::Done));
 }

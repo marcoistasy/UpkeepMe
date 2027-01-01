@@ -75,6 +75,14 @@ pub enum Outcome {
     },
     /// It needs administrator rights. Nothing ran.
     NeedsAdministrator,
+    /// The helper leaves it to Windows' own prompt, because any
+    /// program could have changed it. Nothing ran. The queue
+    /// then shows that prompt, so a run never ends with this.
+    NeedsOwnPrompt,
+    /// The user said no at Windows' prompt. Nothing ran.
+    PromptDeclined,
+    /// The helper closed while it was at work.
+    HelperLost,
     /// It says it worked, but Windows must restart first.
     RestartToFinish,
     Cancelled,
@@ -106,7 +114,7 @@ impl Outcome {
     pub fn may_still_run(&self) -> bool {
         matches!(
             self,
-            Self::Skipped | Self::TookTooLong | Self::SteamDidNotFinish
+            Self::Skipped | Self::TookTooLong | Self::SteamDidNotFinish | Self::HelperLost
         )
     }
 }

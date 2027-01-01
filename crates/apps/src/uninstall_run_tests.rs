@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use upkeepme_core::app::{
@@ -11,6 +12,7 @@ use upkeepme_core::app::{
 };
 
 use crate::uninstall::command::{Files, How, Installer, Launch, Registered, Style};
+use crate::uninstall::helper::Line;
 use crate::uninstall::one_app::{
     Approved, EntryRead, Family, FeatureRead, Look, NotApproved, Outside, PackageRead, StartFailure,
 };
@@ -33,6 +35,7 @@ pub(crate) struct Act {
     /// Entries that go, and when.
     pub(crate) removes: Vec<(&'static str, Duration)>,
     pub(crate) busy: bool,
+    pub(crate) sees_children: bool,
 }
 
 /// Ends after a second with `code`, and removes `names`.
@@ -43,6 +46,7 @@ pub(crate) fn act(code: u32, names: &[&'static str]) -> Act {
         children_end: Duration::ZERO,
         removes: names.iter().map(|name| (*name, SECOND)).collect(),
         busy: true,
+        sees_children: true,
     }
 }
 
@@ -51,7 +55,7 @@ type Click = (Duration, Box<dyn Fn(&Pc)>);
 pub(crate) struct Pc {
     files: FakeFiles,
     clock: Rc<Cell<Duration>>,
-    entries: RefCell<HashMap<String, EntryRead>>,
+    pub(crate) entries: RefCell<HashMap<String, EntryRead>>,
     going: RefCell<Vec<(String, Duration)>>,
     /// By full name, and what Windows says about a feature.
     pub(crate) packages: RefCell<HashMap<String, PackageRead>>,
@@ -61,6 +65,13 @@ pub(crate) struct Pc {
     pub(crate) ended: Rc<Cell<bool>>,
     installer_busy_until: Cell<Duration>,
     pub(crate) controls: Controls,
+    /// What `helper` answers.
+    pub(crate) helper: RefCell<Result<Arc<dyn Line>, StartFailure>>,
+    /// What Windows' prompt answers.
+    pub(crate) prompt: RefCell<Result<(), StartFailure>>,
+    /// Real time for each wait, so that another thread keeps up.
+    pub(crate) real_wait: Cell<Duration>,
+    machine_wide: Cell<bool>,
     clicks: RefCell<Vec<Click>>,
 }
 
@@ -73,6 +84,7 @@ impl Pc {
                 r"C:\b\un.exe",
                 r"C:\c\un.exe",
                 r"C:\steam\steam.exe",
+                r"C:\Program Files\Acme\un.exe",
                 r"C:\Windows\System32\Dism.exe",
             ]),
             clock: Rc::default(),
@@ -85,6 +97,10 @@ impl Pc {
             ended: Rc::default(),
             installer_busy_until: Cell::default(),
             controls: Controls::default(),
+            helper: RefCell::new(Err(StartFailure::PromptDeclined)),
+            prompt: RefCell::new(Err(StartFailure::PromptDeclined)),
+            real_wait: Cell::default(),
+            machine_wide: Cell::default(),
             clicks: RefCell::default(),
         };
         for (name, act) in acts {
@@ -94,21 +110,27 @@ impl Pc {
         pc
     }
 
-    fn set(&self, name: &str, command: &str) {
+    pub(crate) fn set(&self, name: &str, command: &str) {
         let read = EntryRead::Present(entry(command));
         self.entries.borrow_mut().insert(name.to_owned(), read);
+    }
+
+    /// Only machine-wide entries may be read from now on.
+    pub(crate) fn only_machine_wide(self) -> Self {
+        self.machine_wide.set(true);
+        self
     }
 
     pub(crate) fn click(&self, at: Duration, what: impl Fn(&Pc) + 'static) {
         self.clicks.borrow_mut().push((at, Box::new(what)));
     }
 
-    fn approve(&self, name: &str) -> Approved {
+    pub(crate) fn approve(&self, name: &str) -> Approved {
         Approved::review(&app(name), Style::Quiet, false, self).expect("approved")
     }
 
     /// Runs every named app and returns what happened.
-    fn run(&self, names: &[&str]) -> (Vec<Outcome>, QueueEnd, Vec<(usize, Event)>) {
+    pub(crate) fn run(&self, names: &[&str]) -> (Vec<Outcome>, QueueEnd, Vec<(usize, Event)>) {
         let approved: Vec<Approved> = names.iter().map(|name| self.approve(name)).collect();
         self.run_approved(&approved)
     }
@@ -132,7 +154,7 @@ impl Pc {
         (outcomes, end, events)
     }
 
-    fn one(&self, name: &str) -> Outcome {
+    pub(crate) fn one(&self, name: &str) -> Outcome {
         self.run(&[name]).0.remove(0)
     }
 }
@@ -154,6 +176,7 @@ impl Family for Pretend {
             running: usize::from(first) + usize::from(child),
             exit_code: (!first).then_some(self.act.code),
             used: Some((work / 2, work.as_secs() * 1_000_000)),
+            sees_children: self.act.sees_children,
         })
     }
 
@@ -165,6 +188,7 @@ impl Family for Pretend {
 
 impl Outside for Pc {
     fn read_entry(&self, key: &RegistryKeyRef) -> EntryRead {
+        assert!(!self.machine_wide.get() || key.hive == RegistryHive::LocalMachine);
         let entries = self.entries.borrow();
         entries.get(&key.subkey).cloned().unwrap_or(EntryRead::Gone)
     }
@@ -197,6 +221,17 @@ impl Outside for Pc {
         self.begin(line.trim_end(), name)
     }
 
+    fn start_with_prompt(&self, launch: &Launch) -> Result<Box<dyn Family>, StartFailure> {
+        self.started.borrow_mut().push("a prompt".to_owned());
+        self.prompt.borrow().clone()?;
+        let line = format!("{} {}", launch.program, launch.arguments);
+        self.begin(line.trim_end(), "prompted")
+    }
+
+    fn helper(&self) -> Result<Arc<dyn Line>, StartFailure> {
+        self.helper.borrow().clone()
+    }
+
     fn remove_package(&self, full_name: &str) -> Result<Box<dyn Family>, StartFailure> {
         self.begin(&format!("remove {full_name}"), "store")
     }
@@ -213,7 +248,12 @@ impl Outside for Pc {
 impl Pc {
     fn begin(&self, what: &str, name: &str) -> Result<Box<dyn Family>, StartFailure> {
         self.started.borrow_mut().push(what.to_owned());
-        let act = self.acts.borrow().get(name).cloned().expect("an act")?;
+        let act = self
+            .acts
+            .borrow()
+            .get(name.to_lowercase().as_str())
+            .cloned()
+            .expect("an act")?;
         let now = self.clock.get();
         for (entry, after) in &act.removes {
             self.going
@@ -230,6 +270,7 @@ impl Pc {
     }
 
     fn pass(&self, time: Duration) {
+        std::thread::sleep(self.real_wait.get());
         let now = self.clock.get() + time;
         assert!(now < Duration::from_secs(4 * 3600), "it waits forever");
         self.clock.set(now);
@@ -254,7 +295,7 @@ impl Pc {
     }
 }
 
-fn app(name: &str) -> App {
+pub(crate) fn app(name: &str) -> App {
     App::from_registry_key(
         RegistryKeyRef {
             hive: RegistryHive::CurrentUser,
@@ -455,7 +496,8 @@ fn an_app_that_needs_administrator_rights_is_reported_and_the_rest_goes_on() {
         .insert("a", Err(StartFailure::NeedsAdministrator));
     assert_eq!(
         pc.run(&["a", "b"]).0,
-        [Outcome::NeedsAdministrator, REMOVED]
+        [Outcome::PromptDeclined, REMOVED],
+        "Windows' prompt was shown, and the user said no"
     );
 }
 
@@ -470,7 +512,7 @@ pub(crate) fn stuck_notices(events: &[(usize, Event)]) -> Vec<bool> {
         .collect()
 }
 
-fn still(ends: Duration) -> Act {
+pub(crate) fn still(ends: Duration) -> Act {
     Act {
         ends,
         busy: false,
@@ -516,7 +558,7 @@ fn msi_pc(act: Act) -> Pc {
     let pc = Pc::with(&[]);
     pc.set("a", "MsiExec.exe /I{12345678-9ABC-DEF0-1234-56789ABCDEF0}");
     // `C:\Windows\System32\msiexec.exe`
-    pc.acts.borrow_mut().insert("Windows", Ok(act));
+    pc.acts.borrow_mut().insert("windows", Ok(act));
     pc
 }
 

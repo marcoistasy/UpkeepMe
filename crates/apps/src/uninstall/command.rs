@@ -12,6 +12,8 @@
 //! network path is refused; and only an `.exe` is started, so no
 //! shell ever reads a registry value.
 
+use std::borrow::Cow;
+
 use crate::directory::expand_icon_variables;
 
 /// What this module asks about the PC.
@@ -140,7 +142,7 @@ pub enum NoLaunch {
     /// The command cannot be started safely.
     Refused {
         command: String,
-        reason: &'static str,
+        reason: Cow<'static, str>,
     },
 }
 
@@ -193,7 +195,7 @@ pub fn plan_feature(name: &str, style: Style, files: &dyn Files) -> Result<Launc
     if name.is_empty() || !name.chars().all(plain) {
         return Err(NoLaunch::Refused {
             command: name.to_owned(),
-            reason: "its name holds a character no feature's name holds",
+            reason: "its name holds a character no feature's name holds".into(),
         });
     }
     let program = system_program("Dism.exe", files)?;
@@ -301,9 +303,9 @@ fn split(command: Option<&str>, files: &dyn Files) -> Result<(String, String), N
         .ok_or(NoLaunch::NoCommand)?;
     let text = expand_icon_variables(command, &|name| files.variable(name));
     let text = text.trim();
-    let refused = |reason| NoLaunch::Refused {
+    let refused = |reason: &'static str| NoLaunch::Refused {
         command: command.to_owned(),
-        reason,
+        reason: reason.into(),
     };
     if text.contains('\0') {
         return Err(refused("it holds a character no command may hold"));
@@ -343,9 +345,9 @@ fn existing(
     command: &str,
     files: &dyn Files,
 ) -> Result<(String, String), NoLaunch> {
-    let refused = |reason| NoLaunch::Refused {
+    let refused = |reason: &'static str| NoLaunch::Refused {
         command: command.to_owned(),
-        reason,
+        reason: reason.into(),
     };
     let missing = || NoLaunch::ProgramMissing {
         command: command.to_owned(),
