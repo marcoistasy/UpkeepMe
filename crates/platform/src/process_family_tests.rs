@@ -190,6 +190,21 @@ fn a_mutex_nobody_made_does_not_exist() {
 }
 
 #[test]
+fn a_mutex_made_by_this_test_exists_until_it_is_let_go() {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::core::PCWSTR;
+    let name = crate::wide(r"Local\upkeepme-test-mutex");
+    // unsafe: `name` is NUL-terminated and outlives the call.
+    let mutex = unsafe { CreateMutexW(None, false, PCWSTR::from_raw(name.as_ptr())) }
+        .expect("make a test mutex");
+    assert!(mutex_exists(r"Local\upkeepme-test-mutex"));
+    // unsafe: this test owns the handle and closes it once.
+    unsafe { CloseHandle(mutex) }.expect("close the test mutex");
+    assert!(!mutex_exists(r"Local\upkeepme-test-mutex"));
+}
+
+#[test]
 fn the_system_folder_is_real() {
     let folder = system_folder().expect("system folder");
     assert!(std::path::Path::new(&folder).is_dir(), "{folder}");

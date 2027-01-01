@@ -15,7 +15,7 @@
 
 ### Part 1: Rules and tests, steps 4a to 4c
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -153,4 +153,11 @@
 
 ## Results
 
-Nothing yet.
+### Part 1 (steps 4a to 4c)
+
+- Fine: 32 rules. 4a: every Mole rule in `plan_launch` (`command.rs`) had a failing-if-broken test, including MSI, Inno, NSIS, Steam, the quiet command and the Proton Pass exception; the stricter-than-Mole rules are covered too (Windows-only lookup, `winget`, network and non-`.exe` refused, no shell). 4b: `start_family`/`ProcessFamily` in `process_family.rs` had tests for paused-then-job, exit code 259, child outliving parent, `end`/`drop`, usage and full-path-only starts. 4c: `run_one`/`read_exit`/`read_result` had tests for re-read and compare, one start, registry-only success, the common exit codes, unreadable-not-gone, locked, MSI wait and Steam waiting.
+- Problem, fixed with a test: a merged app runs one command, from the entry its details came from (`Target::of` in `one_app.rs`). No test. Added `a_merged_app_runs_one_command_from_the_entry_its_details_came_from` (`uninstall_run_tests.rs`); breaking the `stable_id` match fails it.
+- Problem, fixed with a test: an MSI uninstall can be ended but not skipped (`follow` in `one_app.rs`). Only Skip was tested. Added `an_msi_uninstall_can_be_ended_and_then_looks_whether_the_app_is_gone`; guarding End for MSI fails it.
+- Problem, fixed with a test: an entry holding only a quiet command (`plan_launch` `Style::OwnWindow`). No test. Added `an_entry_with_only_a_quiet_command_is_used_for_its_own_window_too`.
+- Problem, fixed with a test: `mutex_exists` returning true (`process_family.rs`). Only the negative case was tested. Added `a_mutex_made_by_this_test_exists_until_it_is_let_go`.
+- Not built, left as is: none. Every rule is built. Nothing was weakened; only the four tests above were added.

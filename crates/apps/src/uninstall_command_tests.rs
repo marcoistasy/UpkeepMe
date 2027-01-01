@@ -380,6 +380,27 @@ fn its_own_window_means_no_added_switch() {
 }
 
 #[test]
+fn an_entry_with_only_a_quiet_command_is_used_for_its_own_window_too() {
+    let files = FakeFiles::with(&[r"C:\Acme\un.exe"]);
+    let mut app = entry(r"C:\Acme\un.exe");
+    app.uninstall = None;
+    app.quiet = Some(r"C:\Acme\un.exe /S".to_owned());
+    assert_eq!(
+        parts(plan_launch(&app, Style::OwnWindow, &files)),
+        (
+            r"C:\Acme\un.exe".to_owned(),
+            "/S".to_owned(),
+            Installer::Other,
+            How::OwnWindow
+        )
+    );
+    assert_eq!(
+        parts(plan_launch(&app, Style::Quiet, &files)).3,
+        How::Quietly
+    );
+}
+
+#[test]
 fn only_the_one_known_broken_quiet_command_is_replaced() {
     let program = r"C:\Acme\Update.exe";
     let files = FakeFiles::with(&[program]);

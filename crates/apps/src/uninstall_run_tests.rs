@@ -563,6 +563,22 @@ fn msi_pc(act: Act) -> Pc {
 }
 
 #[test]
+fn an_msi_uninstall_can_be_ended_and_then_looks_whether_the_app_is_gone() {
+    // Entry still there after End: ended, not removed.
+    let mut stays = still(NEVER);
+    stays.removes.clear();
+    let pc = msi_pc(stays);
+    pc.click(MINUTE, |pc| pc.controls.ask(Request::End));
+    assert_eq!(pc.one("a"), Outcome::Ended);
+    assert!(pc.ended.get());
+    // Entry gone: removed.
+    let pc = msi_pc(still(NEVER));
+    pc.click(MINUTE, |pc| pc.controls.ask(Request::End));
+    assert_eq!(pc.one("a"), REMOVED);
+    assert!(pc.ended.get());
+}
+
+#[test]
 fn skip_goes_on_and_leaves_it_running() {
     let pc = Pc::with(&[("a", still(NEVER)), ("b", act(0, &["b"]))]);
     pc.click(MINUTE, |pc| pc.controls.ask(Request::Skip));
@@ -820,6 +836,26 @@ fn a_browser_left_open_does_not_hold_up_the_run_unless_it_is_the_app() {
     assert!(is_at_work(Some("Chrome.exe"), Some("chrome.exe")));
     assert!(is_at_work(Some("Au_.exe"), Some("un.exe")));
     assert!(is_at_work(None, Some("un.exe")));
+}
+
+#[test]
+fn a_merged_app_runs_one_command_from_the_entry_its_details_came_from() {
+    // "b" is listed first, but the app's ID is "a"'s key, so only
+    // "a"'s command may run.
+    let pc = Pc::with(&[("a", act(0, &["a"])), ("b", act(0, &["b"]))]);
+    let mut merged = app("a");
+    merged.registry_keys.insert(
+        0,
+        RegistryKeyRef {
+            hive: RegistryHive::CurrentUser,
+            view: RegistryView::View64,
+            subkey: "b".to_owned(),
+        },
+    );
+    let approved = Approved::review(&merged, Style::Quiet, false, &pc).expect("approved");
+    let outcomes = pc.run_approved(&[approved]).0;
+    assert_eq!(outcomes, [REMOVED]);
+    assert_eq!(*pc.started.borrow(), [r"C:\a\un.exe"]);
 }
 
 #[test]
