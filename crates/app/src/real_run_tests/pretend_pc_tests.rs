@@ -28,6 +28,9 @@ pub(crate) struct PcState {
     pub(super) factory_threads: Mutex<Vec<std::thread::ThreadId>>,
     pub(super) attempts: Mutex<HashMap<String, usize>>,
     pub(super) gate: Mutex<Option<Arc<Door>>>,
+    /// A gate for `start_with_prompt` only: the run waits
+    /// inside Windows' prompt until it opens.
+    pub(super) prompt_gate: Mutex<Option<Arc<Door>>>,
     /// A gate for `read_entry` only, holding the first read
     /// after it is set, so a check can be held while the
     /// sheet is closed or superseded. Later reads pass.
@@ -55,6 +58,7 @@ impl Default for PcState {
             factory_threads: Mutex::new(Vec::new()),
             attempts: Mutex::new(HashMap::new()),
             gate: Mutex::new(None),
+            prompt_gate: Mutex::new(None),
             review_gate: Mutex::new(None),
             review_gate_used: Mutex::new(false),
             review_reads: Mutex::new(0),
@@ -111,6 +115,11 @@ impl PcState {
 
     pub(crate) fn with_gate(self: &Arc<Self>, gate: Arc<Door>) -> Arc<Self> {
         *self.gate.lock().unwrap() = Some(gate);
+        Arc::clone(self)
+    }
+
+    pub(crate) fn with_prompt_gate(self: &Arc<Self>, gate: Arc<Door>) -> Arc<Self> {
+        *self.prompt_gate.lock().unwrap() = Some(gate);
         Arc::clone(self)
     }
 

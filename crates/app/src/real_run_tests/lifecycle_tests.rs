@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use apps::uninstall::one_app::StartFailure;
 use apps::uninstall::queue::Event;
 use apps::uninstall::result::Outcome;
 use slint::{ComponentHandle, platform::WindowEvent};
@@ -188,6 +189,62 @@ fn during_a_run_rescan_ticking_and_a_second_run_do_nothing() {
     gate.open();
     wait_finished(&setup);
     assert_row(&setup.window, "Alpha", RunRowState::Done, "", "");
+}
+
+#[test]
+fn closing_while_windows_prompt_is_open_keeps_the_window_and_the_run() {
+    // Direct start needs rights, so the run waits inside
+    // Windows' prompt. Closing then must keep the window
+    // open, say why, end nothing, and let the run finish
+    // once the prompt opens.
+    let gate = Arc::new(Door::default());
+    let mut prompt_act = act(0, &[("a", SECOND)]);
+    prompt_act.start_failure = Some(StartFailure::NeedsAdministrator);
+    let setup = one_app_setup(
+        "a",
+        "Alpha",
+        RegistryHive::CurrentUser,
+        r"C:\a\un.exe /S",
+        prompt_act,
+    );
+    setup.pc.with_prompt_gate(Arc::clone(&gate));
+    start_run(&setup, &["Alpha"]);
+    // Wait until the run is inside the prompt: the direct
+    // start has been refused, and the prompt has not
+    // returned yet.
+    for _ in 0..4000 {
+        if setup.pc.started() == [r"C:\a\un.exe".to_owned()] {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        setup.pc.started(),
+        [r"C:\a\un.exe".to_owned()],
+        "held inside the prompt"
+    );
+    setup
+        .window
+        .window()
+        .dispatch_event(WindowEvent::CloseRequested);
+    assert!(
+        setup.window.window().is_visible(),
+        "closing while the prompt is open keeps the window"
+    );
+    assert_eq!(setup.window.get_run_status().note.as_str(), CLOSE_MESSAGE);
+    assert_eq!(setup.pc.end_calls(), 0, "nothing was ended");
+    assert!(setup.review.run_active(), "the run is not lost");
+    gate.open();
+    wait_finished(&setup);
+    assert_row(&setup.window, "Alpha", RunRowState::Done, "", "");
+    assert_eq!(
+        setup.pc.started(),
+        [
+            r"C:\a\un.exe".to_owned(),
+            format!("prompt {}", r"C:\a\un.exe")
+        ],
+        "the prompt then started it, once"
+    );
 }
 
 #[test]

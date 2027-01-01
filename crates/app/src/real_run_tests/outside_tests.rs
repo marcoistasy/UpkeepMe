@@ -141,6 +141,9 @@ impl Outside for FakeOutside {
         &self,
         launch: &apps::uninstall::Launch,
     ) -> Result<Box<dyn Family>, StartFailure> {
+        if let Some(gate) = self.pc.prompt_gate.lock().unwrap().clone() {
+            gate.wait();
+        }
         self.pc
             .started
             .lock()
