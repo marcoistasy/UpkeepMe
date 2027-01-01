@@ -364,6 +364,30 @@ fn an_entry_that_comes_back_after_it_was_gone_is_not_removed() {
 }
 
 #[test]
+fn a_uninstaller_that_starts_a_second_one_waits_for_the_second() {
+    // The first process ends, the entry goes, and the second one
+    // it started keeps working. The run must not call the app
+    // removed, or start the next app, until the second one ends
+    // and the entry has been seen gone twice.
+    let mut first = act(0, &["a"]);
+    first.ends = SECOND;
+    first.children_end = 10 * SECOND;
+    let pc = Pc::with(&[("a", first), ("b", act(0, &["b"]))]);
+    let (outcomes, _, events) = pc.run(&["a", "b"]);
+    assert_eq!(outcomes, [REMOVED, REMOVED]);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|(_, event)| *event == Event::Started)
+            .map(|(index, _)| *index)
+            .collect::<Vec<_>>(),
+        [0, 1],
+        "the second app started after the first family, not after its first process"
+    );
+    assert!(pc.now() >= 10 * SECOND, "waited for the second process");
+}
+
+#[test]
 fn a_good_exit_code_alone_is_not_success() {
     let pc = Pc::with(&[("a", act(0, &[]))]);
     assert_eq!(pc.one("a"), Outcome::StillInstalled);
