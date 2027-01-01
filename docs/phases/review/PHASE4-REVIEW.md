@@ -6,6 +6,7 @@
 
 - Use a new **subagent** for every part, one at a time. The chat or subagent that wrote the code must not review it.
 - Assume the code is wrong until a test proves otherwise. Do not trust comments or `docs/PROGRESS.md`.
+- For parts 1 to 4, the rules at the top of PHASE4-STEPS.md, and every line under "Good to know" that says what the code must do, are rules too.
 - Add no features. Never weaken a rule, and never change what an existing test expects. If a test looks wrong, stop and ask.
 - Never touch anything real on this PC.
 - Write results under "Results", in at most 15 lines for each part. Then set that part to Done, run `.\scripts\ci.ps1`, commit, and stop.
