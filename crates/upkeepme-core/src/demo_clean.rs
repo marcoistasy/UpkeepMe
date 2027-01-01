@@ -250,7 +250,7 @@ pub fn demo_downloads() -> Vec<DemoDownload> {
     ]
 }
 
-/// A file in the Windows Installer folder, as docs/INSTALLER-CACHE.MD
+/// A file in the Windows Installer folder, as section 11 of docs/PLAN.md
 /// describes it. `note` says why it looks unused, or why it is kept.
 #[derive(Clone, Debug)]
 pub struct DemoInstallerFile {

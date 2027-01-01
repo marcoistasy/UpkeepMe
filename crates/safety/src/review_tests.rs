@@ -1,4 +1,4 @@
-//! Phase 2 review attacks (docs/PHASE2-REVIEW.md). Every test
+//! Phase 2 review attacks (docs/history/PHASE2-REVIEW-EVIDENCE.md). Every test
 //! works only inside a fresh temporary directory the test created,
 //! with fake system locations. Checks that name real protected
 //! folders only ask whether removal would be allowed; nothing here

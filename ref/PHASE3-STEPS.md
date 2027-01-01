@@ -1,24 +1,47 @@
 # Phase 3 steps: Finding apps
 
-This file splits Phase 3 of `PLAN.md` into steps. Do one step per session, in order. `PLAN.md` and `AGENTS.md` still apply in full. If this file and `PLAN.md` disagree, stop and ask the user.
+**Status:** Done
+
+Everything here is done and approved. The details are the original ones, because later phases rely on them.
 
 ## Rules for every step
 
-1. Follow "Start of each session" in `AGENTS.md`. Do only the step you were asked for.
-2. Open the reference files the step names. Before coding, list the thresholds, special cases and failure cases you found.
+1. Phase 3 only reads. The only files it may write are UpkeepMe's own saved list (step 3g) and an export the user asks for (step 3h).
+2. Do one step at a time, in order. Do only the step you were asked for.
 3. Write each test first and show it failing.
-4. **Phase 3 only reads.** Nothing in it may uninstall, delete, move or change an app, a setting or the registry. The only files it may write are UpkeepMe's own cache (step 3g) and an export the user asks for (step 3h).
-5. Tests use fakes. A test that reads the real PC may only read, must be named `real_...`, and must not fail because this PC has different apps from another one.
-6. A failed read is "unknown" with a reason. It is never an empty list, 0 or false. One bad entry never loses the others.
-7. Do not start PowerShell or any program found on the PC. Use the `windows` crate.
-8. Ask before adding a dependency. More features of the `windows` crate are fine.
-9. If something fails, first assume our code is at fault. Do not call it a quirk of this PC without a small separate program that proves it.
-10. Finish with `scripts/ci.ps1` passing completely and show the real output. Update `docs/PROGRESS.md` and `docs/PARITY.md`, make one commit (more only where the step says so), and stop.
-11. A real scan that finds nothing, or a Windows feature that seems to be missing, is treated as our bug. Before recording it as a fact about this PC, check it with a separate method that shares no code, IDs or paths with ours, such as a built-in read-only PowerShell command.
+4. A failed read is "unknown" with a reason. It is never empty, 0, false or gone.
+5. Never do anything real on the development PC. See "Never on the real machine" in `AGENTS.md`.
+6. If a step seems wrong or does not fit the code, stop and ask. Do not guess.
+7. A test that reads the real PC may only read, is named `real_...`, and must not fail because this PC has different apps from another one.
+8. Do not start PowerShell or any program found on the PC. Use the `windows` crate.
 
----
+## Overview
+
+| Step | Functionality added | Status |
+|---|---|---|
+| 3a | Each app has one record with a stable identity. | Done |
+| 3b | Normal Windows apps are found. | Done |
+| 3c | The same app is listed once, even when Windows lists it twice. | Done |
+| 3d | Microsoft Store apps are found. | Done |
+| 3e | Steam games, Scoop and Chocolatey apps, and Windows Features are found. | Done |
+| 3f | Apps that are on the disk but not in Windows' list are found. | Done |
+| 3g | All lists load at the same time, with sizes, icons and a saved list for a fast start. | Done |
+| 3h | The Apps page shows the real apps, and the list can be exported. | Done |
+| 3i | The app search has been checked and compared with BCU. | Done |
 
 ## Step 3a: Close Phase 2, then the app record
+
+**Status:** Done
+
+**Functionality added:** Each app has one record with a stable identity.
+
+**Prompt:**
+
+> Do step 3a only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3a.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Make two commits.
 
@@ -46,9 +69,19 @@ Read: `ApplicationUninstallerEntry.cs`, `UninstallerType.cs`.
 - In `apps`, define the traits for registry, files, Store packages, Windows Features and clock, each with a fake for tests. A scanner returns the apps it found plus a list of problems.
 - Move nothing out of the demo code yet.
 
----
-
 ## Step 3b: Registry apps
+
+**Status:** Done
+
+**Functionality added:** Normal Windows apps are found.
+
+**Prompt:**
+
+> Do step 3b only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3b.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Read: `Factory/RegistryFactory.cs`; `ConvertFrom-UninstallEntry` and the functions it calls in Mole's `bin/uninstall.ps1`; `tests/Uninstall.Tests.ps1`.
 
@@ -66,9 +99,19 @@ Extend the reader in `platform/registry_apps.rs`. Do not write a second one, and
 
 Tests: malformed values, text where a number belongs, missing names, hidden commands, both date orders, a negative size, an unreadable entry among good ones, and non-English names. Add a read-only `real_` test that prints counts per location, plus the number of updates, system components, protected apps and problems.
 
----
-
 ## Step 3c: Merging duplicates
+
+**Status:** Done
+
+**Functionality added:** The same app is listed once, even when Windows lists it twice.
+
+**Prompt:**
+
+> Do step 3c only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3c.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Read: `Factory/ApplicationEntryTools.cs`; `MergeResults` in `Factory/ApplicationUninstallerFactory.cs`; `Merge-InstalledApps` in Mole's `bin/uninstall.ps1`; `Sift4` and `StripStringFromVersionNumber` in `KlocTools`.
 
@@ -84,9 +127,19 @@ Pure code in `upkeepme-core` with no Windows calls.
 
 Tests: each merge rule with one case that merges and a similar one that must not; the same app in 32-bit and 64-bit; two copies in different folders; two different apps with similar names; and shuffled input giving the same result. Time 1,000 entries.
 
----
-
 ## Step 3d: Store apps
+
+**Status:** Done
+
+**Functionality added:** Microsoft Store apps are found.
+
+**Prompt:**
+
+> Do step 3d only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3d.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Read: `StoreAppHelper/AppManager.cs`, `Factory/StoreAppFactory.cs`; `Test-ListableAppxPackage`, `Test-RemovableAppxManifest` and `$script:ProtectedPackageNames` in Mole's `bin/uninstall.ps1`.
 
@@ -100,9 +153,19 @@ Read: `StoreAppHelper/AppManager.cs`, `Factory/StoreAppFactory.cs`; `Test-Listab
 
 Tests use a fake package list. Add a read-only `real_` test that prints how many packages were listed, hidden (by reason) and protected.
 
----
-
 ## Step 3e: Steam, Scoop, Chocolatey and Windows Features
+
+**Status:** Done
+
+**Functionality added:** Steam games, Scoop and Chocolatey apps, and Windows Features are found.
+
+**Prompt:**
+
+> Do step 3e only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3e.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Read: `Factory/SteamFactory.cs` and the `SteamHelper` project it calls, `ScoopFactory.cs`, `ChocolateyFactory.cs`, `WindowsFeatureFactory.cs`.
 
@@ -115,9 +178,19 @@ Make one commit per source. BCU runs helper programs for these. We read files or
 - A source that is not installed gives an empty result with no problem. A source that is installed but unreadable gives a problem. Test both for each one.
 - A Steam game that is also in the registry must become one app after merging. Test this.
 
----
-
 ## Step 3f: Unregistered apps on disk
+
+**Status:** Done
+
+**Functionality added:** Apps that are on the disk but not in Windows' list are found.
+
+**Prompt:**
+
+> Do step 3f only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3f.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Read: `Factory/DirectoryFactory.cs`, `Factory/InfoAdders/AppExecutablesSearcher.cs`, `Factory/FactoryThreadedHelpers.cs`.
 
@@ -133,9 +206,19 @@ Read: `Factory/DirectoryFactory.cs`, `Factory/InfoAdders/AppExecutablesSearcher.
 
 Tests use a temporary folder tree: exactly 40 and 41 programs, levels 2 and 3, a junction, `Foo` beside `Foobar`, a `bin` subfolder, and an unreadable folder.
 
----
-
 ## Step 3g: Running the scan
+
+**Status:** Done
+
+**Functionality added:** All lists load at the same time, with sizes, icons and a saved list for a fast start.
+
+**Prompt:**
+
+> Do step 3g only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3g.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Read: the rest of `Factory/ApplicationUninstallerFactory.cs`; `Get-RegistryAppSize`, `Get-AppxInstallSizeKB`, `Get-UninstallInventoryFingerprint` and `Get-InstalledApplications` in Mole's `bin/uninstall.ps1`. Read "Threads" and "Unknown is not zero" in section 6 of `PLAN.md`.
 
@@ -149,9 +232,19 @@ Read: the rest of `Factory/ApplicationUninstallerFactory.cs`; `Get-RegistryAppSi
 
 Tests use fake scanners: one fails, one hangs, one panics, cancelling midway, and an old scan finishing after a new one. Also test every cache rule. Report the real time to the first results with and without the cache. The target is one second.
 
----
-
 ## Step 3h: Connect the Apps page
+
+**Status:** Done
+
+**Functionality added:** The Apps page shows the real apps, and the list can be exported.
+
+**Prompt:**
+
+> Do step 3h only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3h.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Read section 8 of `PLAN.md`: Apps, "States every page needs" and "Slint notes".
 
@@ -167,9 +260,19 @@ Read section 8 of `PLAN.md`: Apps, "States every page needs" and "Slint notes".
 
 Stop and ask the user to run `cargo run --release` without `--demo`.
 
----
-
 ## Step 3i: Phase 3 review
+
+**Status:** Done
+
+**Functionality added:** The app search has been checked and compared with BCU.
+
+**Prompt:**
+
+> Do step 3i only, from `ref/PHASE3-STEPS.md`. Read `AGENTS.md`, the rules at the top of that file, and the details of step 3i.
+>
+> Then finish the step as `AGENTS.md` says, and stop.
+
+**Details:**
 
 Assume the code is wrong until a test proves otherwise. Add no features. Create `docs/PHASE3-REVIEW.md`.
 

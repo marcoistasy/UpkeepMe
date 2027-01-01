@@ -17,7 +17,7 @@
 # modules, `remove_validated_tree`, `remove_recycle` and
 # `remove_recycle_inner` in removal_impl.rs,
 # `recycle_program_folder_inner`, and `rotate_if_needed` in
-# op_log_write.rs; see docs/PHASE2-REVIEW.md, Part 4).
+# op_log_write.rs; see docs/history/PHASE2-REVIEW-EVIDENCE.md, Part 4).
 # Every other crate, and every other file in `safety`, is
 # linted by this list. The write-side entries (`std::fs::write`,
 # `copy`, `hard_link`, `File::create`, `set_permissions`) have no

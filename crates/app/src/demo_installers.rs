@@ -1,6 +1,6 @@
 //! Demo controller for the Installers tab: old downloads, and the unused
 //! Windows Installer files from the "Screen" section of
-//! docs/INSTALLER-CACHE.MD. The check here is pretend. The real one is
+//! section 11 of docs/PLAN.md. The check here is pretend. The real one is
 //! Phase 10; nothing in this file looks at or moves a real file.
 
 use std::collections::BTreeSet;
