@@ -15,8 +15,8 @@ and unknown values, and part 3 (below) added export
 to CSV/JSON and the light/dark screenshots. Only
 the step 3h ending remains: the user running
 `cargo run --release` without `--demo`. Step 3i
-items 1 and 2 are done (see below); item 3 was done
-outside this PC; items 4 to 6 are not started.
+items 1, 2 and 4 are done (see below); item 3 was done
+outside this PC; items 5 and 6 are not started.
 Phase 2 is approved by the user
 (see `docs/PHASE2-REVIEW.md`, Part 6); Phase 1 is approved,
 including the screenshots in `docs/screens`. Phase 0 done and
@@ -38,6 +38,44 @@ The Windows checks for step 2a are done (see below): `scripts/ci.ps1`
 passes on this machine. The screenshots use Slint's software
 renderer; the app uses Skia, so edges may differ slightly.
 
+## Step 3i, item 4: try to break it
+
+Three commits, each with its failing tests and fix
+together, full `scripts/ci.ps1` before each. See Part 3
+of `docs/PHASE3-REVIEW.md` for every case, test name and
+result. Problems found and fixed:
+
+1. Merging was quadratic with an allocating comparison
+   per pair: 5,000 entries took 23 s + 46 s in debug.
+   Kept entries are now indexed (folder+name, command,
+   name+version+publisher; between lists only same-folder
+   or folderless entries are scored) and always verified
+   with the original match/score functions: 50 ms + 137 ms.
+   Two apps both reporting install folder `C:\` merged
+   into one on the shared-folder score of 100; a folder
+   only short-circuits when it names something below the
+   drive letter. `paths_equal` now compares segment by
+   segment, so `C:/Apps/Acme/` equals `C:\Apps\Acme`.
+2. A registered app was listed as unregistered when the
+   scan root held a short name anywhere in it (the user
+   profile is often `MARCOI~1`): child paths built from
+   the root as given never matched the long-spelling
+   skip list. Both spellings are now checked on both
+   sides in `scan_folder`, `first_level_diagnostics` and
+   the `skip_folders` root guard.
+3. One timing-sensitive failure was reproduced
+   (`nothing_from_an_older_scan_arrives_after_a_new_one_
+   starts`, once in five `apps` runs): `start` only
+   spawns the coordinator thread, so the two registry
+   workers raced for the first call. The test now waits
+   until the first worker has entered. Two deadline tests
+   that raced a sleep against the source limit now hold
+   the answer behind a door until the `Failed` state is
+   observed. No limit was raised and no retry was added.
+   The second failure recorded below could not be
+   reproduced in six full runs; see the review for which
+   tests were checked and what could not be tested.
+
 ## Step 3i, items 1 and 2 only
 
 `docs/PHASE3-REVIEW.md` now has one row for every line in
@@ -57,7 +95,8 @@ were added because the old ones did not pin the rule:
 `unregistered_apps_do_not_own_folders`. No existing test
 expectation was changed and no rule was weakened. Item 3
 (the BCU comparison) was already done and was not repeated.
-Items 4 to 6 were not started. Full `scripts/ci.ps1`
+Items 4 to 6 were not started at that point (item 4 is
+recorded above). Full `scripts/ci.ps1`
 passes: 129 app, 165 apps, 116 platform, 199 safety and
 84 `upkeepme-core` tests.
 

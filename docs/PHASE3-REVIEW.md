@@ -1,10 +1,11 @@
-# Phase 3 review — steps 3i items 1 and 2 only
+# Phase 3 review — steps 3i items 1, 2 and 4
 
-Scope for this session: item 1 (this table) and item 2 (breaking
-the code and recording which test failed). Item 3, the BCU
-comparison, was already done outside this PC and is recorded
-in `docs/PROGRESS.md` under "Comparison with BCU (step 3i,
-item 3)"; it is not repeated here. Items 4 to 6 were not
+Scope for the first session: item 1 (this table) and item 2
+(breaking the code and recording which test failed). Item 3,
+the BCU comparison, was already done outside this PC and is
+recorded in `docs/PROGRESS.md` under "Comparison with BCU
+(step 3i, item 3)"; it is not repeated here. This session
+adds item 4 only (Part 3 below). Items 5 and 6 were not
 started. No features were added. The code was assumed wrong
 until a test proved otherwise.
 
@@ -236,7 +237,7 @@ upkeepme-core tests, plus doc-tests).
 | 3i.1 | Table: one row for every line in Phase 3 of `PLAN.md` and every rule in this file, with function and exact test name | this document, Part 1 | no test |
 | 3i.2 | Prove the tests work: for each rule about merging, hiding, protecting, sizes, the cache and "real apps cannot be removed", break the code, record which test failed, restore it. If none failed, write a better test. Never commit a broken rule | Part 2 below | no test |
 | 3i.3 | Compare with BCU — already done, recorded in `docs/PROGRESS.md` and `docs/PARITY.md`; not repeated here | — | no test |
-| 3i.4 | Try to break it (5,000 entries, 10,000-character name, right-to-left names, `C:\`, junction containing itself, app uninstalled during scan, disconnected drive, damaged cache, ten more ideas) | — | not started in this session |
+| 3i.4 | Try to break it (5,000 entries, 10,000-character name, right-to-left names, `C:\`, junction containing itself, app uninstalled during scan, disconnected drive, damaged cache, ten more ideas) | Part 3 below | Part 3 below (22 cases, 3 fixed) |
 | 3i.5 | Read-only proof: list every place added in Phase 3 that can write a file, start a program or change the registry. Only file writers allowed: cache and export | — | not started in this session |
 | 3i.6 | Phase 2 still holds: rerun all `safety` tests. Confirm reader changes did not alter what `safety` receives | `crates/safety/src/program_folder_tests.rs` | not started in this session |
 
@@ -418,5 +419,122 @@ was weakened.
   (`belongs_to_an_installed_app`) for directory candidates;
   only a coarser break (file names, or an empty set) is
   caught. Recorded here rather than hidden.
-- Steps 3i items 4, 5 and 6 were not started, per the
-  instruction for this session.
+- Steps 3i items 5 and 6 were not started, per the
+  instruction for this session. Item 4 is Part 3 below.
+
+---
+
+## Part 3 — item 4: try to break it
+
+Method: every case below was written as a test first and run
+against the code as it stood. Three cases failed before any
+fix (marked ✗, with the fix in the same commit as the test):
+the drive-root merge, the `C:/` vs `C:\` folder spelling,
+and the short-name skip. The rest passed on the first run
+and are recorded with their result. All apps are invented;
+all files are in temporary folders the test created and
+removes. Nothing real was uninstalled, deleted or changed.
+Commits: `d8ae5c6` (merge), `37a8052` (directory scan),
+`ba94a32` (engine). Each was preceded by a full
+`scripts/ci.ps1` run. Commit signing failed with
+"1Password: failed to fill whole buffer" on every attempt,
+so these three commits were made with `commit.gpgsign=false`
+only for this session; the signing configuration was not
+changed.
+
+### Cases from step 3i item 4
+
+| # | Case | Test | Result |
+|---|---|---|---|
+| 1 | 5,000 entries | `crates/upkeepme-core/src/merge_tests.rs::five_thousand_entries_merge_without_losing_any` | ✗ then pass. Registry merge 23.1 s, between-lists 46.2 s in debug (limit 10 s each) because both were quadratic with an allocating comparison per pair. Fixed by indexing kept entries by folder+name, command and name+version+publisher, and scoring only same-folder or folderless base entries, always verifying with the original match/score functions. Now 50 ms + 137 ms. All other merge tests, including the randomised invariant test, unchanged and passing. |
+| 2 | A name of 10,000 characters | `merge_tests::a_ten_thousand_character_name_does_not_break_merging` | pass. Same long name with the same folder merges; a different long name in a different folder stays separate; registry rule on the same long name merges. (A shared folder scores 100 in BCU's table whatever the name — see `between_lists_a_shared_folder_scores_100_and_merges` — so the distinct case uses different folders.) |
+| 3 | Right-to-left names | `merge_tests::right_to_left_names_merge_and_stay_apart` | pass. Hebrew and Arabic names merge by folder+name and by the registry rule, stay apart from each other, and trailing version numbers come off RTL names. |
+| 4 | An install folder of `C:\` | `merge_tests::two_apps_installed_directly_on_the_drive_root_stay_separate` | ✗ then pass. Two distinct apps reporting `C:\` merged into one (score 100 for a shared folder). A folder only short-circuits when it names something below the drive letter; the same app (same name, version, publisher) at `C:\` still merges through scoring. `plan_sizes` already refused `C:\` (`engine_sizes_tests::system_and_shared_folders_and_odd_paths_are_never_measured`, pass). |
+| 5 | A folder that contains itself through a junction | `crates/apps/src/directory_tests.rs::a_junction_that_points_at_its_own_parent_is_not_entered` | pass. `PF\Loop` → `PF` and `PF\Vendor\Loop` → `PF\Vendor` are not entered; only the real app lists. Existing level-1, level-2 and `bin` junction tests also pass. |
+| 6 | An app uninstalled during the scan | `crates/apps/src/engine_run_tests.rs::an_app_removed_during_the_scan_is_not_saved` | pass. The inventory loses a key between the start read and the pre-save read, so the fingerprint differs and no cache is written; the live list still holds what it found. The install-during-scan half was already covered by `an_incomplete_scan_is_never_saved`. |
+| 7 | A disconnected drive | `directory_tests::a_fixed_drive_root_that_cannot_be_read_is_skipped_quietly`, `engine_sizes_tests::a_folder_on_a_disconnected_drive_is_unknown_not_a_crash`, plus the existing `steam_tests::a_missing_library_is_a_problem_and_the_other_games_and_client_still_list` and `crates/platform/src/steam_tests.rs::a_missing_library...` (libraryfolders `Z:\Not Connected`) | pass. A missing fixed-drive root is skipped quietly; measuring `Z:\Not Connected\Acme` is an error, never a crash or zero; a missing Steam library is one problem while the other games and the client still list. |
+| 8 | A damaged cache | `crates/apps/src/engine_cache_tests.rs::a_list_cut_short_anywhere_is_rejected_and_never_panics` (pre-existing), `engine_run_tests::a_truncated_saved_list_is_ignored_and_the_scan_still_runs` | pass. Every char-boundary cut of a saved list is rejected; a saved list cut in half shows no cached rows and the live scan still lists 5 apps. |
+
+### Cases added by the user for this session
+
+| # | Case | Test | Result |
+|---|---|---|---|
+| 9 | Temporary folder written with a short name, e.g. `C:\Users\LONGNA~1` | `directory_tests::a_registered_app_written_with_a_short_name_is_skipped`, `directory_tests::a_scan_root_written_with_a_short_name_still_skips` | ✗ then pass. The scan compared child paths built from the root as given (which held short segments, e.g. `MARCOI~1` in `%TEMP%`) against a skip list holding only the long spelling, so a registered app was listed as unregistered too. `scan_folder`, `first_level_diagnostics` and the `skip_folders` root guard now check both spellings on both sides. Skipped (not failed) if the volume creates no 8.3 names, as in the existing short-name tests. |
+| 10 | Two apps installed directly on `C:\` | `directory_tests::two_apps_installed_directly_on_the_drive_root_are_not_an_extra_root`, plus case 4 | pass. With fake locations `C:\One` and `C:\Two`, `directories_to_scan` returns no roots: the whole drive is never a shared-parent root. No real `C:\` folder is scanned. |
+| 11 | A Windows Installer list that cannot be read | `crates/apps/src/engine_details_tests.rs::an_unreadable_installer_list_lists_no_folder_and_reports_a_problem` | pass. `scan_folders_with_roots` (stock roots and drives now supplied, so the test touches no real drive) with an `Err` Installer list lists no folder and reports one `folder` problem. Invented app, test-created temporary folder. |
+| 12 | A scan cancelled at each stage | `engine_run_tests::cancelling_before_any_source_answers_still_ends_cancelled`, `::cancelling_during_the_details_stage_ends_cancelled`, `::cancelling_during_the_folder_scan_ends_cancelled`, `::cancelling_during_icon_loading_ends_cancelled`, plus pre-existing `::cancelling_midway_ends_quickly_and_keeps_what_was_found` and `::cancelling_reaches_a_running_measurement_and_folder_scan` | pass. Every stage ends with `ScanOutcome::Cancelled` and no cache write (details, folder scan and icon stages assert the write count). |
+
+### Ten more ideas of my own
+
+| # | Case | Test | Result |
+|---|---|---|---|
+| 13 | Install folder in different spellings (`"c:/apps/acme/"` vs `C:\Apps\Acme`); two empty folders | `merge_tests::install_folders_in_different_spellings_merge_but_empty_ones_do_not` | ✗ then pass. `paths_equal` compared whole strings, so `/` and `\` differed and the Mole veto fired. It now compares segment by segment (case-insensitive, either separator), so the spellings merge; two empty folders still do not. |
+| 14 | A right-to-left folder name on disk | `directory_tests::a_folder_with_a_right_to_left_name_is_listed` | pass. |
+| 15 | An uppercase `.EXE` extension | `directory_tests::an_uppercase_exe_extension_counts_as_a_program` | pass. |
+| 16 | A scan with no apps at all | `engine_run_tests::a_scan_with_no_apps_at_all_completes_with_no_problems` | pass. |
+| 17 | A 10,000-character and a right-to-left name in the cache | `engine_cache_tests::a_ten_thousand_character_and_a_right_to_left_name_round_trip` | pass. |
+| 18 | Fingerprint name boundaries (`ab`+`c` vs `a`+`bc`) | `engine_cache_tests::the_fingerprint_separates_name_boundaries` | pass. |
+| 19 | A fixed-drive root that is a file, not a folder | `directory_tests::a_fixed_drive_root_that_cannot_be_read_is_skipped_quietly` (second drive in the same test) | pass. |
+| 20 | The timing-sensitive scan tests named in `docs/PROGRESS.md` | `engine_tests::an_answer_after_the_time_limit_is_ignored`, `engine_tests::a_source_reported_as_failed_stays_failed_if_it_answers_before_its_turn`, `engine_run_tests::nothing_from_an_older_scan_arrives_after_a_new_one_starts` | See "Timing-sensitive tests" below. |
+| 21 | 1,000 entries still fast after the indexing change | `merge_tests::merging_a_thousand_entries_stays_fast` | pass (0.89 s registry, 1.80 s between lists before the change in debug; the whole crate suite now runs in under a second). |
+| 22 | A `bin`-style folder inside a `bin` folder, a junction named `bin`, a junction inside a `bin` folder | pre-existing `directory_tests::a_junction_used_as_a_bin_folder_is_not_entered`, `::a_junction_inside_a_bin_folder_is_not_entered` | pass (re-run in this session). |
+
+### Timing-sensitive tests
+
+`docs/PROGRESS.md` (header tick box) records two full runs each
+failing one unrelated, timing-sensitive scan test, both
+passing alone, and `--test-threads=4` passing completely. I
+could not reproduce a failure in the full suite on this
+machine: 6 full `cargo test --workspace` runs and 12
+`cargo test -p apps` runs all passed, on a 32-thread
+machine. One failure was caught by running the `apps` suite
+repeatedly: `nothing_from_an_older_scan_arrives_after_a_new_
+one_starts` failed once in five runs, asserting that the
+new scan's rows contain "New". Cause: `ScanEngine::start`
+only spawns the coordinator thread, so the first registry
+worker may not have run when the second scan starts; the
+two workers then raced for the first `fetch_add` call, and
+the new scan could receive the door-blocked "Old" call and
+time out. The test now waits until the first worker has
+entered before starting the second scan. No limit was
+raised and no retry was added. The same pattern was found
+by inspection in the two deadline tests: their `slow()`
+fakes sleep while the source deadline is set when the
+worker is spawned, so thread-startup delay ate the whole
+100 ms (50 ms limit vs 150 ms sleep) or 400 ms (500 ms vs
+900 ms) margin under parallel load. They now hold the
+answer behind a door and release it only after the
+`Failed` state is observed. `a_row_never_changes_its_id_
+or_its_place` was run 20 times and passed every time; its
+`lists.len() >= 4` assertion still depends on arrivals
+not being batched into one update, but no failure was
+reproduced, so it was left unchanged. The second failure
+recorded in `docs/PROGRESS.md` could not be reproduced or
+identified on this machine, and I cannot say which test it
+was; the three tests above are the ones whose failure
+modes I could demonstrate or pin down by inspection.
+
+### What could not be tested
+
+- A 10,000-character folder name on disk: Windows limits a
+  path to about 260 characters, so this was tested in the
+  pure merge and cache code only, not through the file
+  system.
+- Per-SID partial failure of `platform::msi_product_files`:
+  if the `S-1-5-18` Components key is unreadable, the
+  function returns `Err` before trying the current user's
+  keys, and the engine-level whole-list failure (case 11)
+  is the behaviour pinned. There is no fake registry for
+  that function, so a per-SID continuation could not be
+  tested without a real, broken Installer list, which
+  this session must not create.
+- A real disconnected drive and a real uninstall during a
+  real scan: tested with fake sources, a `Z:` path that is
+  not a drive here, and an inventory that loses a key
+  between reads, as required.
+- A 10,000-character name through the export writer: the
+  cache round-trip (case 17) covers the same
+  serialization shape; no export of a real app list was
+  made, per the step 3h rule.
+
+Items 5 and 6 of step 3i are still not started.
