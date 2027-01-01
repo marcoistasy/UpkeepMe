@@ -34,7 +34,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 4g-2 | The user can watch a run, and pause, stop, skip or end it. | Done |
 | 4g-3 | After a run, the user sees what was removed, what was not, and why. Every uninstall is in the log. | Done |
 | 4g-4 | A scan in the background no longer changes the Review sheet while you read it. | Done |
-| 4g-5 | Features that change the PC stay off until they have been tested. Uninstalling can be switched on for one start. | To Do |
+| 4g-5 | Features that change the PC stay off until they have been tested. Uninstalling can be switched on for one start. | Done |
 | 4g-6 | Nothing new for the user. The code is easier to work on. | To Do |
 | 4h | The uninstall code has been checked by someone who did not write it. | To Do |
 | 4i | UpkeepMe has really removed five kinds of app, and nothing else changed. | To Do |
@@ -260,7 +260,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 ## Step 4g-5: The switch for real changes
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** Features that change the PC stay off until they have been tested. Uninstalling can be switched on for one start.
 

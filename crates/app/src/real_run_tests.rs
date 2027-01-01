@@ -2612,23 +2612,33 @@ fn log_action_maps_removed_failed_and_the_rest() {
 }
 
 #[test]
-fn no_this_pc_for_window_anywhere_in_the_app_crate() {
+fn this_pc_for_window_only_in_real_apps() {
     let needle = ["ThisPc::for", "_window"].concat();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let allowed = dir.join("real_apps.rs");
     let mut checked = 0;
     for entry in walkdir(&dir) {
         checked += 1;
+        if entry == allowed {
+            continue;
+        }
         let text = std::fs::read_to_string(&entry).expect("source file");
         assert!(
             !text.contains(&needle),
-            "{} must not build a ThisPc for a window",
+            "{} must not build a ThisPc for a window; only real_apps.rs may",
             entry.display()
         );
     }
     assert!(checked > 0);
-    // RealApps::start passes no run factory, so Run stays off
-    // in production.
-    let real = std::fs::read_to_string(dir.join("real_apps.rs")).expect("real_apps");
+    // The one place that may build it is `run_factory_for` in
+    // real_apps.rs, reached from `RealApps::start` only when
+    // Feature::Uninstall is on.
+    let real = std::fs::read_to_string(&allowed).expect("real_apps");
+    assert!(real.contains(&needle), "real_apps.rs builds the run PC");
+    assert!(
+        real.contains("fn run_factory_for"),
+        "the choice is a small function"
+    );
     let start = &real[real.find("pub fn start").expect("start")..];
     let start = &start[..start.find("\n    }").expect("start ends")];
     assert!(
@@ -2636,8 +2646,8 @@ fn no_this_pc_for_window_anywhere_in_the_app_crate() {
         "start uses the two-factory constructor"
     );
     assert!(
-        start.contains("None"),
-        "start passes no run factory: {start}"
+        start.contains("run_factory_for(is_on(Feature::Uninstall"),
+        "start passes a run factory only when uninstalling is on: {start}"
     );
 }
 

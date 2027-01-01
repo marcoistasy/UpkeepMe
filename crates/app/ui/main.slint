@@ -22,6 +22,7 @@ import { Overlays, Layer, ConfirmView } from "overlays.slint";
 export component MainWindow inherits Shell {
     in-out property <bool> demo-mode: false;
     in-out property <bool> dark-mode: false;
+    in property <string> window-title: "UpkeepMe";
     in property <bool> compact: false;
     in-out property <int> page: 1;
     in property <string> apps-figure: "";
@@ -168,6 +169,7 @@ export component MainWindow inherits Shell {
     // Rust cannot reach the Shell's own properties, so these mirror them.
     demo <=> demo-mode;
     dark <=> dark-mode;
+    title: root.window-title;
     current-page <=> page;
     apps-found: root.apps-figure;
     clean-found: root.clean-figure;

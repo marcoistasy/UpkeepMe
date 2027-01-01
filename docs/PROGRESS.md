@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling
-- **Next step:** 4g-5, in `docs/phases/steps/PHASE4-STEPS.md`
+- **Next step:** 4g-6, in `docs/phases/steps/PHASE4-STEPS.md`
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** nothing yet. The app finds and exports apps, and changes nothing
 
@@ -17,7 +17,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 | 1 The whole GUI in demo mode | Done |
 | 2 Safety | Done |
 | 3 Finding apps | Done |
-| 4 Uninstalling | 4a to 4g-4 done: uninstalling works from Review to Finished in tests. No real run can start yet |
+| 4 Uninstalling | 4a to 4g-5 done: uninstalling works from Review to Finished in tests, and can be switched on for one start with `--try uninstall`. No real run has been tried yet |
 | 5 to 11 | To Do |
 
 ## Decisions that later steps must keep
@@ -45,6 +45,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 **Removing**
 
 14. The program-folder permission must not be used in the helper before step 5q. An administrator can be a different user, and the helper would then read the wrong user's apps.
+15. `ON_BY_DEFAULT` stays empty until step 4j. Until then a real run needs `--try uninstall`, used only by the user in a virtual machine.
 
 ## Open problems
 

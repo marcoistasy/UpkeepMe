@@ -1,3 +1,4 @@
+mod allowed;
 mod apps_model;
 mod basket;
 mod demo;
@@ -44,9 +45,18 @@ use demo_state::DemoState;
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
-    let demo = std::env::args().any(|arg| arg == "--demo");
+    let args: Vec<String> = std::env::args().collect();
+    let demo = args.iter().any(|arg| arg == "--demo");
+    let tried = match allowed::parse_try(&args, demo) {
+        Ok(tried) => tried,
+        Err(problem) => {
+            eprintln!("{problem}");
+            std::process::exit(2);
+        }
+    };
     let window = MainWindow::new()?;
     window.set_demo_mode(demo);
+    window.set_window_title(allowed::window_title(&tried).into());
 
     // The theme follows Windows by default. The demo never reads the real
     // system, so it starts light; Settings switches it.
@@ -65,7 +75,7 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         // The Apps page scans this PC. Every other page says it
         // is not ready yet and shows no demo data.
-        let real = real_apps::RealApps::start(&window);
+        let real = real_apps::RealApps::start(&window, &tried);
         real.mark_pages_not_ready(&window);
         real_apps::wire(&window, real);
     }

@@ -211,6 +211,17 @@ fn removal_of(live: Option<&App>, cached: Option<&CachedApp>) -> SharedString {
     if cached.is_some_and(|row| matches!(row.source, AppSource::Scoop | AppSource::Chocolatey)) {
         return "UpkeepMe can't remove this kind of app yet".into();
     }
+    // A live Store app is removed by package, quietly; a saved
+    // one has no live row yet, so it waits for the scan.
+    if let Some(app) = live
+        && app.source == AppSource::Store
+        && !app.protected
+    {
+        return "Quietly".into();
+    }
+    if live.is_none() && cached.is_some_and(|row| row.source == AppSource::Store) {
+        return "Waiting for the scan".into();
+    }
     if cached.is_some() {
         return "Uninstalling arrives in the next phase".into();
     }
@@ -222,7 +233,7 @@ fn removal_of(live: Option<&App>, cached: Option<&CachedApp>) -> SharedString {
     }
     match app.source {
         AppSource::Steam => "Handled by Steam".into(),
-        AppSource::Store => "Uninstalling arrives in the next phase".into(),
+        AppSource::Store => "Quietly".into(),
         _ if app.quiet_command.is_known() => "Quietly".into(),
         _ => "Opens its own window".into(),
     }
@@ -409,6 +420,40 @@ mod tests {
             record.removal.as_str(),
             "Uninstalling arrives in the next phase"
         );
+    }
+
+    #[test]
+    fn a_live_store_row_goes_quietly_and_a_saved_one_waits() {
+        let app = App::from_source(
+            AppSource::Store,
+            "Acme",
+            KnownOrUnknown::known("Acme".to_owned()),
+        );
+        let entry = entry_from_app(&app);
+        let first = record(&entry, Some(&app), None, None, false, 0);
+        assert_eq!(first.removal.as_str(), "Quietly");
+        // A saved row of the same app still waits for its live
+        // row, even when both are known.
+        let row = CachedApp {
+            id: app.id.clone(),
+            name: Some("Acme".to_owned()),
+            publisher: None,
+            version: None,
+            size: None,
+            install_date: None,
+            install_folder: None,
+            source: AppSource::Store,
+            is_update: false,
+            system_component: false,
+            protected: false,
+            protected_never_unlock: false,
+            not_registered: false,
+        };
+        let both = record(&entry, Some(&app), Some(&row), None, false, 0);
+        assert_eq!(both.removal.as_str(), "Quietly");
+        let saved_entry = entry_from_cached(&row);
+        let saved = record(&saved_entry, None, Some(&row), None, false, 0);
+        assert_eq!(saved.removal.as_str(), "Waiting for the scan");
     }
 
     #[test]

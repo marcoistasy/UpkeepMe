@@ -22,8 +22,9 @@
 //!
 //! Ticking works, and `real_review` checks the ticked live
 //! apps. A run starts only when a run factory was supplied:
-//! `RealApps::start` passes none, so in production the
-//! Review button stays disabled and `review_run` refuses.
+//! `RealApps::start` passes one only when `Feature::Uninstall`
+//! is on (by default or with `--try uninstall`), so without it
+//! the Review button stays disabled and `review_run` refuses.
 //! Only tests pass a run factory, with a pretend PC. A
 //! failed source keeps the other rows
 //! and is named in plain words, a cancelled scan keeps the rows
@@ -45,6 +46,7 @@ use upkeepme_core::demo::format_size;
 
 use crate::AppRecord;
 use crate::MainWindow;
+use crate::allowed::{Feature, is_on};
 use crate::apps_model::{Filters, List};
 use crate::export::{self, DialogOutcome, ExportFormat, SaveDialog};
 use crate::real_review::OutsideFactory;
@@ -103,19 +105,20 @@ impl RealApps {
     /// Builds the engine that reads this PC and starts the
     /// first scan. Only ever called without `--demo`. This
     /// is the only place that supplies the real Review
-    /// factory: the one that makes `ThisPc::new()`.
-    pub fn start(window: &MainWindow) -> Arc<Self> {
+    /// factory: the one that makes `ThisPc::new()`. The run
+    /// factory is passed only when uninstalling is on for
+    /// this start (`tried` from `--try`).
+    pub fn start(window: &MainWindow, tried: &[Feature]) -> Arc<Self> {
         let factory: OutsideFactory = Arc::new(|_window: isize| {
             Box::new(apps::uninstall::real::ThisPc::new()) as Box<dyn apps::uninstall::Outside>
         });
-        // No run factory: real uninstalling stays switched off,
-        // so Run stays disabled. Only tests pass a run factory.
+        let run_factory = run_factory_for(is_on(Feature::Uninstall, tried));
         Self::with_engine_and_dialog_and_factories(
             window,
             ScanEngine::for_this_pc(),
             export::default_dialog(),
             Some(factory),
-            None,
+            run_factory,
             None,
         )
     }
@@ -892,6 +895,20 @@ impl Drop for RealApps {
     }
 }
 
+/// The run factory for `RealApps::start`: one that makes a
+/// `ThisPc` for the run's window when uninstalling is on,
+/// and `None` when it is off. Building the factory starts
+/// nothing; it is called only on the run's thread.
+fn run_factory_for(uninstall_on: bool) -> Option<RunFactory> {
+    if !uninstall_on {
+        return None;
+    }
+    Some(Arc::new(|window: isize| {
+        Box::new(apps::uninstall::real::ThisPc::for_window(window))
+            as Box<dyn apps::uninstall::Outside>
+    }))
+}
+
 // The page's scan states (`AppsPage` in `ui/apps.slint`).
 const LOOKING: i32 = 0;
 const NOTHING_FOUND: i32 = 2;
@@ -1076,4 +1093,17 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_factory_only_when_uninstall_is_on() {
+        // Neither answer starts anything: the factory is only
+        // built, never called here.
+        assert!(run_factory_for(true).is_some());
+        assert!(run_factory_for(false).is_none());
+    }
 }

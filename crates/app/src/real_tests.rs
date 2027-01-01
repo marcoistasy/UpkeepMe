@@ -753,6 +753,20 @@ fn real_apps_tick_but_uninstall_is_refused() {
 }
 
 #[test]
+fn a_tried_feature_marks_the_window_title() {
+    let window = window();
+    window.set_window_title(crate::allowed::window_title(&[]).into());
+    assert_eq!(window.get_window_title().as_str(), "UpkeepMe");
+    window.set_window_title(
+        crate::allowed::window_title(&[crate::allowed::Feature::Uninstall]).into(),
+    );
+    assert_eq!(
+        window.get_window_title().as_str(),
+        "UpkeepMe (testing: uninstall)"
+    );
+}
+
+#[test]
 fn the_other_pages_say_not_ready_without_demo() {
     let (window, apps) = start(inputs());
     apps.mark_pages_not_ready(&window);
