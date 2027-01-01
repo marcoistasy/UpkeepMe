@@ -73,6 +73,12 @@ pub(crate) struct Pc {
     pub(crate) real_wait: Cell<Duration>,
     machine_wide: Cell<bool>,
     clicks: RefCell<Vec<Click>>,
+    /// Entries that come back after being removed, with their
+    /// command: once removed, the second read brings the entry
+    /// back and it stays. The first read after removal sees it
+    /// gone, so a single-point check is fooled.
+    pub(crate) returns: RefCell<HashMap<String, String>>,
+    returns_reads: RefCell<HashMap<String, usize>>,
 }
 
 impl Pc {
@@ -102,6 +108,8 @@ impl Pc {
             real_wait: Cell::default(),
             machine_wide: Cell::default(),
             clicks: RefCell::default(),
+            returns: RefCell::default(),
+            returns_reads: RefCell::default(),
         };
         for (name, act) in acts {
             pc.set(name, &format!(r"C:\{name}\un.exe"));
@@ -194,6 +202,24 @@ impl Family for Pretend {
 impl Outside for Pc {
     fn read_entry(&self, key: &RegistryKeyRef) -> EntryRead {
         assert!(!self.machine_wide.get() || key.hive == RegistryHive::LocalMachine);
+        // Only once the entry has actually gone, and only on
+        // the second read after that: the first read sees it
+        // gone, the next brings it back and it stays.
+        let command = (!self.entries.borrow().contains_key(&key.subkey))
+            .then(|| self.returns.borrow().get(&key.subkey).cloned())
+            .flatten();
+        if let Some(command) = command {
+            let mut reads = self.returns_reads.borrow_mut();
+            let count = reads.entry(key.subkey.clone()).or_default();
+            *count += 1;
+            let second = *count == 2;
+            drop(reads);
+            if second {
+                self.entries
+                    .borrow_mut()
+                    .insert(key.subkey.clone(), EntryRead::Present(entry(&command)));
+            }
+        }
         let entries = self.entries.borrow();
         entries.get(&key.subkey).cloned().unwrap_or(EntryRead::Gone)
     }
@@ -322,6 +348,19 @@ fn an_app_is_removed_once_its_entry_is_gone() {
     assert_eq!((outcomes, end), (vec![REMOVED], QueueEnd::Done));
     assert_eq!(events[0], (0, Event::Started));
     assert_eq!(*pc.started.borrow(), [r"C:\a\un.exe"]);
+}
+
+#[test]
+fn an_entry_that_comes_back_after_it_was_gone_is_not_removed() {
+    // The uninstaller ends, the entry is gone, and then a second
+    // uninstaller restores it. UpkeepMe must say so, not call the
+    // app removed, and must never start it a second time.
+    let pc = Pc::with(&[("a", act(0, &["a"]))]);
+    pc.returns
+        .borrow_mut()
+        .insert("a".to_owned(), r"C:\a\un.exe".to_owned());
+    assert_eq!(pc.one("a"), Outcome::StillInstalled);
+    assert_eq!(pc.started.borrow().len(), 1, "started once, not twice");
 }
 
 #[test]

@@ -620,10 +620,20 @@ fn follow(
 
 fn is_gone_soon(approved: &Approved, settle: Duration, outside: &dyn Outside) -> bool {
     let started = outside.now();
+    let mut confirmed = false;
     loop {
         if approved.target.is_gone(outside) {
-            return true;
+            if confirmed {
+                // Seen gone twice, with a look between, so an
+                // entry that is briefly gone and comes back is
+                // not mistaken for removed.
+                return true;
+            }
+            confirmed = true;
+            outside.wait(LOOK);
+            continue;
         }
+        confirmed = false;
         if outside.now().saturating_sub(started) >= settle {
             return false;
         }

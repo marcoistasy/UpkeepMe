@@ -193,6 +193,40 @@ fn every_outcome_has_its_words() {
 // ---- Runs ----
 
 #[test]
+fn a_ten_thousand_character_and_a_right_to_left_name_go_through_review_run_and_log() {
+    let long = format!("{} A", "A".repeat(9_998));
+    let long_app = registry_app("a", &long, RegistryHive::CurrentUser);
+    assert_eq!(long_app.name.as_known().map(String::len), Some(10_000));
+    let rtl_app = registry_app("b", "تطبيق", RegistryHive::CurrentUser);
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_command("b", r"C:\b\un.exe /S")
+        .with_act("a", act(0, &[("a", SECOND)]))
+        .with_act("b", act(0, &[("b", SECOND)]));
+    let setup = start_setup(
+        vec![long_app.clone(), rtl_app.clone()],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &[&long, "تطبيق"]);
+    wait_finished(&setup);
+    assert_row(&setup.window, &long, RunRowState::Done, "", "");
+    assert_row(&setup.window, "تطبيق", RunRowState::Done, "", "");
+    let read = safety::read_log(std::path::Path::new(&setup.log_path)).expect("read the run log");
+    assert_eq!(read.damaged_lines, 0, "no record was damaged");
+    assert_eq!(read.records.len(), 2);
+    assert_eq!(
+        read.records[0].detail, long,
+        "the long name is logged exactly, not cut off"
+    );
+    assert_eq!(
+        read.records[1].detail, "تطبيق",
+        "the right-to-left name is logged exactly"
+    );
+}
+
+#[test]
 fn a_removed_app_shows_done_with_the_restart_detail() {
     let setup = one_app_setup(
         "a",
