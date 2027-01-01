@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling
-- **Next step:** 4g-4, in `ref/PHASE4-STEPS.md`
+- **Next step:** 4g-5, in `ref/PHASE4-STEPS.md`
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** nothing yet. The app finds and exports apps, and changes nothing
 
@@ -17,7 +17,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 | 1 The whole GUI in demo mode | Done |
 | 2 Safety | Done |
 | 3 Finding apps | Done |
-| 4 Uninstalling | 4a to 4g-3 done: uninstalling works from Review to Finished in tests. No real run can start yet |
+| 4 Uninstalling | 4a to 4g-4 done: uninstalling works from Review to Finished in tests. No real run can start yet |
 | 5 to 11 | To Do |
 
 ## Decisions that later steps must keep
@@ -48,7 +48,6 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 
 ## Open problems
 
-- A scan update while Review is open switches the Run button off, and a closed "Try with its own window" sheet opens again. Step 4g-4 solves both.
 - The helper is only as safe as its folder. Step 11b solves this. Until then, do not give UpkeepMe to anyone else.
 - One test that depended on timing failed once in Phase 3 and could not be found again. If a test fails only sometimes, write its name here.
 

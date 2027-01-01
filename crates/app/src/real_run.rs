@@ -27,6 +27,8 @@
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -132,6 +134,11 @@ pub struct RealRun {
     /// (headless tests). The UI thread drains them in order
     /// with the generation check, as the event loop would.
     pending: Mutex<VecDeque<Delivery>>,
+    /// Tests only: name no log file at all, so `run_jobs`
+    /// writes nothing and the run is said to be lost on
+    /// Finished. Production never sets this.
+    #[cfg(test)]
+    no_log_file: AtomicBool,
 }
 
 impl RealRun {
@@ -157,7 +164,15 @@ impl RealRun {
                 finished_rows: Vec::new(),
             }),
             pending: Mutex::new(VecDeque::new()),
+            #[cfg(test)]
+            no_log_file: AtomicBool::new(false),
         })
+    }
+
+    /// Tests only: pretend no log file can be named.
+    #[cfg(test)]
+    pub(crate) fn force_no_log_file(&self) {
+        self.no_log_file.store(true, Ordering::SeqCst);
     }
 
     pub fn has_factory(&self) -> bool {
@@ -591,9 +606,13 @@ fn run_jobs(
     let approved: Vec<Approved> = jobs.iter().map(|job| job.approved.clone()).collect();
     let indices: Vec<usize> = jobs.iter().map(|job| job.index).collect();
     // One log for the whole run, built here on the run's
-    // thread. `None` when no file can be named: then there
-    // is no record to lose and Finished does not warn.
-    let log = owner.log_path.clone().or_else(safety::operation_log_path);
+    // thread. `None` when no file can be named: then every
+    // record is lost, and Finished says so.
+    let log = if forced_no_log_file(owner) {
+        None
+    } else {
+        owner.log_path.clone().or_else(safety::operation_log_path)
+    };
     let log = log
         .map(|path| OperationLog::new(path, format!("run-{}-{}", run_stamp(), std::process::id())));
     let end = apps::uninstall::queue::run(
@@ -626,8 +645,20 @@ fn run_jobs(
     );
     ThreadOutcome::Completed {
         end,
-        log_lost: log.is_some_and(|log| log.lost_records() > 0),
+        // No file named means nothing was written, which is
+        // a lost log, not a quiet one.
+        log_lost: log.is_none() || log.as_ref().is_some_and(|log| log.lost_records() > 0),
     }
+}
+
+#[cfg(test)]
+fn forced_no_log_file(owner: &RealRun) -> bool {
+    owner.no_log_file.load(Ordering::SeqCst)
+}
+
+#[cfg(not(test))]
+fn forced_no_log_file(_owner: &RealRun) -> bool {
+    false
 }
 
 /// A `SystemTime` stamp for a run ID, in milliseconds.

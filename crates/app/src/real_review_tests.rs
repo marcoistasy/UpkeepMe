@@ -7,7 +7,7 @@
 //! The demo sources are never involved.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -93,6 +93,11 @@ struct FakePc {
     packages: HashMap<String, PackageRead>,
     feature: FeatureRead,
     gate: Option<Arc<Door>>,
+    /// Shared between the pretend PCs of two checks: only the
+    /// first read after the gate is set holds, so a second
+    /// check can read a changed entry.
+    gate_used: Arc<AtomicBool>,
+    reads: AtomicUsize,
     started: Mutex<Vec<String>>,
 }
 
@@ -103,8 +108,19 @@ impl FakePc {
             packages: HashMap::new(),
             feature: FeatureRead::On,
             gate: None,
+            gate_used: Arc::new(AtomicBool::new(false)),
+            reads: AtomicUsize::new(0),
             started: Mutex::new(Vec::new()),
         }
+    }
+
+    fn reads(&self) -> usize {
+        self.reads.load(Ordering::SeqCst)
+    }
+
+    fn with_gate_used(mut self, gate_used: Arc<AtomicBool>) -> Self {
+        self.gate_used = gate_used;
+        self
     }
 
     fn with_entry(mut self, subkey: &str, read: EntryRead) -> Self {
@@ -137,14 +153,19 @@ struct FakeOutside {
 
 impl Outside for FakeOutside {
     fn read_entry(&self, key: &RegistryKeyRef) -> EntryRead {
-        if let Some(gate) = &self.pc.gate {
-            gate.wait();
-        }
-        self.pc
+        let entry = self
+            .pc
             .entries
             .get(&key.subkey)
             .cloned()
-            .unwrap_or(EntryRead::Gone)
+            .unwrap_or(EntryRead::Gone);
+        self.pc.reads.fetch_add(1, Ordering::SeqCst);
+        if let Some(gate) = &self.pc.gate
+            && !self.pc.gate_used.swap(true, Ordering::SeqCst)
+        {
+            gate.wait();
+        }
+        entry
     }
 
     fn read_package(&self, full_name: &str) -> PackageRead {
@@ -800,4 +821,105 @@ fn the_factory_is_called_on_the_worker_thread() {
         !window.get_review_checking()
     });
     assert!(seen.load(Ordering::SeqCst), "the factory was called");
+}
+
+#[test]
+fn a_late_answer_from_an_older_open_is_dropped_when_a_newer_open_starts() {
+    // First check: both apps approved, held after reading Alpha.
+    // Second check: Alpha is gone. Only the second answer may
+    // be shown, however late the first one arrives.
+    let gate = Arc::new(Door::default());
+    let gate_used = Arc::new(AtomicBool::new(false));
+    let first_pc = Arc::new(
+        FakePc::new()
+            .with_command("a", r"C:\a\un.exe /S")
+            .with_command("b", r"C:\b\un.exe /S")
+            .with_gate(Arc::clone(&gate))
+            .with_gate_used(Arc::clone(&gate_used)),
+    );
+    let second_pc = Arc::new(
+        FakePc::new()
+            .with_entry("a", EntryRead::Gone)
+            .with_command("b", r"C:\b\un.exe /S")
+            .with_gate(Arc::clone(&gate))
+            .with_gate_used(Arc::clone(&gate_used)),
+    );
+    let calls = Arc::new(AtomicUsize::new(0));
+    let factory: OutsideFactory = {
+        let calls = Arc::clone(&calls);
+        let first_pc = Arc::clone(&first_pc);
+        let second_pc = Arc::clone(&second_pc);
+        Arc::new(move |_window: isize| {
+            let pc = if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                Arc::clone(&first_pc)
+            } else {
+                Arc::clone(&second_pc)
+            };
+            Box::new(FakeOutside {
+                pc,
+                files: FakeFiles::with(&[
+                    r"C:\a\un.exe",
+                    r"C:\b\un.exe",
+                    r"C:\Windows\System32\Dism.exe",
+                ]),
+            }) as Box<dyn Outside>
+        })
+    };
+    let window = window();
+    let engine = ScanEngine::new(
+        registry_only(vec![
+            registry_app("a", "Alpha", RegistryHive::CurrentUser),
+            registry_app("b", "Beta", RegistryHive::CurrentUser),
+        ]),
+        quick_limits(),
+    );
+    let real = RealApps::with_engine_and_dialog_and_factory(
+        &window,
+        engine,
+        export::default_dialog(),
+        Some(factory),
+    );
+    crate::real_apps::wire(&window, real.clone());
+    let review = real.review().expect("a factory was supplied");
+    wait_rows(&window, &real, 2);
+    tick(&window, "Alpha");
+    tick(&window, "Beta");
+    window.invoke_review_requested();
+    wait_review(
+        &window,
+        &real,
+        &review,
+        "the first check to hold",
+        |_window| first_pc.reads() >= 1,
+    );
+    window.invoke_review_requested();
+    wait_review(&window, &real, &review, "the newer open", |window| {
+        !window.get_review_checking() && review_items(window).len() == 2
+    });
+    let alpha = review_items(&window)
+        .into_iter()
+        .find(|item| item.name.as_str() == "Alpha")
+        .expect("Alpha is on the sheet");
+    assert_eq!(
+        alpha.warning.as_str(),
+        "This app is no longer on this PC.",
+        "the newer check is the one shown"
+    );
+    gate.open();
+    for _ in 0..200 {
+        real.apply_pending(&window);
+        review.apply_pending(&window);
+        std::thread::sleep(Duration::from_millis(5));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(10));
+    }
+    let alpha = review_items(&window)
+        .into_iter()
+        .find(|item| item.name.as_str() == "Alpha")
+        .expect("Alpha is still on the sheet");
+    assert_eq!(
+        alpha.warning.as_str(),
+        "This app is no longer on this PC.",
+        "the older answer did not replace the sheet"
+    );
+    assert_eq!(review_names(&window).len(), 2);
 }

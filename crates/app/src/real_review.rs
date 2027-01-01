@@ -43,6 +43,7 @@ use crate::real_run::{RealRun, RunFactory};
 pub type OutsideFactory = Arc<dyn Fn(isize) -> Box<dyn Outside> + Send + Sync>;
 
 pub const RUN_LABEL: &str = "Uninstalling is not switched on yet";
+const NOTHING_TO_UNINSTALL_LABEL: &str = "Nothing here can be uninstalled";
 const ADMIN_NOTE: &str =
     "Windows will ask for administrator rights. It may ask again for some apps.";
 
@@ -64,6 +65,9 @@ pub struct RealReview {
 /// one app re-reviewed with `Style::OwnWindow`.
 #[derive(Clone)]
 struct TryDelivery {
+    /// The number of the check this answer belongs to. Only
+    /// the newest check's answer may be shown.
+    check: u64,
     app: App,
     result: Result<Approved, NotApproved>,
 }
@@ -71,6 +75,10 @@ struct TryDelivery {
 struct ReviewState {
     items: Vec<Held>,
     checking: bool,
+    /// Number of the newest check started by `open` or
+    /// `try_window`. Answers carry the number they were
+    /// checked with, and an older number is dropped.
+    check: u64,
 }
 
 #[derive(Clone)]
@@ -84,6 +92,9 @@ struct Held {
 
 #[derive(Clone)]
 struct Delivery {
+    /// The number of the check this answer belongs to. Only
+    /// the newest check's answer may be shown.
+    check: u64,
     generation: u64,
     selected: Vec<String>,
     results: Vec<(App, Result<Approved, NotApproved>)>,
@@ -104,6 +115,7 @@ impl RealReview {
             state: Mutex::new(ReviewState {
                 items: Vec::new(),
                 checking: false,
+                check: 0,
             }),
             pending: Mutex::new(VecDeque::new()),
             try_pending: Mutex::new(VecDeque::new()),
@@ -118,7 +130,9 @@ impl RealReview {
         }
         let count = items.iter().filter(|held| held.approved.is_some()).count();
         if count == 0 {
-            return (RUN_LABEL.to_owned(), false);
+            // A run factory exists, so uninstalling is on: the
+            // sheet simply has nothing that can be removed.
+            return (NOTHING_TO_UNINSTALL_LABEL.to_owned(), false);
         }
         (
             format!(
@@ -134,6 +148,13 @@ impl RealReview {
     /// worker thread. The sheet shows "Checking…" until the
     /// answer is delivered.
     pub fn open(self: &Arc<Self>, window: &MainWindow) {
+        // Every open is a new check, so answers from an older
+        // check are dropped, even when this one checks nothing.
+        let check = {
+            let mut state = lock(&self.state);
+            state.check += 1;
+            state.check
+        };
         let (generation, apps) = self.apps.ticked_live();
         if apps.is_empty() {
             // Nothing live to check: keep the sheet open with
@@ -176,6 +197,7 @@ impl RealReview {
                 .collect();
             let selected: Vec<String> = apps.iter().map(|app| app.id.clone()).collect();
             let delivery = Delivery {
+                check,
                 generation,
                 selected,
                 results,
@@ -276,6 +298,13 @@ impl RealReview {
         if self.run.is_active() {
             return;
         }
+        // Every check is numbered, as in `open`, so an answer
+        // from an older check is dropped.
+        let check = {
+            let mut state = lock(&self.state);
+            state.check += 1;
+            state.check
+        };
         {
             let mut state = lock(&self.state);
             state.items = Vec::new();
@@ -304,6 +333,7 @@ impl RealReview {
             let outside = factory(window_id);
             let result = Approved::review(&app, Style::OwnWindow, false, outside.as_ref());
             let delivery = TryDelivery {
+                check,
                 app: app.clone(),
                 result,
             };
@@ -322,6 +352,18 @@ impl RealReview {
 
     /// The UI-thread delivery for a try-window answer.
     fn deliver_try(&self, window: &MainWindow, delivery: TryDelivery) {
+        if !self.is_current_check(delivery.check) {
+            // An older check's answer: the newest check owns
+            // the sheet, so touch nothing.
+            return;
+        }
+        if !window.get_review_shown() {
+            // The sheet was closed while checking: drop the
+            // answer instead of opening the sheet again.
+            lock(&self.state).checking = false;
+            window.set_review_checking(false);
+            return;
+        }
         let held = match delivery.result {
             Ok(approved) => Held {
                 app: delivery.app,
@@ -375,6 +417,18 @@ impl RealReview {
     /// The UI-thread delivery: drop a late answer, else build
     /// the sheet from it.
     fn deliver(&self, window: &MainWindow, delivery: Delivery) {
+        if !self.is_current_check(delivery.check) {
+            // An older check's answer: the newest check owns
+            // the sheet, so touch nothing.
+            return;
+        }
+        if !window.get_review_shown() {
+            // The sheet was closed while checking: drop the
+            // answer instead of showing it again.
+            lock(&self.state).checking = false;
+            window.set_review_checking(false);
+            return;
+        }
         if !self.is_fresh(&delivery) {
             lock(&self.state).checking = false;
             self.push(window);
@@ -410,6 +464,12 @@ impl RealReview {
             state.checking = false;
         }
         self.push(window);
+    }
+
+    /// Whether `check` is the newest check started by `open`
+    /// or `try_window`.
+    fn is_current_check(&self, check: u64) -> bool {
+        lock(&self.state).check == check
     }
 
     fn is_fresh(&self, delivery: &Delivery) -> bool {

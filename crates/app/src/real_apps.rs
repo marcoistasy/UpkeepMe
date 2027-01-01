@@ -681,6 +681,22 @@ impl RealApps {
         let count = state.list.selected_count();
         let size = selected_total_text(&state);
         drop(state);
+        if window.get_review_shown() {
+            // The Review sheet is open: a scan update may
+            // change only the tray, never the sheet's rows,
+            // totals or Run button.
+            if count == 0 {
+                window.set_tray_mode(false);
+            } else {
+                window.set_tray_count_text(count.to_string().into());
+                window.set_tray_size_text(size.clone().into());
+                window.set_tray_breakdown_text(
+                    format!("{count} {}", if count == 1 { "app" } else { "apps" }).into(),
+                );
+                window.set_tray_mode(true);
+            }
+            return;
+        }
         window.set_review_run_enabled(false);
         window.set_review_restore_point_shown(false);
         if count == 0 {

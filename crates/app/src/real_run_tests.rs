@@ -150,6 +150,12 @@ pub(crate) struct PcState {
     factory_calls: Mutex<usize>,
     attempts: Mutex<HashMap<String, usize>>,
     gate: Mutex<Option<Arc<Door>>>,
+    /// A gate for `read_entry` only, holding the first read
+    /// after it is set, so a check can be held while the
+    /// sheet is closed or superseded. Later reads pass.
+    review_gate: Mutex<Option<Arc<Door>>>,
+    review_gate_used: Mutex<bool>,
+    review_reads: Mutex<usize>,
 }
 
 impl Default for PcState {
@@ -170,6 +176,9 @@ impl Default for PcState {
             factory_calls: Mutex::new(0),
             attempts: Mutex::new(HashMap::new()),
             gate: Mutex::new(None),
+            review_gate: Mutex::new(None),
+            review_gate_used: Mutex::new(false),
+            review_reads: Mutex::new(0),
         }
     }
 }
@@ -224,6 +233,15 @@ impl PcState {
     pub(crate) fn with_gate(self: &Arc<Self>, gate: Arc<Door>) -> Arc<Self> {
         *self.gate.lock().unwrap() = Some(gate);
         Arc::clone(self)
+    }
+
+    pub(crate) fn with_review_gate(self: &Arc<Self>, gate: Arc<Door>) -> Arc<Self> {
+        *self.review_gate.lock().unwrap() = Some(gate);
+        Arc::clone(self)
+    }
+
+    pub(crate) fn review_reads(&self) -> usize {
+        *self.review_reads.lock().unwrap()
     }
 
     pub(crate) fn with_helper(self: &Arc<Self>, kind: HelperKind) -> Arc<Self> {
@@ -386,18 +404,34 @@ impl Outside for FakeOutside {
             *count += 1;
             *count
         };
-        if count >= 2
+        let result = if count >= 2
             && let Some(read) = self.pc.second_read.lock().unwrap().get(&key.subkey)
         {
-            return read.clone();
+            read.clone()
+        } else {
+            self.pc
+                .entries
+                .lock()
+                .unwrap()
+                .get(&key.subkey)
+                .cloned()
+                .unwrap_or(EntryRead::Gone)
+        };
+        *self.pc.review_reads.lock().unwrap() += 1;
+        let gate = {
+            let mut used = self.pc.review_gate_used.lock().unwrap();
+            let gate = self.pc.review_gate.lock().unwrap().clone();
+            if *used || gate.is_none() {
+                None
+            } else {
+                *used = true;
+                gate
+            }
+        };
+        if let Some(gate) = gate {
+            gate.wait();
         }
-        self.pc
-            .entries
-            .lock()
-            .unwrap()
-            .get(&key.subkey)
-            .cloned()
-            .unwrap_or(EntryRead::Gone)
+        result
     }
 
     fn read_package(&self, full_name: &str) -> PackageRead {
@@ -1942,6 +1976,223 @@ fn try_with_its_own_window_shows_the_review_sheet_with_only_that_app() {
     wait_finished_shown(&setup);
     assert_eq!(run_item(&setup.window, "Alpha").state, RunRowState::Done);
     assert_eq!(setup.pc.started().len(), 2);
+}
+
+fn wait_review_reads(setup: &Setup, at_least: usize) {
+    for _ in 0..4000 {
+        drain(setup);
+        if setup.pc.review_reads() >= at_least {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        mock_elapsed_time(Duration::from_millis(10));
+    }
+    panic!("never happened: {at_least} review reads");
+}
+
+#[test]
+fn a_scan_while_review_is_open_changes_only_the_tray() {
+    // Alpha is approved (2 KB); Beta is gone, so the sheet's
+    // total counts Alpha only. A scan update must not rewrite
+    // the sheet from the ticked selection (5 KB, Run off).
+    let pc = PcState::new().with_command("a", r"C:\a\un.exe /S");
+    let setup = start_setup(
+        vec![
+            sized_app("a", "Alpha", RegistryHive::CurrentUser, Some(2_000)),
+            sized_app("b", "Beta", RegistryHive::CurrentUser, Some(3_000)),
+        ],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    wait_rows(&setup, 2);
+    tick(&setup, "Alpha");
+    tick(&setup, "Beta");
+    open_review(&setup);
+    let items_before: Vec<crate::ReviewItem> = setup.window.get_uninstall_items().iter().collect();
+    assert_eq!(items_before.len(), 2, "both apps are on the sheet");
+    assert_eq!(setup.window.get_review_total().as_str(), "2 KB");
+    assert_eq!(setup.window.get_review_uninstall_total().as_str(), "2 KB");
+    assert_eq!(
+        setup.window.get_review_run_label().as_str(),
+        "Uninstall 1 app"
+    );
+    assert!(setup.window.get_review_run_enabled());
+    let generation_before = setup.real.scan_generation();
+    setup.window.invoke_rescan_requested();
+    // The fake scan answers at once; give its updates time to
+    // be delivered, then the sheet must still be the same.
+    for _ in 0..200 {
+        drain(&setup);
+        std::thread::sleep(Duration::from_millis(5));
+        mock_elapsed_time(Duration::from_millis(10));
+    }
+    assert!(
+        setup.real.scan_generation() > generation_before,
+        "the rescan started"
+    );
+    assert!(setup.window.get_review_shown());
+    assert_eq!(
+        setup
+            .window
+            .get_uninstall_items()
+            .iter()
+            .collect::<Vec<_>>(),
+        items_before,
+        "the rows are unchanged by the scan"
+    );
+    assert_eq!(setup.window.get_review_total().as_str(), "2 KB");
+    assert_eq!(setup.window.get_review_uninstall_total().as_str(), "2 KB");
+    assert_eq!(
+        setup.window.get_review_run_label().as_str(),
+        "Uninstall 1 app"
+    );
+    assert!(setup.window.get_review_run_enabled());
+}
+
+#[test]
+fn a_try_answer_for_an_older_check_is_dropped() {
+    let gate = Arc::new(Door::default());
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_act("a", act(0, &[]));
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let baseline = setup.pc.review_reads();
+    setup.pc.with_review_gate(Arc::clone(&gate));
+    // First check: reads the approved entry, then holds.
+    setup
+        .window
+        .invoke_finished_command(crate::FinishedCommand::TryWindow, 0);
+    wait_review_reads(&setup, baseline + 1);
+    // The entry goes, so the second check reads a different
+    // answer and passes the gate.
+    setup.pc.with_entry("a", EntryRead::Gone);
+    setup
+        .window
+        .invoke_finished_command(crate::FinishedCommand::TryWindow, 0);
+    wait_run(&setup, "the newer try check", |window| {
+        window.get_review_shown()
+            && !window.get_review_checking()
+            && window.get_uninstall_items().row_count() == 1
+    });
+    let items: Vec<crate::ReviewItem> = setup.window.get_uninstall_items().iter().collect();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].method.is_empty(), "the newer check is unapproved");
+    assert_eq!(
+        items[0].warning.as_str(),
+        "This app is no longer on this PC."
+    );
+    gate.open();
+    for _ in 0..200 {
+        drain(&setup);
+        std::thread::sleep(Duration::from_millis(5));
+        mock_elapsed_time(Duration::from_millis(10));
+    }
+    let items: Vec<crate::ReviewItem> = setup.window.get_uninstall_items().iter().collect();
+    assert_eq!(items.len(), 1, "the older answer did not replace the sheet");
+    assert!(
+        items[0].method.is_empty(),
+        "the older answer did not approve the app again"
+    );
+    assert_eq!(
+        items[0].warning.as_str(),
+        "This app is no longer on this PC."
+    );
+}
+
+#[test]
+fn a_try_answer_that_arrives_after_the_sheet_is_closed_is_dropped() {
+    let gate = Arc::new(Door::default());
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_act("a", act(0, &[]));
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let baseline = setup.pc.review_reads();
+    setup.pc.with_review_gate(Arc::clone(&gate));
+    setup
+        .window
+        .invoke_finished_command(crate::FinishedCommand::TryWindow, 0);
+    wait_review_reads(&setup, baseline + 1);
+    assert!(setup.window.get_review_shown());
+    assert!(setup.window.get_review_checking());
+    // Closing the sheet sets review-shown off, as the Slint
+    // close-requested handler does.
+    setup.window.set_review_shown(false);
+    gate.open();
+    for _ in 0..200 {
+        drain(&setup);
+        std::thread::sleep(Duration::from_millis(5));
+        mock_elapsed_time(Duration::from_millis(10));
+    }
+    assert!(
+        !setup.window.get_review_shown(),
+        "the late try answer did not reopen the sheet"
+    );
+    assert_eq!(setup.window.get_uninstall_items().row_count(), 0);
+    assert!(!setup.window.get_review_checking());
+}
+
+#[test]
+fn run_button_says_nothing_here_when_a_run_factory_has_no_approved_app() {
+    // No entry for Alpha, so the sheet has one unapproved app
+    // and a run factory is supplied.
+    let pc = PcState::new();
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    wait_rows(&setup, 1);
+    tick(&setup, "Alpha");
+    open_review(&setup);
+    assert_eq!(setup.window.get_uninstall_items().row_count(), 1);
+    assert_eq!(
+        setup.window.get_review_run_label().as_str(),
+        "Nothing here can be uninstalled"
+    );
+    assert!(!setup.window.get_review_run_enabled());
+}
+
+#[test]
+fn a_run_with_no_log_file_to_name_is_said_to_be_lost_on_finished() {
+    let pc = one_app_pc("a", r"C:\a\un.exe /S", act(0, &[("a", SECOND)]));
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    // No file can be named for the log: every record is lost.
+    setup.review.run_controller().force_no_log_file();
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    assert_eq!(
+        run_item(&setup.window, "Alpha").state,
+        RunRowState::Done,
+        "no log file does not change the app's result"
+    );
+    assert!(
+        setup
+            .window
+            .get_finished_status()
+            .space_note
+            .contains("Some of this run could not be written to the log.")
+    );
 }
 
 #[test]
