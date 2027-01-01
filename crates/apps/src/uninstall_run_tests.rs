@@ -943,6 +943,21 @@ fn a_merged_app_runs_one_command_from_the_entry_its_details_came_from() {
 }
 
 #[test]
+fn the_same_app_ticked_twice_runs_one_uninstaller_not_two() {
+    // Two registry entries, one app, one command. Both are
+    // ticked and reviewed. The first uninstaller takes both
+    // entries with it, so the second is reported as removed
+    // with the first, and no second uninstaller is started.
+    let pc = Pc::with(&[("a", act(0, &["a", "b"]))]);
+    pc.set("b", r"C:\a\un.exe");
+    let approved = [pc.approve("a"), pc.approve("b")];
+    let (outcomes, end, _) = pc.run_approved(&approved);
+    assert_eq!(outcomes, [REMOVED, Outcome::RemovedWithAnother]);
+    assert_eq!(end, QueueEnd::Done);
+    assert_eq!(*pc.started.borrow(), [r"C:\a\un.exe"], "started once");
+}
+
+#[test]
 fn a_registered_value_is_never_used_from_the_review() {
     // `Registered` carries everything the command depends on, so
     // a changed name or flag is noticed too.
