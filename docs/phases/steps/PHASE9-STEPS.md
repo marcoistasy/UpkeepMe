@@ -281,11 +281,12 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **First, you do this yourself:**
 
-1. In the virtual machine, use every page once. Change each setting, restart the app, and check that it stayed.
-2. Exclude a folder, and check that it cannot be cleaned or recycled.
-3. Uninstall an app with a restore point. Check in Windows that the restore point exists.
-4. Look at Activity. Does it list everything you did?
-5. Then send the prompt below.
+1. Do everything under "Before every test" in `docs/TESTING.md`.
+2. Use every page once. Change each setting, restart the app, and check that it stayed.
+3. Exclude a folder, and check that it cannot be cleaned or recycled.
+4. Uninstall a test app with UpkeepMe's own restore point. Check in Windows that the restore point exists.
+5. Look at Activity. Does it list everything you did?
+6. Then send the prompt below.
 
 **Prompt:**
 

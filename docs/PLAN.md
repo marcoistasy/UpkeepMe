@@ -192,7 +192,7 @@ Do not reopen these. Each row is final for version 1.
 
 **Interfaces for the outside world.** Registry, file system, process launching, package inventory and the clock each sit behind a trait with a real and a fake implementation. Every engine takes these as inputs. This is what makes testing possible without touching the real machine.
 
-**Nothing real before it is proven.** Each feature that changes the PC has a switch in `crates/app/src/allowed.rs`. It is off until the feature has passed its test in a virtual machine. Until then, `--try <feature>` switches it on for one start. Only the user uses that, and never together with `--demo`.
+**Nothing real before it is proven.** Each feature that changes the PC has a switch in `crates/app/src/allowed.rs`. It is off until the user has tested the feature on the real PC, as `docs/TESTING.md` says. Until then, `--try <feature>` switches it on for one start. Only the user uses that, and never together with `--demo`.
 
 **Demo mode.** The app started with a `--demo` option uses only fakes: about 180 invented apps, invented caches, moving metrics and uninstall runs that include successes, a failure, a stall and a reboot request. Demo mode must be unable to reach a real implementation. It comes first, because the GUI is designed and reviewed in it.
 
@@ -429,7 +429,7 @@ The steps, with their prompts and their status, are in `docs/phases/steps/PHASE<
 | 10 | Unused Windows Installer files |
 | 11 | Proving and packaging |
 
-Every phase ends the same way: a review, then a test in a virtual machine for anything that changes the PC, then the switch in `allowed.rs`, then the user's approval.
+Every phase ends the same way: a review, then a test by the user on the real PC for anything that changes it (`docs/TESTING.md`), then the switch in `allowed.rs`, then the user's approval.
 
 ### Phase 0: Setup
 
@@ -510,7 +510,7 @@ Steps: `docs/phases/steps/PHASE4-STEPS.md`. Review: `docs/phases/review/PHASE4-R
 - The elevated helper from section 6
 - Scoop and Chocolatey apps are not removed in version 1. Their rows say so
 
-**Done when:** small harmless test programs prove normal exit, a child that outlives its parent, a stall, a failure, a restart request, Skip and Stop. A full run in a virtual machine removes at least one MSI, Inno, NSIS, Store and per-user app.
+**Done when:** small harmless test programs prove normal exit, a child that outlives its parent, a stall, a failure, a restart request, Skip and Stop. A trial run removes at least one MSI, Inno, NSIS and per-user app. The user accepted the run under Wine for this. A Store app follows on the real PC after step 4j.
 
 ### Phase 5: Leftovers
 
@@ -594,8 +594,8 @@ In Phase 1 only the screen is built, using demo data.
 - A test shows that a failure at **each** step of building the list results in no offers
 - A file that becomes used between the check and the move is kept
 - Moving and putting back gives the same path, contents and permissions
-- In a virtual machine with a snapshot: after moving files, every remaining MSI app can still be repaired, updated and uninstalled
-- On that machine, every difference from PatchCleanerPS's own dry run is explained in `docs/PARITY.md`. The user runs that tool, not you
+- On the real PC, with a restore point and a full copy of `C:\Windows\Installer`: after moving files, the MSI apps that were tried can still be repaired, updated and uninstalled
+- Every difference from PatchCleanerPS's own dry run is explained in `docs/PARITY.md`. The user runs that tool, not you
 
 ### Phase 11: Proving and packaging
 
@@ -603,7 +603,7 @@ Steps: `docs/phases/steps/PHASE11-STEPS.md`. Review: `docs/phases/review/PHASE11
 
 **Build:** an installer and a portable zip, an app icon of its own, version details and a README with screenshots. The binaries will be unsigned unless the user supplies a certificate, so the README should mention the Windows SmartScreen warning.
 
-**Done when:** in a clean virtual machine with a snapshot, install 20 varied apps, uninstall them in one run, remove the leftovers and clean everything. The PC restarts normally, the remaining apps work, and nothing outside the plan has changed. Repeat on a non-English Windows. Then repeat the screenshot review from phase 1 with real data.
+**Done when:** on the real PC, with a restore point and copies, install ten varied test apps, uninstall eight in one run, remove the leftovers and clean everything. The PC restarts normally, the remaining apps work, and nothing outside the plan has changed. Repeat on a second PC if there is one. Windows in another language stays untested, and the README says so. Then repeat the screenshot review from phase 1 with real data.
 
 ---
 

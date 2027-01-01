@@ -17,7 +17,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 | 1 The whole GUI in demo mode | Done |
 | 2 Safety | Done |
 | 3 Finding apps | Done |
-| 4 Uninstalling | 4a to 4g-6 done: uninstalling works from Review to Finished in tests, can be switched on for one start with `--try uninstall`, and the real Apps/Review/Run files are split by subject. A trial run under Wine worked. No run on real Windows yet |
+| 4 Uninstalling | 4a to 4g-6 done: uninstalling works from Review to Finished in tests, can be switched on for one start with `--try uninstall`, and the real Apps/Review/Run files are split by subject. A trial run under Wine worked, and the user accepted it as step 4i |
 | 5 to 11 | To Do |
 
 ## Decisions that later steps must keep
@@ -45,12 +45,16 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 **Removing**
 
 14. The program-folder permission must not be used in the helper before step 5q. An administrator can be a different user, and the helper would then read the wrong user's apps.
-15. `ON_BY_DEFAULT` stays empty until step 4j. Until then a real run needs `--try uninstall`, used only by the user in a virtual machine.
+15. `ON_BY_DEFAULT` stays empty until step 4j. Until then a real run needs `--try uninstall`, used only by the user, as `docs/TESTING.md` says.
+
+**Testing**
+
+- There is no virtual machine. The user tests on the real PC with restore points, as `docs/TESTING.md` says. A restore point does not bring back deleted files. So anything that is deleted for good needs the strictest checks in code, and never rely on a restore point in a design.
 
 ## Open problems
 
 - The helper is only as safe as its folder. Step 11b solves this. Until then, do not give UpkeepMe to anyone else.
-- `process_family_tests::a_child_that_outlives_its_parent_is_still_followed` failed in 2 of 3 full runs. The test was changed to wait longer. If it fails again, write its message here.
+- Uninstalling has never run on real Windows. The user accepted the trial run under Wine instead. The list after step 4j checks the rest. Not yet seen: the administrator prompt during a run, removing a Store app, "Looks stuck" with Skip and End, and an app that needs a restart. If one of these goes wrong, look here first.
 
 ## History
 

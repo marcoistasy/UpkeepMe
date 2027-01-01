@@ -358,7 +358,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:** use the prompts in `docs/phases/review/PHASE8-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
-## Step 8s: Try it in a virtual machine
+## Step 8s: Try it on the real PC
 
 **Status:** To Do
 
@@ -368,18 +368,19 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **First, you do this yourself:**
 
-1. Go back to the snapshot and copy the new version in. Install two apps that start with Windows, and one that adds a service.
-2. Start with `upkeepme.exe --try tuneup --try startup`. Run each task once. SFC can take 15 minutes.
-3. Switch each startup item off. Check in Task Manager that it shows Disabled. Restart, and check that it did not start.
-4. Switch everything on again. Restart, and check that it started.
-5. If Task Manager and UpkeepMe ever disagree about an item, write it down.
-6. Then send the prompt below.
+1. Do everything under "Before every test" in `docs/TESTING.md`.
+2. Install two test apps that start with Windows, and one that adds a service. Take a picture of the Startup page in Task Manager.
+3. Start with `upkeepme.exe --try tuneup --try startup`. Run each task once, one at a time. SFC can take 15 minutes. Plug a laptop in first.
+4. Switch off **only the test apps**. Check in Task Manager that they show Disabled. Restart, and check that they did not start.
+5. Switch them on again. Restart, and check that they started. Compare the Startup page with your picture.
+6. If Task Manager and UpkeepMe ever disagree about an item, write it down.
+7. Then send the prompt below.
 
 **Prompt:**
 
 > Do step 8s only, from `docs/phases/steps/PHASE8-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
-> 1. Here are the results of my virtual machine test: (paste them).
+> 1. Here are the results of my test: (paste them).
 > 2. Put them in the results part of `docs/phases/review/PHASE8-REVIEW.md`. Fix each problem with a failing test first.
 > 3. If something could not be switched on again, do not set this step to Done. Tell me to test again.
 >

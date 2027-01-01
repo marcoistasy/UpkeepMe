@@ -234,9 +234,9 @@
 - Could not be tested: any real removal (MSI/Inno/NSIS/Store/per-user, elevation prompt, helper from `Program Files`, Store package removal against the real Windows package API, 10-minute MSI/Steam waits, 30-minute limit); GUI behaviour with real data; light/dark screenshots of the real pages. All need step 4i's VM run by the user, or a real machine, which this review must not use. Also untested here: whether the flake passes reliably under parallel load — 2 of 3 full runs failed on it.
 - Status left as To Do: this part, the review header, and step 4h, because not every part is Done and the VM clause is unmet. Nothing was changed except this record; `git status` is clean apart from this file. No app or uninstaller was started.
 
-### Trial run without Windows (2027-01-01) — not step 4i
+### Trial run without Windows (2027-01-01), accepted as step 4i
 
-Done outside, with Wine 9 instead of Windows. Wine is not Windows, so this does not replace step 4i. The apps were made for the test, with real MSI, Inno Setup and NSIS installers. The GUI was used with real mouse clicks.
+Done outside, with Wine 9 instead of Windows. Wine is not Windows. The user accepted this run as step 4i. The apps were made for the test, with real MSI, Inno Setup and NSIS installers. The GUI was used with real mouse clicks.
 
 - Removed and really gone, entry and folder: one MSI, one Inno Setup, one NSIS for all users, one NSIS for the current user. UpkeepMe called all four removed.
 - An uninstaller that reported success but removed nothing, and one that refused to go quietly: both called "still installed". Correct. The second one went with "Try with its own window". Cancelled there first, it was called "still installed".
@@ -246,3 +246,4 @@ Done outside, with Wine 9 instead of Windows. Wine is not Windows, so this does 
 - The log had the right line for every app that finished.
 - Faults found: the five in step 4h-1.
 - Not tested, because Wine cannot: Windows' administrator prompt with Yes and No, Store apps, "Looks stuck" with Keep waiting, Skip and End, an app that needs a restart, and repairing an MSI app afterwards. The app itself was a debug build with Slint's software renderer.
+- After the unreliable test was changed, the user ran `.\scripts\ci.ps1` three times. All three passed.

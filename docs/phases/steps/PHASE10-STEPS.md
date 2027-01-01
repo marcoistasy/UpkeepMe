@@ -265,7 +265,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:** use the prompts in `docs/phases/review/PHASE10-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
-## Step 10n: In a virtual machine
+## Step 10n: On the real PC
 
 **Status:** To Do
 
@@ -275,17 +275,21 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **First, you do this yourself:**
 
-1. Take a fresh snapshot. Install at least eight MSI apps. Update two of them, and uninstall three.
-2. Run PatchCleanerPS's own dry run and save its list. You run that tool, not the model.
-3. Start with `upkeepme.exe --try held-installers`. Check, compare the two lists, then move everything that is offered.
-4. Restart. Repair one of the remaining apps, update another and uninstall a third.
-5. Put one file back. Then send the prompt below.
+1. Do everything under "Before every test" in `docs/TESTING.md`.
+2. **Copy the whole folder `C:\Windows\Installer` to another drive**, as administrator. It can be several gigabytes. Without this copy, do not do this test.
+3. Install three MSI test apps. Update one if you can, and uninstall one.
+4. Run PatchCleanerPS's own dry run and save its list. You run that tool, not the model. Never let it move or delete anything.
+5. Start with `upkeepme.exe --try held-installers`. Press Check and compare the two lists. If UpkeepMe offers a file that PatchCleanerPS keeps, stop here and send the prompt.
+6. Move **one** file. Restart. Put it back, and check that it is in its old place.
+7. Move five files, then the rest. After each round, repair one test app and two of your own MSI programs, in Windows' list of installed apps.
+8. Uninstall a test app. Then send the prompt below.
+9. Keep the copy and the held files for at least a month. Problems can show up only at a program's next update.
 
 **Prompt:**
 
 > Do step 10n only, from `docs/phases/steps/PHASE10-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
-> 1. Here are the results of my virtual machine test, with both lists: (paste them).
+> 1. Here are the results of my test, with both lists: (paste them).
 > 2. Put counts and reasons in the results part of `docs/phases/review/PHASE10-REVIEW.md`, without app names. Explain every difference between the two lists in `docs/PARITY.md`.
 > 3. If any app could not be repaired, updated or removed, do not set this step to Done. Find the cause and tell me to test again.
 >

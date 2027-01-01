@@ -46,7 +46,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 6u | Old Windows error reports, NVIDIA installer files and downloaded update parts can be cleaned with administrator rights. | To Do |
 | 6v | Every cleaning target in Mole is either in UpkeepMe or has a written reason. | To Do |
 | 6w | The cleaning code has been checked by someone who did not write it. | To Do |
-| 6x | UpkeepMe has really cleaned a PC, and every app still works. | To Do |
+| 6x | UpkeepMe has really cleaned this PC, and every app still works. | To Do |
 | 6y | Cleaning works in the normal app. | To Do |
 
 ## Step 6a: The table of things to clean
@@ -461,28 +461,31 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:** use the prompts in `docs/phases/review/PHASE6-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
-## Step 6x: Cleaning in a virtual machine
+## Step 6x: Cleaning on the real PC
 
 **Status:** To Do
 
-**Functionality added:** UpkeepMe has really cleaned a PC, and every app still works.
+**Functionality added:** UpkeepMe has really cleaned this PC, and every app still works.
 
 **Risk:** High
 
 **First, you do this yourself:**
 
-1. Go back to the snapshot and copy the new version in. Use two browsers, sign in to a website in each, and install one chat app and one code editor.
-2. Start with `upkeepme.exe --try clean --try projects --try installers`.
-3. Keep one browser open. Check that its cache cannot be ticked.
-4. Clean everything else, and compare the freed space with what Windows shows.
-5. Restart. Check that you are still signed in to both websites, and that every app opens with its settings.
-6. Then send the prompt below.
+1. Do everything under "Before every test" in `docs/TESTING.md`.
+2. **Cleaning deletes for good. A restore point does not bring it back.** Copy these to another drive: your browsers' profile folders, your project folders, and the settings of every chat app and code editor you use.
+3. Start with `upkeepme.exe --try clean --try projects --try installers`.
+4. Keep one browser open. Check that its cache cannot be ticked.
+5. Clean **one** small cache. Check that the program still opens with its settings. Then do one group at a time: Windows, Browsers, Apps, Developer, Games, System. After each group, open the programs in it.
+6. After Browsers, check that you are still signed in and that your bookmarks and passwords are there.
+7. Under Projects, clean one build folder of a project that is pushed to GitHub, and build that project again.
+8. Under Installers, recycle one old file and put it back.
+9. Restart, and open your programs once more. Then send the prompt below.
 
 **Prompt:**
 
 > Do step 6x only, from `docs/phases/steps/PHASE6-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
-> 1. Here are the results of my virtual machine test: (paste them).
+> 1. Here are the results of my test: (paste them).
 > 2. Put them in the results part of `docs/phases/review/PHASE6-REVIEW.md`.
 > 3. For each problem, find the cause. Write a failing test, then fix it.
 > 4. If a sign-in, a setting or a personal file was lost, do not set this step to Done. Tell me to test again.

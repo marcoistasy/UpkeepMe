@@ -236,17 +236,18 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **First, you do this yourself:**
 
-1. In the virtual machine, start with `upkeepme.exe --try storage`. Scan drive C:.
-2. Compare three large folders with "Properties" in Explorer. Small differences are normal.
-3. Make a folder with a few files. Recycle it, then restore it from the Recycle Bin.
-4. Try to tick Windows, Program Files and your Documents folder. None may work.
-5. Then send the prompt below.
+1. Do everything under "Before every test" in `docs/TESTING.md`.
+2. Start with `upkeepme.exe --try storage`. Scan drive C:. This part only reads.
+3. Compare three large folders with "Properties" in Explorer. Small differences are normal.
+4. Make a new folder with a few files. Recycle only that folder, then put it back from the Recycle Bin.
+5. Try to tick Windows, Program Files and your Documents folder. None may work.
+6. Then send the prompt below.
 
 **Prompt:**
 
 > Do step 7l only, from `docs/phases/steps/PHASE7-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 7l, and `crates/app/src/allowed.rs`.
 >
-> 1. Here are the results of my virtual machine test: (paste them).
+> 1. Here are the results of my test: (paste them).
 > 2. Put them in the results part of `docs/phases/review/PHASE7-REVIEW.md`. Fix each problem with a failing test first.
 > 3. If everything worked, add `Feature::Storage` to `ON_BY_DEFAULT`, change its test, and set Phase 7 to Done here and in `docs/PROGRESS.md`. Ask me to approve it.
 >

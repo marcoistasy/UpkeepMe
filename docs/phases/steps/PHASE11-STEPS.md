@@ -28,7 +28,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 11f | Every page looks right in light and dark, at every size. | To Do |
 | 11g | Everything can be done without a mouse. | To Do |
 | 11h | The whole code base has had a last check. | To Do |
-| 11i | UpkeepMe has done its whole job on a clean PC. | To Do |
+| 11i | UpkeepMe has done its whole job on a real PC. | To Do |
 | 11j | Version 1 is ready to share. | To Do |
 
 ## Step 11a: Icon, version and About
@@ -117,7 +117,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 > Do step 11e only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `docs/PLAN.md`, sections 1, 3, 4 and 7.
 >
 > 1. Write the README: what it does, what it never touches, how to install it, and how to get something back.
-> 2. Say that it is not signed, so Windows SmartScreen may warn. Use screenshots of the demo only.
+> 2. Say that it is not signed, so Windows SmartScreen may warn, and that it was not tested on Windows in other languages. Use screenshots of the demo only.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
@@ -165,27 +165,29 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:** use the prompts in `docs/phases/review/PHASE11-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
-## Step 11i: Twenty apps
+## Step 11i: Everything together
 
 **Status:** To Do
 
-**Functionality added:** UpkeepMe has done its whole job on a clean PC.
+**Functionality added:** UpkeepMe has done its whole job on a real PC.
 
 **Risk:** High
 
 **First, you do this yourself:**
 
-1. Take a fresh snapshot. Install UpkeepMe with its installer, and 20 different apps.
-2. Remove 15 of them in one run. Remove the leftovers. Clean everything. Use every page.
-3. Restart. Check that the other five apps and Windows itself work.
-4. Remove UpkeepMe. Check that nothing of it is left that you did not choose to keep.
-5. Do it again on a Windows in another language. Then send the prompt below.
+1. Do everything under "Before every test" in `docs/TESTING.md`.
+2. Copy the files named in steps 5v, 6x and 10n to another drive again.
+3. Install UpkeepMe with its installer, and ten different test apps.
+4. Remove eight of them in one run. Remove the leftovers. Clean everything you would normally clean. Use every page.
+5. Restart. Check that the other two test apps, your own programs and Windows itself work.
+6. Remove UpkeepMe. Check that nothing of it is left that you did not choose to keep.
+7. Do the same on your second PC, if you can. Then send the prompt below.
 
 **Prompt:**
 
 > Do step 11i only, from `docs/phases/steps/PHASE11-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
-> 1. Here are my results from both tests: (paste them).
+> 1. Here are my results: (paste them).
 > 2. Put them in the results part of `docs/phases/review/PHASE11-REVIEW.md`, without app names. Fix each problem with a failing test first.
 > 3. If anything outside the plan changed, do not set this step to Done. Tell me to test again.
 >

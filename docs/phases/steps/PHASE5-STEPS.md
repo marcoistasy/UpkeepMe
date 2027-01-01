@@ -429,7 +429,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:** use the prompts in `docs/phases/review/PHASE5-REVIEW.md`, one after the other, each in a new chat. This step is Done when every part there is Done.
 
-## Step 5v: Leftovers in a virtual machine
+## Step 5v: Leftovers on the real PC
 
 **Status:** To Do
 
@@ -439,17 +439,19 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **First, you do this yourself:**
 
-1. Go back to the snapshot. Copy the new version in, as in step 4i. Install five apps, and use each one once so that it makes settings.
-2. Start with `upkeepme.exe --try leftovers`. Uninstall three of the five, two of them from the same publisher if you can.
-3. Before you confirm, look at every ticked leftover. Does any belong to an app that is still installed?
-4. Remove the leftovers and restart. Check that the two remaining apps still have their settings.
-5. Restore one registry backup by double-clicking it. Then send the prompt below.
+1. Do everything under "Before every test" in `docs/TESTING.md`.
+2. Install five test apps that you do not need. Use each one once, so that it makes settings. Take two from the same publisher if you can.
+3. Copy `%APPDATA%` and `%LOCALAPPDATA%` to another drive, or at least the folders of the programs you care about. Files that are open cannot be copied. That is normal.
+4. Start with `upkeepme.exe --try leftovers`. Uninstall **one** test app and look at every ticked leftover. Does any belong to an app that is still installed? If so, stop and do not confirm.
+5. Remove the leftovers. Check the Recycle Bin: they must be there. Put one back.
+6. Uninstall two more test apps, and do the same. Restart. Check that the other two, and your own programs, still have their settings.
+7. Restore one registry backup by double-clicking it. Then send the prompt below.
 
 **Prompt:**
 
 > Do step 5v only, from `docs/phases/steps/PHASE5-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
 >
-> 1. Here are the results of my virtual machine test: (paste them).
+> 1. Here are the results of my test: (paste them).
 > 2. Put them in the results part of `docs/phases/review/PHASE5-REVIEW.md`, without app names.
 > 3. For each wrong tick or missing leftover, find the cause. Write a failing test, then fix it.
 > 4. If anything that belongs to an installed app was ticked or removed, do not set this step to Done. Tell me to test again.

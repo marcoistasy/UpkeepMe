@@ -8,7 +8,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 ## Rules for every step
 
-1. **Nothing real is uninstalled before step 4i.** Until step 4j, a real run needs the switch `--try uninstall`, and only the user may use it, in a virtual machine.
+1. **Nothing real is uninstalled before step 4i.** Until step 4j, a real run needs the switch `--try uninstall`, and only the user may use it, as `docs/TESTING.md` says.
 2. Tests use `Outside` with a pretend PC and a pretend clock, as in `crates/apps/src/uninstall_run_tests.rs`. A test that starts a real process may start only the test program itself.
 3. Only `platform/src/process_family.rs` may start or end a program, and only `platform/src/elevation.rs` may show Windows' administrator prompt. Only `apps/src/uninstall/real.rs` may call either. `one_starter_tests.rs` checks this.
 4. Never build a command from text that the UI or another process sends. A command comes from the registry entry, read at that moment.
@@ -38,7 +38,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 4g-6 | Nothing new for the user. The code is easier to work on. | Done |
 | 4h | The uninstall code has been checked by someone who did not write it. | Done |
 | 4h-1 | Small faults from the first trial run are gone. | To Do |
-| 4i | UpkeepMe has really removed five kinds of app, and nothing else changed. | To Do |
+| 4i | UpkeepMe has really removed four kinds of app in a trial run, and nothing else changed. | Done |
 | 4j | Uninstalling works in the normal app, without a test switch. | To Do |
 
 ## Step 4a: The exact command
@@ -332,35 +332,18 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 >
 > Then finish the step as `AGENTS.md` says, and stop.
 
-## Step 4i: Real uninstalls in a virtual machine
+## Step 4i: Real uninstalls in a trial run
 
-**Status:** To Do
+**Status:** Done
 
-**Functionality added:** UpkeepMe has really removed five kinds of app, and nothing else changed.
+**Functionality added:** UpkeepMe has really removed four kinds of app in a trial run, and nothing else changed.
 
 **Risk:** High
 
-**First, you do this yourself:**
+**Good to know:**
 
-1. Make a virtual machine with Windows 11 and take a snapshot. Windows Sandbox is not enough: it has no Store and cannot restart.
-2. On your PC, run `cargo build --release`. Copy `upkeepme.exe` and `upkeepme-helper.exe` into `C:\Program Files\UpkeepMe` in the virtual machine. If the app does not start, install Microsoft's Visual C++ Redistributable (x64) there.
-3. Install at least one app of each kind: MSI, Inno Setup, NSIS, Store, and one installed only for your user. Install a sixth one to cancel.
-4. Start it with `upkeepme.exe --try uninstall`. Uninstall all six in one run. When the sixth one asks, cancel it. If it never asks, cancel it with "Try with its own window" in another run.
-5. Install an app with an uninstaller that waits for an answer, and leave its window alone for a minute. "Looks stuck" must appear. Try Keep waiting, then End.
-6. Uninstall one more machine-wide app, and say No to Windows' prompt. It must say so, and the app must still be there.
-7. Restart the virtual machine. Check that the other apps still work.
-8. Write down for each app: its kind, what UpkeepMe said, and whether it is really gone. Then send the prompt below.
-
-**Prompt:**
-
-> Do step 4i only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file.
->
-> 1. Here are the results of my virtual machine test: (paste them).
-> 2. Put them in the results part of `docs/phases/review/PHASE4-REVIEW.md`. Use kinds of app, not names.
-> 3. For each difference between what UpkeepMe said and what happened, find the cause in the code. Write a failing test with a pretend PC, then fix it.
-> 4. Do not set this step to Done if an app was called removed and was not. Tell me to test again.
->
-> Then finish the step as `AGENTS.md` says, and stop.
+- The user accepted the trial run under Wine on 2027-01-01. Real tests from now on run on the user's own PC, as `docs/TESTING.md` says.
+- The results, and what was never tried on real Windows, are under "Trial run without Windows" in `docs/phases/review/PHASE4-REVIEW.md`.
 
 ## Step 4j: Switch uninstalling on
 
@@ -372,11 +355,25 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 **Prompt:**
 
-> Do step 4j only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read step 4i in `docs/phases/review/PHASE4-REVIEW.md`, and `crates/app/src/allowed.rs`.
+> Do step 4j only, from `docs/phases/steps/PHASE4-STEPS.md`. Read `AGENTS.md` and the rules at the top of that file. Then read `crates/app/src/allowed.rs`.
 >
-> 1. Check that step 4i is Done and that its results show all five kinds removed. If not, stop.
+> 1. Check that steps 4h-1 and 4i are Done. If not, stop.
 > 2. Add `Feature::Uninstall` to `ON_BY_DEFAULT`, and change its test. Remove the words "not switched on yet".
 > 3. Update the comments that say nothing calls the uninstall code.
 > 4. Set Phase 4 to Done in this file and in `docs/PROGRESS.md`. Ask me to approve the phase before Phase 5.
 >
 > Then finish the step as `AGENTS.md` says, and stop.
+
+**Afterwards, you do this yourself:**
+
+1. Do everything under "Before every test" in `docs/TESTING.md`.
+2. Install three test apps: a machine-wide one, one only for your user, and one from the Store.
+3. Uninstall the machine-wide one and answer **No** to Windows' prompt. UpkeepMe must say that you said no, and the app must still be there.
+4. Do it again with **Yes**. It must be gone from Windows' own list too.
+5. Uninstall the other two, one at a time.
+6. Restart. Check that your own programs still work.
+7. If anything was different, start a new chat and send this:
+
+> Read `AGENTS.md`. I tested uninstalling on my PC after step 4j. This is what went wrong: (paste it).
+>
+> Find the cause. Write a failing test with a pretend PC, then fix it. Add one line to the results in `docs/phases/review/PHASE4-REVIEW.md`, without app names. Run `.\scripts\ci.ps1`, commit, and stop.

@@ -12,6 +12,7 @@ These rules apply in every session. `docs/PLAN.md` is the specification. If two 
 | `docs/phases/review/PHASE<number>-REVIEW.md` | The review of a phase, in small parts, and its results | Only for a review |
 | `docs/PLAN.md` | What the app must do | Only the sections your step names |
 | `docs/PARITY.md` | What has been taken over from BCU, Mole and PatchCleanerPS | When you finish a step |
+| `docs/TESTING.md` | How the user tests on the real PC, with restore points | Only for a test step |
 | `docs/history/` | Old notes | Only if a step or the user asks for it |
 
 Do not read whole documents to be safe. They do not all fit.
@@ -59,14 +60,14 @@ If a step turns out to be too big, do the first part that works on its own, fini
 
 Then start a new chat with the same prompt. If it gets stuck again, ask it to split the step into two smaller ones.
 
-**Steps that say "First, you do this yourself"** need a virtual machine and your own hands. The model never does that part.
+**Steps that say "First, you do this yourself"** are tests on your own PC. Follow `docs/TESTING.md` first, every time. The model never does that part.
 
 ## Never on the real machine
 
 The development PC is someone's real computer.
 
 - Never run a real uninstall, clean, tune-up, registry deletion or startup change on it. Run the app with `--demo` during development.
-- Never start the app with `--try`. Only the user does that, in a virtual machine.
+- Never start the app with `--try`. Only the user does that, as `docs/TESTING.md` says.
 - Tests that delete files may use only a new temporary folder that the test created. Tests that change the registry may use only a key the test created under the current user.
 - Never run anything in `ref/`. Never weaken a safety rule to make a test pass.
 - Do not start an elevated process yourself.
