@@ -334,6 +334,7 @@ Checked: Yes
 ## Step 5p: Removing leftovers
 
 **Status:** Done
+Checked: Yes
 
 **Functionality added:** The leftovers that the user ticked are removed in a second, separate step.
 
