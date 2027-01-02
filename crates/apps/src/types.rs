@@ -5,7 +5,7 @@
 //! entries are still returned.
 
 use std::time::SystemTime;
-use upkeepme_core::app::{App, RegistryKeyRef, UninstallerType};
+use upkeepme_core::app::{App, RegistryHive, RegistryKeyRef, RegistryView, UninstallerType};
 
 /// One problem found while scanning: which source, which
 /// entry, and why. A failed read is reported here and as
@@ -299,6 +299,154 @@ pub trait FileSystemSource: Send + Sync {
     fn exists(&self, path: &str) -> Result<bool, ScanProblem>;
     /// The measured size of a folder, in bytes.
     fn directory_size(&self, path: &str) -> Result<u64, ScanProblem>;
+}
+
+/// The answer to one read a leftover search makes:
+/// found, not there, or could not be read. A failed read
+/// is never empty, zero or false: it is `Unreadable` with
+/// a reason, so a search reports unknown instead of
+/// acting on a guess. Later leftover searches take only
+/// the traits below, never `platform` or `std::fs`
+/// directly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadOutcome<T> {
+    Found(T),
+    NotThere,
+    Unreadable { reason: String },
+}
+
+impl<T> ReadOutcome<T> {
+    pub fn found(value: T) -> Self {
+        Self::Found(value)
+    }
+
+    pub fn not_there() -> Self {
+        Self::NotThere
+    }
+
+    pub fn unreadable(reason: impl Into<String>) -> Self {
+        Self::Unreadable {
+            reason: reason.into(),
+        }
+    }
+
+    /// Turn the found value with `f`, keeping not-there
+    /// and unreadable as they are.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> ReadOutcome<U> {
+        match self {
+            Self::Found(value) => ReadOutcome::Found(f(value)),
+            Self::NotThere => ReadOutcome::NotThere,
+            Self::Unreadable { reason } => ReadOutcome::Unreadable { reason },
+        }
+    }
+}
+
+/// What a path is, without following a link: a junction
+/// or symbolic link is [`EntryKind::Link`] itself, and a
+/// search must not descend into it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    File,
+    Directory,
+    Link,
+    Other,
+}
+
+/// One entry of a folder listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: EntryKind,
+}
+
+/// Folders and files, read one at a time. The real
+/// version goes through `platform::leftover_reads`;
+/// tests use a fake.
+pub trait LeftoverFileSystem: Send + Sync {
+    /// The kind of `path`, without following a link.
+    fn entry_kind(&self, path: &str) -> ReadOutcome<EntryKind>;
+    /// Every entry of `path`, in an order the search does
+    /// not rely on. A folder that could not be read is
+    /// `Unreadable`, never a partial list.
+    fn list_folder(&self, path: &str) -> ReadOutcome<Vec<DirectoryEntry>>;
+}
+
+/// Shortcut targets, read one `.lnk` file at a time. The
+/// real version goes through `platform::leftover_reads`.
+pub trait ShortcutSource: Send + Sync {
+    /// The target of the shortcut at `path`. A file that
+    /// is not there is `NotThere`; a file that is not a
+    /// shortcut, or whose target cannot be read, is
+    /// `Unreadable`.
+    fn resolve(&self, path: &str) -> ReadOutcome<String>;
+}
+
+/// One registry value's type, as written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistryValueType {
+    Sz,
+    ExpandSz,
+    MultiSz,
+    Dword,
+    Qword,
+    Binary,
+    None,
+}
+
+/// One registry value's data, as written. `Text` keeps a
+/// `REG_EXPAND_SZ` value unexpanded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegistryValueData {
+    Text(String),
+    MultiText(Vec<String>),
+    Number(u64),
+    Binary(Vec<u8>),
+}
+
+/// One registry value with its type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegistryValue {
+    pub value_type: RegistryValueType,
+    pub data: RegistryValueData,
+}
+
+/// A registry key under one hive and view, by the subpath
+/// below the hive root, such as
+/// `Software\Microsoft\...`. The real version goes
+/// through `platform::leftover_reads`, which opens the
+/// current user's 32-bit view of `Software` through the
+/// literal `WOW6432Node` path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegistryKeyPath {
+    pub hive: RegistryHive,
+    pub view: RegistryView,
+    pub subpath: String,
+}
+
+impl RegistryKeyPath {
+    /// The display path of the key, hive and subpath joined.
+    pub fn full_path(&self) -> String {
+        let hive = match self.hive {
+            RegistryHive::LocalMachine => "HKEY_LOCAL_MACHINE",
+            RegistryHive::CurrentUser => "HKEY_CURRENT_USER",
+        };
+        format!(r"{hive}\{}", self.subpath.trim_start_matches('\\'))
+    }
+}
+
+/// Registry keys and values, read one at a time. The
+/// real version goes through `platform::leftover_reads`.
+pub trait RegistrySearchSource: Send + Sync {
+    fn key_exists(&self, key: &RegistryKeyPath) -> ReadOutcome<()>;
+    /// The subkey names under `key`.
+    fn subkeys(&self, key: &RegistryKeyPath) -> ReadOutcome<Vec<String>>;
+    /// The value names under `key`, with `""` for the
+    /// default value.
+    fn value_names(&self, key: &RegistryKeyPath) -> ReadOutcome<Vec<String>>;
+    /// One value by name, or the default value when
+    /// `name` is `None`.
+    fn read_value(&self, key: &RegistryKeyPath, name: Option<&str>) -> ReadOutcome<RegistryValue>;
 }
 
 /// The clock, behind a trait so tests can fix the time.

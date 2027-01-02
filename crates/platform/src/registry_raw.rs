@@ -368,7 +368,7 @@ fn about_url_from(read: &ValueReader<'_>, problems: &mut Vec<RawFieldProblem>) -
 }
 
 /// The names of every value on `key`, in enumeration order.
-fn value_names(key: &OwnedKey, target: &str) -> Result<Vec<String>, PlatformError> {
+pub(crate) fn value_names(key: &OwnedKey, target: &str) -> Result<Vec<String>, PlatformError> {
     let mut names = Vec::new();
     let mut index: u32 = 0;
     for capacity in [512usize, 2048, 8192, 32768] {

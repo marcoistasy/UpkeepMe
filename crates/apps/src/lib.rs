@@ -23,6 +23,7 @@ pub mod directory;
 mod directory_roots;
 pub mod engine;
 pub mod features_source;
+pub mod leftover_sources;
 pub mod leftovers;
 pub mod registry_source;
 pub mod scoop_source;
@@ -31,6 +32,9 @@ pub mod store_source;
 pub mod uninstall;
 pub use chocolatey_source::PlatformChocolateySource;
 pub use features_source::PlatformFeatureSource;
+pub use leftover_sources::{
+    PlatformLeftoverFileSystem, PlatformRegistrySearchSource, PlatformShortcutSource,
+};
 pub use registry_source::PlatformRegistrySource;
 pub use scoop_source::PlatformScoopSource;
 pub use steam_source::PlatformSteamSource;
@@ -79,6 +83,11 @@ pub(crate) mod fakes;
 mod features_tests;
 #[cfg(test)]
 mod ids_tests;
+#[cfg(test)]
+mod leftover_fakes_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod leftover_sources_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod leftovers_tests;

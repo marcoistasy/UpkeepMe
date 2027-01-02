@@ -17,6 +17,7 @@ pub mod file_identity;
 pub mod final_path;
 pub mod icon;
 pub mod json;
+pub mod leftover_reads;
 pub mod msi_folders;
 pub mod pipe;
 pub mod process_family;
@@ -56,6 +57,9 @@ mod icon_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod json_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod leftover_reads_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod msi_folders_tests;
@@ -103,6 +107,11 @@ pub use file_identity::{
 };
 pub use final_path::{ResolvedPath, final_path, is_link, resolve_safe};
 pub use icon::{IconImage, extract_icon, load_image};
+pub use leftover_reads::{
+    DirectoryEntry, FileEntryKind, Lookup, RegistryKeyAddress, RegistryValue, RegistryValueData,
+    RegistryValueType, entry_kind, list_directory, registry_key_exists, registry_subkeys,
+    registry_value, registry_value_names, resolve_shortcut,
+};
 pub use msi_folders::{local_day, msi_product_files, msi_product_icon, packed_product_code};
 pub use pipe::{Pipe, PipeServer, Received, is_pipe_name};
 pub use process_family::{

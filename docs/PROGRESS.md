@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling — done, waiting for the user's approval before Phase 5
-- **Next step:** 5e, Pretend folders and registry
+- **Next step:** 5f, Folders in AppData, ProgramData and Program Files that match an app's name
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** uninstalling, by default. `--try uninstall` still marks the window title as testing.
 
@@ -42,6 +42,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 12. Only `RealApps::start` makes the real PC for Review and runs. Everything else gets it from a factory.
 13. Only an `Event` from the queue changes a row in the Run view. Buttons only call `Controls`.
 14. Every app that starts gets a `LogAction::Started` record before its result record, so closing the app mid-run still leaves a trace.
+16. Leftover searches take only `LeftoverFileSystem`, `ShortcutSource` and `RegistrySearchSource`. A read answers found, not there or could not be read (`ReadOutcome`); a failed read is unknown, never empty, zero or false.
 
 **Removing**
 

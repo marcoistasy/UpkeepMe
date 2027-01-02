@@ -27,7 +27,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 5b | UpkeepMe can tell whether a folder name belongs to an app. | Done |
 | 5c | A folder that may belong to another app gets a lower rating. | Done |
 | 5d | UpkeepMe notes what belongs to an app while the app is still there to ask. | Done |
-| 5e | Leftover searches can be tested without touching the PC. | To Do |
+| 5e | Leftover searches can be tested without touching the PC. | Done |
 | 5f | Folders in AppData, ProgramData and Program Files that match an app's name are found. | To Do |
 | 5g | The app's own folder and uninstaller file are found if they stayed behind. | To Do |
 | 5h | Dead shortcuts and Windows' small records about the app are found. | To Do |
@@ -123,7 +123,7 @@ Checked: Yes
 
 ## Step 5e: Pretend folders and registry
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** Leftover searches can be tested without touching the PC.
 

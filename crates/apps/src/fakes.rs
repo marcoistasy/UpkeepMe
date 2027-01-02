@@ -4,10 +4,11 @@
 //! that one bad entry does not lose the others.
 
 use crate::{
-    FileSystemSource, RegistryEntry, RegistrySource, ScanProblem, StorePackage, StorePackageSource,
-    WindowsFeature, WindowsFeatureSource,
+    DirectoryEntry, EntryKind, FileSystemSource, LeftoverFileSystem, ReadOutcome, RegistryEntry,
+    RegistryKeyPath, RegistrySearchSource, RegistrySource, RegistryValue, ScanProblem,
+    ShortcutSource, StorePackage, StorePackageSource, WindowsFeature, WindowsFeatureSource,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 use upkeepme_core::app::RegistryKeyRef;
 
@@ -232,6 +233,250 @@ impl FileSystemSource for FakeFileSystem {
             .get(path)
             .copied()
             .ok_or_else(|| ScanProblem::new("files", path, "folder size could not be measured"))
+    }
+}
+
+/// A pretend file system for leftover searches: kinds and
+/// folder listings are supplied by the test, and a path can
+/// be told to be unreadable. Anything not put in is not
+/// there.
+pub(crate) struct FakeLeftoverFileSystem {
+    kinds: HashMap<String, EntryKind>,
+    folders: HashMap<String, Vec<DirectoryEntry>>,
+    failing: HashSet<String>,
+}
+
+impl FakeLeftoverFileSystem {
+    pub(crate) fn new() -> Self {
+        Self {
+            kinds: HashMap::new(),
+            folders: HashMap::new(),
+            failing: HashSet::new(),
+        }
+    }
+
+    pub(crate) fn entry(mut self, path: &str, kind: EntryKind) -> Self {
+        self.kinds.insert(path.to_owned(), kind);
+        self
+    }
+
+    pub(crate) fn children(mut self, path: &str, entries: Vec<DirectoryEntry>) -> Self {
+        self.folders.insert(path.to_owned(), entries);
+        self
+    }
+
+    pub(crate) fn unreadable(mut self, path: &str) -> Self {
+        self.failing.insert(path.to_owned());
+        self
+    }
+}
+
+impl LeftoverFileSystem for FakeLeftoverFileSystem {
+    fn entry_kind(&self, path: &str) -> ReadOutcome<EntryKind> {
+        if self.failing.contains(path) {
+            return ReadOutcome::unreadable("pretend read failed");
+        }
+        match self.kinds.get(path) {
+            Some(kind) => ReadOutcome::found(*kind),
+            None => ReadOutcome::not_there(),
+        }
+    }
+
+    fn list_folder(&self, path: &str) -> ReadOutcome<Vec<DirectoryEntry>> {
+        if self.failing.contains(path) {
+            return ReadOutcome::unreadable("pretend read failed");
+        }
+        match self.folders.get(path) {
+            Some(entries) => ReadOutcome::found(entries.clone()),
+            None => ReadOutcome::not_there(),
+        }
+    }
+}
+
+/// A pretend shortcut source: targets are supplied by the
+/// test, and a path can be told to be unreadable. Anything
+/// not put in is not there.
+pub(crate) struct FakeShortcutSource {
+    targets: HashMap<String, String>,
+    failing: HashSet<String>,
+}
+
+impl FakeShortcutSource {
+    pub(crate) fn new() -> Self {
+        Self {
+            targets: HashMap::new(),
+            failing: HashSet::new(),
+        }
+    }
+
+    pub(crate) fn target(mut self, path: &str, target: &str) -> Self {
+        self.targets.insert(path.to_owned(), target.to_owned());
+        self
+    }
+
+    pub(crate) fn failing(mut self, path: &str) -> Self {
+        self.failing.insert(path.to_owned());
+        self
+    }
+}
+
+impl ShortcutSource for FakeShortcutSource {
+    fn resolve(&self, path: &str) -> ReadOutcome<String> {
+        if self.failing.contains(path) {
+            return ReadOutcome::unreadable("pretend read failed");
+        }
+        match self.targets.get(path) {
+            Some(target) => ReadOutcome::found(target.clone()),
+            None => ReadOutcome::not_there(),
+        }
+    }
+}
+
+/// A stable identity for a fake registry key: hive, view
+/// and subpath, case-insensitively, as the registry does.
+fn registry_key_id(key: &RegistryKeyPath) -> String {
+    key.full_path().to_lowercase()
+}
+
+/// A pretend registry for leftover searches. Keys are
+/// known when the test put them in, with subkeys and
+/// values; a key or a single value can be told to be
+/// unreadable. `value_names` comes from the values put
+/// in, with `""` for the default value, in sorted order.
+pub(crate) struct FakeRegistrySearchSource {
+    keys: HashSet<String>,
+    subkeys: HashMap<String, Vec<String>>,
+    values: BTreeMap<(String, Option<String>), RegistryValue>,
+    failing_keys: HashSet<String>,
+    failing_values: HashSet<(String, Option<String>)>,
+}
+
+impl FakeRegistrySearchSource {
+    pub(crate) fn new() -> Self {
+        Self {
+            keys: HashSet::new(),
+            subkeys: HashMap::new(),
+            values: BTreeMap::new(),
+            failing_keys: HashSet::new(),
+            failing_values: HashSet::new(),
+        }
+    }
+
+    pub(crate) fn with_key(mut self, key: &RegistryKeyPath) -> Self {
+        self.keys.insert(registry_key_id(key));
+        self
+    }
+
+    pub(crate) fn with_subkeys(mut self, key: &RegistryKeyPath, subkeys: Vec<&str>) -> Self {
+        self.keys.insert(registry_key_id(key));
+        self.subkeys.insert(
+            registry_key_id(key),
+            subkeys.into_iter().map(str::to_owned).collect(),
+        );
+        self
+    }
+
+    pub(crate) fn with_value(
+        mut self,
+        key: &RegistryKeyPath,
+        name: Option<&str>,
+        value: RegistryValue,
+    ) -> Self {
+        let id = registry_key_id(key);
+        self.keys.insert(id.clone());
+        self.values.insert((id, name.map(str::to_owned)), value);
+        self
+    }
+
+    pub(crate) fn with_unreadable_key(mut self, key: &RegistryKeyPath) -> Self {
+        self.failing_keys.insert(registry_key_id(key));
+        self
+    }
+
+    pub(crate) fn with_unreadable_value(
+        mut self,
+        key: &RegistryKeyPath,
+        name: Option<&str>,
+    ) -> Self {
+        self.failing_values
+            .insert((registry_key_id(key), name.map(str::to_owned)));
+        self
+    }
+
+    fn key_known(&self, key: &RegistryKeyPath) -> bool {
+        self.keys.contains(&registry_key_id(key))
+    }
+
+    fn key_unreadable(&self, key: &RegistryKeyPath) -> Option<ReadOutcome<()>> {
+        if self.failing_keys.contains(&registry_key_id(key)) {
+            Some(ReadOutcome::unreadable("pretend read failed"))
+        } else {
+            None
+        }
+    }
+}
+
+impl RegistrySearchSource for FakeRegistrySearchSource {
+    fn key_exists(&self, key: &RegistryKeyPath) -> ReadOutcome<()> {
+        if let Some(unreadable) = self.key_unreadable(key) {
+            return unreadable;
+        }
+        if self.key_known(key) {
+            ReadOutcome::found(())
+        } else {
+            ReadOutcome::not_there()
+        }
+    }
+
+    fn subkeys(&self, key: &RegistryKeyPath) -> ReadOutcome<Vec<String>> {
+        if let Some(unreadable) = self.key_unreadable(key) {
+            return unreadable.map(|_| Vec::new());
+        }
+        if !self.key_known(key) {
+            return ReadOutcome::not_there();
+        }
+        ReadOutcome::found(
+            self.subkeys
+                .get(&registry_key_id(key))
+                .cloned()
+                .unwrap_or_default(),
+        )
+    }
+
+    fn value_names(&self, key: &RegistryKeyPath) -> ReadOutcome<Vec<String>> {
+        if let Some(unreadable) = self.key_unreadable(key) {
+            return unreadable.map(|_| Vec::new());
+        }
+        if !self.key_known(key) {
+            return ReadOutcome::not_there();
+        }
+        let id = registry_key_id(key);
+        let mut names: Vec<String> = self
+            .values
+            .iter()
+            .filter(|((key_id, _), _)| *key_id == id)
+            .map(|((_, name), _)| name.clone().unwrap_or_default())
+            .collect();
+        names.sort();
+        ReadOutcome::found(names)
+    }
+
+    fn read_value(&self, key: &RegistryKeyPath, name: Option<&str>) -> ReadOutcome<RegistryValue> {
+        let id = registry_key_id(key);
+        if self.failing_keys.contains(&id)
+            || self
+                .failing_values
+                .contains(&(id.clone(), name.map(str::to_owned)))
+        {
+            return ReadOutcome::unreadable("pretend read failed");
+        }
+        if !self.key_known(key) {
+            return ReadOutcome::not_there();
+        }
+        match self.values.get(&(id, name.map(str::to_owned))) {
+            Some(value) => ReadOutcome::found(value.clone()),
+            None => ReadOutcome::not_there(),
+        }
     }
 }
 
