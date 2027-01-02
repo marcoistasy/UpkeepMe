@@ -352,6 +352,46 @@ fn a_blocked_backup_folder_fails_and_writes_nothing() {
 }
 
 #[test]
+fn a_backup_that_cannot_write_fails_and_keeps_the_key() {
+    // A full drive fails the same write as a blocked
+    // backups folder: the backup must fail with an error,
+    // leave no .reg file anywhere, and not touch the key
+    // it was backing up.
+    let key = TestRegistryKey::new("unwritable");
+    key.set_text("Name", "Acme");
+    let tree = TempTree::new();
+    // A file where the backups folder should be.
+    let blocked = tree.file("UpkeepMe", "not a folder");
+    let dir = Path::new(&blocked).join("Registry backups");
+    let err = backup_registry_key(&key.address(), &dir).expect_err("the write must fail");
+    assert!(!err.detail.is_empty(), "the failure must say why: {err:?}");
+    let mut reg_files = Vec::new();
+    let mut stack = vec![tree.root.clone()];
+    while let Some(folder) = stack.pop() {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                stack.push(entry.path());
+            } else if entry.path().extension().is_some_and(|ext| ext == "reg") {
+                reg_files.push(entry.path());
+            }
+        }
+    }
+    assert!(
+        reg_files.is_empty(),
+        "no backup file may appear: {reg_files:?}"
+    );
+    assert_eq!(
+        platform::registry_value(&key.address(), Some("Name")),
+        platform::Lookup::Found(platform::RegistryValue {
+            value_type: platform::RegistryValueType::Sz,
+            data: platform::RegistryValueData::Text("Acme".to_owned()),
+        }),
+        "the source key is untouched"
+    );
+    assert_eq!(std::fs::read(&blocked).expect("read"), b"not a folder");
+}
+
+#[test]
 fn the_backup_folder_is_upkeepme_registry_backups_under_local_appdata() {
     assert_eq!(
         registry_backups_dir(Path::new(r"C:\Users\tester\AppData\Local")),
