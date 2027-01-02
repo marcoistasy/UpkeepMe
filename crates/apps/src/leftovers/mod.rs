@@ -32,6 +32,7 @@ pub mod ownership;
 pub mod prefetch;
 pub mod registered_applications;
 pub mod registry;
+pub mod registry_target;
 pub mod shortcuts;
 pub mod tracing;
 pub mod uninstaller_keys;
@@ -67,6 +68,7 @@ pub use registered_applications::{
     RegisteredApplicationsSearchResult, find_registered_applications,
 };
 pub use registry::{SoftwareRegistryResult, find_software_registry_keys, software_roots};
+pub use registry_target::{RegistryTarget, RegistryTargetItem, resolve_registry_target};
 pub use shortcuts::{ShortcutRoot, ShortcutSearchResult, find_shortcuts};
 pub use tracing::{TracingSearchResult, find_tracing};
 pub use uninstaller_keys::{UninstallerKeySearchResult, find_uninstaller_keys};

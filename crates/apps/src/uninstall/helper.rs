@@ -386,6 +386,57 @@ pub(crate) fn ask(
     }
 }
 
+/// Ask the helper to recycle one leftover folder. The
+/// helper re-proves everything itself and answers with a
+/// [`LeftoverOutcome`]; a lost channel or a missing
+/// answer keeps the item, with the reason.
+pub fn ask_leftover_folder(line: &dyn Line, request: &LeftoverFolderRequest) -> LeftoverOutcome {
+    ask_leftover(line, ToHelper::RecycleLeftover(request.clone()))
+}
+
+/// Ask the helper to remove one leftover from the
+/// machine's registry. The helper backs the item up itself
+/// and answers with a [`LeftoverOutcome`]; a lost
+/// channel or a missing answer keeps the item.
+pub fn ask_leftover_registry(
+    line: &dyn Line,
+    request: &LeftoverRegistryRequest,
+) -> LeftoverOutcome {
+    ask_leftover(line, ToHelper::RemoveLeftoverRegistry(request.clone()))
+}
+
+fn ask_leftover(line: &dyn Line, message: ToHelper) -> LeftoverOutcome {
+    if line.send(&message.to_text()).is_err() {
+        return LeftoverOutcome::Kept {
+            reason: "the helper channel closed".to_owned(),
+        };
+    }
+    let asked = Instant::now();
+    loop {
+        if asked.elapsed() >= LONGEST_ANSWER {
+            return LeftoverOutcome::Kept {
+                reason: "the helper did not answer".to_owned(),
+            };
+        }
+        match line.receive(Some(CLICKS)) {
+            Received::Message(text) => match FromHelper::from_text(&text) {
+                Some(FromHelper::LeftoverDone(outcome)) => return outcome,
+                Some(FromHelper::Ready { .. }) | Some(_) | None => {
+                    return LeftoverOutcome::Kept {
+                        reason: "the helper answered with something else".to_owned(),
+                    };
+                }
+            },
+            Received::Nothing => {}
+            Received::Closed => {
+                return LeftoverOutcome::Kept {
+                    reason: "the helper closed".to_owned(),
+                };
+            }
+        }
+    }
+}
+
 /// Whether a new channel leads to our own helper.
 pub(crate) fn is_ready(line: &dyn Line, limit: Duration) -> bool {
     match line.receive(Some(limit)) {

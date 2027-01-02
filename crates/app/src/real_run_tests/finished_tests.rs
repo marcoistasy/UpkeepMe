@@ -16,7 +16,7 @@ use super::outside::delayed_run_factory;
 use super::pretend_pc::PcState;
 use super::setup::{
     Setup, drain, one_app_pc, one_app_setup, open_review, registry_app, run_item, start_run,
-    start_setup, start_with, tick, wait_rows, wait_run,
+    start_setup, start_with, start_with_leftovers, temp_log_path, tick, wait_rows, wait_run,
 };
 use super::{NEVER, SECOND};
 
@@ -464,6 +464,207 @@ fn finished_says_the_helper_closed_when_it_was_lost() {
     assert_eq!(failures.len(), 1);
     assert!(failures[0].detail.contains("administrator helper closed"));
     assert!(!failures[0].can_try_window, "HelperLost is not Failed");
+}
+
+/// A canned step 5l search: returns the same list every
+/// time, and says whether the list is unreadable.
+struct CannedSearch {
+    found: Vec<upkeepme_core::leftovers::Leftover>,
+    unreadable: bool,
+}
+
+impl crate::leftover_search::LeftoverSearchRun for CannedSearch {
+    fn run(
+        &self,
+        _targets: &[apps::leftovers::AppSnapshot],
+        _all: &[apps::leftovers::AppSnapshot],
+    ) -> crate::leftover_search::SearchResult {
+        (self.found.clone(), self.unreadable)
+    }
+}
+
+/// A capture that records every item and answers with a
+/// dummy file-system snapshot, so no real PC is touched.
+struct CannedCapture {
+    calls: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl crate::leftover_capture::LeftoverCapture for CannedCapture {
+    fn capture(
+        &self,
+        _kind: upkeepme_core::leftovers::LeftoverKind,
+        path: &str,
+    ) -> Result<crate::leftover_capture::Captured, String> {
+        self.calls.lock().expect("calls").push(path.to_owned());
+        Ok(crate::leftover_capture::Captured::FileSystem {
+            shown: platform::PathSnapshot {
+                path: path.to_owned(),
+                entries: Vec::new(),
+                allow_leaf_link: false,
+            },
+        })
+    }
+}
+
+/// A remover that records the items it was asked for and
+/// answers Removed, Kept, Removed, … in order.
+struct CannedRemover {
+    calls: Arc<std::sync::Mutex<Vec<Vec<String>>>>,
+}
+
+impl crate::leftover_remove::LeftoverRemover for CannedRemover {
+    fn remove(
+        &self,
+        _window_id: isize,
+        items: &[crate::finished_leftovers::FinishedLeftover],
+    ) -> Vec<crate::leftover_remove::LeftoverRemovalResult> {
+        self.calls
+            .lock()
+            .expect("calls")
+            .push(items.iter().map(|item| item.path.clone()).collect());
+        items
+            .iter()
+            .enumerate()
+            .map(|(index, _)| {
+                if index % 2 == 0 {
+                    crate::leftover_remove::LeftoverRemovalResult::Removed
+                } else {
+                    crate::leftover_remove::LeftoverRemovalResult::Kept {
+                        reason: "pretend failure".to_owned(),
+                    }
+                }
+            })
+            .collect()
+    }
+}
+
+fn canned_leftovers() -> Vec<upkeepme_core::leftovers::Leftover> {
+    use upkeepme_core::leftovers::{ConfidenceReason, Leftover, LeftoverKind};
+    vec![
+        Leftover::new(
+            LeftoverKind::Folder,
+            r"C:\Apps\Alpha",
+            "a",
+            vec![
+                ConfidenceReason::ProductNamePerfectMatch,
+                ConfidenceReason::IsEmptyFolder,
+            ],
+        ),
+        Leftover::new(
+            LeftoverKind::Folder,
+            r"C:\Apps\Alpha Settings",
+            "a",
+            vec![ConfidenceReason::FilesArePresent],
+        ),
+        Leftover::new(
+            LeftoverKind::Folder,
+            r"C:\Apps\Alpha Cache",
+            "a",
+            vec![ConfidenceReason::DirectoryStillUsed],
+        ),
+    ]
+}
+
+/// The capture/remover call logs of `leftover_setup`.
+type LeftoverLogs = (
+    Arc<std::sync::Mutex<Vec<String>>>,
+    Arc<std::sync::Mutex<Vec<Vec<String>>>>,
+);
+
+/// Starts a run with `Feature::Leftovers` on, a canned
+/// search, a recording capture and a canned remover.
+/// Returns the setup and the capture/remover call logs.
+fn leftover_setup(unreadable: bool) -> (Setup, LeftoverLogs) {
+    let pc = one_app_pc("a", r"C:\a\un.exe /S", act(0, &[("a", SECOND)]));
+    let setup = start_with_leftovers(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        Arc::clone(&pc),
+        Some(super::outside::run_factory(Arc::clone(&pc))),
+        temp_log_path(),
+    );
+    let capture_calls: Arc<std::sync::Mutex<Vec<String>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let remover_calls: Arc<std::sync::Mutex<Vec<Vec<String>>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let run = setup.review.run_controller();
+    run.set_search_for_test(Arc::new(CannedSearch {
+        found: canned_leftovers(),
+        unreadable,
+    }));
+    run.set_capture_for_test(Arc::new(CannedCapture {
+        calls: Arc::clone(&capture_calls),
+    }));
+    run.set_remover_for_test(Arc::new(CannedRemover {
+        calls: Arc::clone(&remover_calls),
+    }));
+    (setup, (capture_calls, remover_calls))
+}
+
+fn finished_leftover_rows(window: &MainWindow) -> Vec<crate::LeftoverItem> {
+    window.get_finished_leftovers().iter().collect()
+}
+
+#[test]
+fn a_real_run_fills_finished_from_the_search_and_remove_removes() {
+    let (setup, (capture_calls, remover_calls)) = leftover_setup(false);
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let rows = finished_leftover_rows(&setup.window);
+    assert_eq!(rows.len(), 2, "the Uncertain item stays hidden");
+    assert!(rows[0].selected, "Very good is pre-ticked");
+    assert!(!rows[1].selected, "Questionable is not pre-ticked");
+    let status = setup.window.get_finished_status();
+    assert_eq!(
+        status.remove_label.as_str(),
+        "Move 1 item to the Recycle Bin"
+    );
+    assert!(status.remove_enabled, "Leftovers is on in this setup");
+    assert_eq!(
+        capture_calls.lock().expect("calls").len(),
+        3,
+        "every tickable item was captured as shown"
+    );
+    // Tick the Questionable item too, then remove: the
+    // remover gets both, in list order.
+    setup
+        .window
+        .invoke_finished_command(crate::FinishedCommand::Toggle, 1);
+    setup
+        .window
+        .invoke_finished_command(crate::FinishedCommand::Remove, -1);
+    wait_run(&setup, "the removal to come back", |_window| {
+        !remover_calls.lock().expect("calls").is_empty()
+            && !setup.review.run_controller().is_removing_for_test()
+    });
+    assert_eq!(
+        remover_calls.lock().expect("calls").as_slice(),
+        &[vec![
+            r"C:\Apps\Alpha".to_owned(),
+            r"C:\Apps\Alpha Settings".to_owned(),
+        ]]
+    );
+    let rows = finished_leftover_rows(&setup.window);
+    assert_eq!(rows.len(), 1, "the removed item left the list");
+    assert_eq!(rows[0].path.as_str(), r"C:\Apps\Alpha Settings");
+    assert!(!rows[0].selected, "the kept item is unticked");
+}
+
+#[test]
+fn an_unreadable_search_list_ticks_nothing_on_finished() {
+    let (setup, (_capture_calls, _remover_calls)) = leftover_setup(true);
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let rows = finished_leftover_rows(&setup.window);
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter().all(|row| !row.selected && row.locked),
+        "an unreadable list is unknown: no tick boxes"
+    );
+    let status = setup.window.get_finished_status();
+    assert!(!status.remove_enabled);
+    assert!(status.leftovers_note.contains("could not be read"));
 }
 
 #[test]

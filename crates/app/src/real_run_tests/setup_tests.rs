@@ -110,6 +110,31 @@ pub(crate) fn start_with_log(
     run: Option<RunFactory>,
     log_path: std::path::PathBuf,
 ) -> Setup {
+    start_with_log_flag(registry, store, features, pc, run, log_path, false)
+}
+
+/// Like `start_with_log`, with `Feature::Leftovers` on,
+/// for the step 5r search and removal tests.
+pub(crate) fn start_with_leftovers(
+    registry: Vec<App>,
+    store: Vec<App>,
+    features: Vec<App>,
+    pc: Arc<PcState>,
+    run: Option<RunFactory>,
+    log_path: std::path::PathBuf,
+) -> Setup {
+    start_with_log_flag(registry, store, features, pc, run, log_path, true)
+}
+
+fn start_with_log_flag(
+    registry: Vec<App>,
+    store: Vec<App>,
+    features: Vec<App>,
+    pc: Arc<PcState>,
+    run: Option<RunFactory>,
+    log_path: std::path::PathBuf,
+    leftovers_on: bool,
+) -> Setup {
     let window = window();
     let engine = ScanEngine::new(scan_inputs(registry, store, features), quick_limits());
     let real = RealApps::with_engine_and_dialog_and_factories(
@@ -119,7 +144,7 @@ pub(crate) fn start_with_log(
         Some(review_factory(Arc::clone(&pc))),
         run,
         Some(log_path.clone()),
-        false,
+        leftovers_on,
     );
     crate::real_apps::wire(&window, real.clone());
     let review = real.review().expect("a factory was supplied");

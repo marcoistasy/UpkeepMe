@@ -25,6 +25,7 @@ impl super::RealRun {
                 generation,
                 end,
                 log_lost,
+                leftovers,
             } => {
                 let removed: Vec<String> = {
                     let mut state = lock(&self.state);
@@ -36,11 +37,26 @@ impl super::RealRun {
                     state.paused = false;
                     state.pause_asked = false;
                     state.close_warned = false;
+                    state.leftover_removing = false;
+                    state.leftovers = leftovers;
                     drop(state);
                     self.push(window);
                     self.push_finished(window, queue_end_text(end), log_lost)
                 };
                 self.rescan_after_run(window, removed);
+            }
+            Delivery::LeftoversRemoved {
+                generation,
+                results,
+            } => {
+                let mut state = lock(&self.state);
+                if state.generation != generation {
+                    return;
+                }
+                state.leftover_removing = false;
+                state.leftovers.apply_removal(&results);
+                drop(state);
+                self.push_finished(window, String::new(), false);
             }
             Delivery::Panicked { generation } => {
                 let mut state = lock(&self.state);

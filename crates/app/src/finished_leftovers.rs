@@ -27,6 +27,8 @@
 use upkeepme_core::demo::DemoLeftover;
 use upkeepme_core::leftovers::{ConfidenceLevel, Leftover, LeftoverKind};
 
+use crate::leftover_capture::{Captured, LeftoverCapture};
+use crate::leftover_remove::LeftoverRemovalResult;
 use crate::{IconName, LeftoverItem};
 
 /// One leftover, ready for the window. `size_bytes` is kept for
@@ -49,6 +51,16 @@ pub struct FinishedLeftover {
     pub uncertain: bool,
     /// The found kind, for the record.
     pub kind: LeftoverKind,
+    /// The app the item may belong to, from the found list.
+    pub app_id: String,
+    /// The removed app's uninstall key, when the run's
+    /// before-run snapshot knew one: the proof step 5m
+    /// and the helper need that the entry is gone.
+    pub uninstall_key: Option<platform::UninstallKey>,
+    /// The item as shown, captured when the list was
+    /// shown (step 5p). `None` until capture runs, and
+    /// for the demo, which removes nothing.
+    pub captured: Option<Captured>,
 }
 
 impl FinishedLeftover {
@@ -60,6 +72,14 @@ impl FinishedLeftover {
             return first.clone();
         }
         "No reasons given".to_owned()
+    }
+
+    /// Mark the item untickable, with `reason` shown as
+    /// one of its reasons and its tick taken off.
+    fn mark_untickable(&mut self, reason: String) {
+        self.tickable = false;
+        self.selected = false;
+        self.reasons.push(reason);
     }
 
     /// The rating number the window uses: 0 Very good, 1 Good,
@@ -122,6 +142,9 @@ impl From<&Leftover> for FinishedLeftover {
             expanded: false,
             uncertain: level == ConfidenceLevel::Bad,
             kind: leftover.kind,
+            app_id: leftover.app_id.clone(),
+            uninstall_key: None,
+            captured: None,
         };
         // An untickable item shows why, beside its reasons.
         if !item.tickable
@@ -171,6 +194,9 @@ impl From<&DemoLeftover> for FinishedLeftover {
             } else {
                 LeftoverKind::Folder
             },
+            app_id: String::new(),
+            uninstall_key: None,
+            captured: None,
         }
     }
 }
@@ -198,12 +224,30 @@ impl FinishedLeftovers {
     /// From a step 5l list, as found. When `unreadable`, every
     /// item loses its tick box and its pre-tick, whatever its
     /// rating: a list that could not be read is unknown.
-    // Used by the tests and by the search wiring that will
-    // fill `RealRun`'s list; until then only tests call it.
-    #[allow(dead_code)]
+    /// Tests only: the run uses `from_leftovers_with_keys`.
+    #[cfg(test)]
     pub fn from_leftovers(leftovers: &[Leftover], leftovers_on: bool, unreadable: bool) -> Self {
+        Self::from_leftovers_with_keys(leftovers, leftovers_on, unreadable, &[])
+    }
+
+    /// From a step 5l list, with the removed app's uninstall
+    /// key for each app ID (`keys`), as the before-run
+    /// snapshot knew it. An ID with no key keeps `None`:
+    /// the item stays listed, and removal keeps it.
+    pub fn from_leftovers_with_keys(
+        leftovers: &[Leftover],
+        leftovers_on: bool,
+        unreadable: bool,
+        keys: &[(String, Option<platform::UninstallKey>)],
+    ) -> Self {
         let mut items: Vec<FinishedLeftover> =
             leftovers.iter().map(FinishedLeftover::from).collect();
+        for item in &mut items {
+            item.uninstall_key = keys
+                .iter()
+                .find(|(app_id, _)| *app_id == item.app_id)
+                .and_then(|(_, key)| key.clone());
+        }
         if unreadable {
             for item in &mut items {
                 item.tickable = false;
@@ -216,6 +260,56 @@ impl FinishedLeftovers {
             leftovers_on,
             unreadable,
         }
+    }
+
+    /// Capture every tickable item as shown, through
+    /// `capture`. A capture failure shows the item without
+    /// a tick box and with the failure as a reason: the
+    /// item is unknown, never ready to remove.
+    pub fn capture_all(&mut self, capture: &dyn LeftoverCapture) {
+        for item in &mut self.items {
+            if !item.tickable || item.captured.is_some() {
+                continue;
+            }
+            match capture.capture(item.kind, &item.path) {
+                Ok(captured) => item.captured = Some(captured),
+                Err(reason) => item.mark_untickable(reason),
+            }
+        }
+    }
+
+    /// The ticked, tickable items, in list order: what a
+    /// Remove asks for.
+    pub fn selected_items(&self) -> Vec<FinishedLeftover> {
+        self.items
+            .iter()
+            .filter(|item| item.selected && item.tickable)
+            .cloned()
+            .collect()
+    }
+
+    /// Apply a removal's results, paired in order with
+    /// [`selected_items`]: removed items leave the list,
+    /// kept items stay but are unticked. A result list
+    /// that does not match the selection changes nothing.
+    pub fn apply_removal(&mut self, results: &[LeftoverRemovalResult]) {
+        if results.len() != self.selected_items().len() {
+            return;
+        }
+        let mut index = 0;
+        self.items.retain_mut(|item| {
+            if !item.selected || !item.tickable {
+                return true;
+            }
+            let removed = matches!(results.get(index), Some(LeftoverRemovalResult::Removed));
+            index += 1;
+            if removed {
+                false
+            } else {
+                item.selected = false;
+                true
+            }
+        });
     }
 
     /// From the demo's five leftovers.
@@ -465,6 +559,83 @@ mod tests {
             FinishedLeftovers::from_leftovers(&[], true, false).remove_label(),
             ""
         );
+    }
+
+    /// A recording capture: captures file-system items with
+    /// a dummy snapshot, and fails for every other kind.
+    struct RecordingCapture {
+        calls: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl crate::leftover_capture::LeftoverCapture for RecordingCapture {
+        fn capture(
+            &self,
+            kind: LeftoverKind,
+            path: &str,
+        ) -> Result<crate::leftover_capture::Captured, String> {
+            self.calls.lock().unwrap().push(path.to_owned());
+            match kind {
+                LeftoverKind::Folder | LeftoverKind::File => {
+                    Ok(crate::leftover_capture::Captured::FileSystem {
+                        shown: platform::PathSnapshot {
+                            path: path.to_owned(),
+                            entries: Vec::new(),
+                            allow_leaf_link: false,
+                        },
+                    })
+                }
+                _ => Err(format!("cannot capture {path}")),
+            }
+        }
+    }
+
+    #[test]
+    fn capture_all_marks_a_failed_capture_untickable() {
+        let mut item = rated(r"C:\Apps\Acme", 5);
+        item.kind = LeftoverKind::RegistryKey;
+        let mut list = FinishedLeftovers::from_leftovers(&[item], true, false);
+        assert!(list.items[0].selected, "pre-ticked before capture");
+        list.capture_all(&RecordingCapture {
+            calls: std::sync::Mutex::new(Vec::new()),
+        });
+        assert!(!list.items[0].tickable);
+        assert!(!list.items[0].selected);
+        assert_eq!(
+            list.items[0].reasons.last().map(String::as_str),
+            Some(r"cannot capture C:\Apps\Acme")
+        );
+        assert!(!list.remove_enabled());
+    }
+
+    #[test]
+    fn capture_all_keeps_a_captured_item_ticked() {
+        let mut list = FinishedLeftovers::from_leftovers(&[rated(r"C:\Apps\Acme", 5)], true, false);
+        list.capture_all(&RecordingCapture {
+            calls: std::sync::Mutex::new(Vec::new()),
+        });
+        assert!(list.items[0].captured.is_some());
+        assert!(list.items[0].selected);
+    }
+
+    #[test]
+    fn apply_removal_drops_removed_items_and_unticks_kept() {
+        let mut list =
+            FinishedLeftovers::from_leftovers(&[rated(r"C:\a", 5), rated(r"C:\b", 3)], true, false);
+        assert_eq!(list.selected_items().len(), 2);
+        list.apply_removal(&[
+            LeftoverRemovalResult::Removed,
+            LeftoverRemovalResult::Kept {
+                reason: "still in use".to_owned(),
+            },
+        ]);
+        assert_eq!(list.items.len(), 1);
+        assert_eq!(list.items[0].path, r"C:\b");
+        assert!(!list.items[0].selected);
+        // A result list that does not match the selection
+        // changes nothing.
+        list.items[0].selected = true;
+        list.apply_removal(&[]);
+        assert!(list.items[0].selected);
     }
 
     #[test]

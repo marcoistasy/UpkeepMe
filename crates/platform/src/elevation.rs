@@ -18,9 +18,10 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, GetProcessId, OpenProcessToken, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
-    FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Windows,
-    KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
-    SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
+    FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_ProgramData,
+    FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Programs, FOLDERID_PublicDesktop,
+    FOLDERID_Windows, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{GUID, PCWSTR};
@@ -97,6 +98,39 @@ pub fn known_places() -> Result<KnownPlaces, PlatformError> {
         program_files,
         program_data: known_folder(&FOLDERID_ProgramData, "ProgramData")?,
     })
+}
+
+/// The user's Start Menu `Programs` folder, or `None` when
+/// Windows does not answer. Read-only: the folder is only
+/// named, never opened.
+pub fn programs_folder() -> Option<String> {
+    known_folder(&FOLDERID_Programs, "Programs").ok()
+}
+
+/// The common (all-users) Start Menu `Programs` folder, or
+/// `None` when Windows does not answer.
+pub fn common_programs_folder() -> Option<String> {
+    known_folder(&FOLDERID_CommonPrograms, "Common Programs").ok()
+}
+
+/// The user's Desktop folder, or `None` when Windows does
+/// not answer.
+pub fn desktop_folder() -> Option<String> {
+    known_folder(&FOLDERID_Desktop, "Desktop").ok()
+}
+
+/// The common (all-users) Desktop folder, or `None` when
+/// Windows does not answer.
+pub fn common_desktop_folder() -> Option<String> {
+    // `FOLDERID_PublicDesktop` is the common Desktop folder
+    // (CSIDL_COMMON_DESKTOPDIRECTORY).
+    known_folder(&FOLDERID_PublicDesktop, "Common Desktop").ok()
+}
+
+/// The user's Downloads folder, or `None` when Windows does
+/// not answer.
+pub fn downloads_folder() -> Option<String> {
+    known_folder(&FOLDERID_Downloads, "Downloads").ok()
 }
 
 fn known_folder(id: &GUID, name: &str) -> Result<String, PlatformError> {

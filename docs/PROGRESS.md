@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling — done, waiting for the user's approval before Phase 5
-- **Next step:** 5r, Leftovers on the Finished screen
+- **Next step:** 5s, Old folders in Program Files that belong to no installed app
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** uninstalling, by default. `--try uninstall` still marks the window title as testing.
 
@@ -57,7 +57,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 
 ## Open problems
 
-- Step 5r is half done: the Finished display (pre-ticks, hidden Uncertain items, expandable reasons, gated button) is shared by demo and real run, but no search fills the real list yet and Remove still does nothing in the real run. Left: capture before-run snapshots, run the step 5l searches after a real run, apply step 5m ownership, then wire ticked items to steps 5p/5q.
+- Step 5r's real search and removal have never run on a real Windows PC. They are wired and tested only through pretend searches, captures and removers; step 5v is the first real-PC test.
 - The helper is only as safe as its folder. Step 11b solves this. Until then, do not give UpkeepMe to anyone else.
 - Uninstalling has never run on real Windows. The user accepted the trial run under Wine instead. The list after step 4j checks the rest. Not yet seen: the administrator prompt during a run, removing a Store app, "Looks stuck" with Skip and End, and an app that needs a restart. If one of these goes wrong, look here first.
 

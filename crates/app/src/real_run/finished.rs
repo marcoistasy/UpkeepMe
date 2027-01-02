@@ -1,11 +1,11 @@
 //! The Finished screen: headline, failure list and the post-run scan.
 
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 use apps::uninstall::command::{How, Installer};
 use apps::uninstall::queue::QueueEnd;
 use apps::uninstall::result::Outcome;
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use upkeepme_core::demo::format_size;
 
 use crate::finished_leftovers::FinishedLeftovers;
@@ -44,7 +44,13 @@ impl super::RealRun {
                 .collect();
             state.finished_rows = finished_rows.clone();
             (
-                finished_status(&state.rows, &end_text, log_lost, &state.leftovers),
+                finished_status(
+                    &state.rows,
+                    &end_text,
+                    log_lost,
+                    &state.leftovers,
+                    state.leftover_removing,
+                ),
                 finished_rows
                     .iter()
                     .filter_map(|&index| state.rows.get(index))
@@ -65,24 +71,67 @@ impl super::RealRun {
     /// A leftover row's tick, expand or "Show uncertain
     /// items" command: change only the leftover state, then
     /// push Finished again from the rows as they stand.
-    /// Remove still does nothing here: removing ticked
-    /// leftovers is the next part of step 5r.
+    /// Remove starts the second, separate removal step.
     pub(crate) fn on_finished_leftovers_command(
-        &self,
+        self: &Arc<Self>,
         window: &MainWindow,
         command: FinishedCommand,
         row: i32,
     ) {
-        {
-            let mut state = lock(&self.state);
-            match command {
-                FinishedCommand::Toggle => state.leftovers.toggle_visible(row),
-                FinishedCommand::Expand => state.leftovers.expand_visible(row),
-                FinishedCommand::ShowUncertain => state.leftovers.toggle_uncertain(),
-                FinishedCommand::TryWindow | FinishedCommand::Remove | FinishedCommand::Leave => {}
+        match command {
+            FinishedCommand::Remove => self.remove_leftovers(window),
+            _ => {
+                let mut state = lock(&self.state);
+                match command {
+                    FinishedCommand::Toggle => state.leftovers.toggle_visible(row),
+                    FinishedCommand::Expand => state.leftovers.expand_visible(row),
+                    FinishedCommand::ShowUncertain => state.leftovers.toggle_uncertain(),
+                    _ => {}
+                }
+                drop(state);
+                self.push_finished(window, String::new(), false);
             }
         }
+    }
+
+    /// Removes the ticked, tickable leftovers through the
+    /// `safety` and helper doors, on a thread: a helper
+    /// prompt waits for the user. Finished is pushed again
+    /// when the results come back.
+    fn remove_leftovers(self: &Arc<Self>, window: &MainWindow) {
+        if !self.leftovers_on {
+            return;
+        }
+        let (items, generation) = {
+            let mut state = lock(&self.state);
+            if state.leftover_removing {
+                return;
+            }
+            let items = state.leftovers.selected_items();
+            if items.is_empty() {
+                return;
+            }
+            state.leftover_removing = true;
+            state.removal_generation = state.generation;
+            (items, state.generation)
+        };
         self.push_finished(window, String::new(), false);
+        let run = Arc::clone(self);
+        let weak = window.as_weak();
+        let window_id = crate::real_review::window_id(window);
+        std::thread::spawn(move || {
+            let remover = lock(&run.remover);
+            let results = remover.remove(window_id, &items);
+            drop(remover);
+            super::jobs::send(
+                &run,
+                &weak,
+                super::Delivery::LeftoversRemoved {
+                    generation,
+                    results,
+                },
+            );
+        });
     }
 
     /// Tests only: put a found list into state, as a search
@@ -94,8 +143,11 @@ impl super::RealRun {
         leftovers: Vec<upkeepme_core::leftovers::Leftover>,
         unreadable: bool,
     ) {
-        lock(&self.state).leftovers =
+        let mut state = lock(&self.state);
+        state.leftover_removing = false;
+        state.leftovers =
             FinishedLeftovers::from_leftovers(&leftovers, self.leftovers_on, unreadable);
+        drop(state);
         self.push_finished(window, String::new(), false);
     }
 
@@ -182,6 +234,7 @@ fn finished_status(
     end_text: &str,
     log_lost: bool,
     leftovers: &FinishedLeftovers,
+    removing: bool,
 ) -> FinishedStatus {
     let removed: Vec<&Row> = rows
         .iter()
@@ -269,6 +322,6 @@ fn finished_status(
         remove_label: leftovers.remove_label().into(),
         show_uncertain: leftovers.show_uncertain,
         has_uncertain: leftovers.has_uncertain(),
-        remove_enabled: leftovers.remove_enabled(),
+        remove_enabled: !removing && leftovers.remove_enabled(),
     }
 }

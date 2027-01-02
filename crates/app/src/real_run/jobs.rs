@@ -19,7 +19,14 @@ use super::lock;
 use super::{Delivery, Job, RealRun, RunFactory};
 
 pub(super) enum ThreadOutcome {
-    Completed { end: QueueEnd, log_lost: bool },
+    Completed {
+        end: QueueEnd,
+        log_lost: bool,
+        /// The leftover list for Finished, searched and
+        /// captured after the run. Empty when
+        /// `Feature::Leftovers` is off or nothing was removed.
+        leftovers: crate::finished_leftovers::FinishedLeftovers,
+    },
 }
 
 pub(super) fn run_jobs(
@@ -44,11 +51,28 @@ pub(super) fn run_jobs(
     };
     let log = log
         .map(|path| OperationLog::new(path, format!("run-{}-{}", run_stamp(), std::process::id())));
+    // Note every app before the run, while it is still
+    // there to ask (step 5d), so the leftover search
+    // after the run can use what was noted. Only when
+    // leftovers are on: the note is for the search alone.
+    let before_run: Vec<apps::leftovers::AppSnapshot> = if owner.leftovers_on() {
+        crate::leftover_search::capture_targets(
+            &jobs.iter().map(|job| job.app.clone()).collect::<Vec<_>>(),
+        )
+    } else {
+        Vec::new()
+    };
+    let mut finished: Vec<Option<Outcome>> = vec![None; approved.len()];
     let end = apps::uninstall::queue::run(
         &approved,
         outside.as_ref(),
         &controls,
         &mut |queue_index, event| {
+            if let Event::Finished(outcome) = &event
+                && let Some(slot) = finished.get_mut(queue_index)
+            {
+                *slot = Some(outcome.clone());
+            }
             // Write first, as the app starts and as it
             // finishes, then tell the window. A failed
             // write is ignored here: the outcome is already
@@ -82,11 +106,30 @@ pub(super) fn run_jobs(
             }
         },
     );
+    // Search only for apps that were removed, and only
+    // their snapshots: an app that may still run is
+    // never searched for leftovers (step 5 rule 2).
+    let leftovers = if owner.leftovers_on() {
+        let removed: Vec<apps::leftovers::AppSnapshot> = before_run
+            .iter()
+            .zip(&finished)
+            .filter_map(|(snapshot, outcome)| {
+                outcome
+                    .as_ref()
+                    .is_some_and(Outcome::is_removed)
+                    .then_some(snapshot.clone())
+            })
+            .collect();
+        owner.search_leftovers(&removed)
+    } else {
+        crate::finished_leftovers::FinishedLeftovers::empty(false)
+    };
     ThreadOutcome::Completed {
         end,
         // No file named means nothing was written, which is
         // a lost log, not a quiet one.
         log_lost: log.is_none() || log.as_ref().is_some_and(|log| log.lost_records() > 0),
+        leftovers,
     }
 }
 

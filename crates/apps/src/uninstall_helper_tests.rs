@@ -10,7 +10,10 @@ use platform::{KnownPlaces, Received};
 use upkeepme_core::app::{App, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView};
 
 use crate::uninstall::command::{How, Installer, Launch, NoLaunch, Style};
-use crate::uninstall::helper::{ElevatedRules, Line, is_ready, may_run_elevated, serve};
+use crate::uninstall::helper::{
+    ElevatedRules, Line, ask_leftover_folder, ask_leftover_registry, is_ready, may_run_elevated,
+    serve,
+};
 use crate::uninstall::leftover::LeftoverDoor;
 use crate::uninstall::message::{
     FromHelper, LeftoverFolderRequest, LeftoverOutcome, LeftoverRegistryItem,
@@ -982,4 +985,68 @@ fn leftover_messages_round_trip_and_wrong_messages_are_refused() {
         let answers = send_leftovers(&[bad.to_owned(), good.clone()], Arc::clone(&door), true);
         assert!(answers.is_empty() && door.calls().is_empty(), "{bad:?}");
     }
+}
+
+/// A line that answers one leftover request with a canned
+/// reply and records what was sent.
+struct ScriptedLine {
+    sent: Mutex<Vec<String>>,
+    reply: Mutex<Option<FromHelper>>,
+}
+
+impl ScriptedLine {
+    fn answering(outcome: LeftoverOutcome) -> Self {
+        Self {
+            sent: Mutex::new(Vec::new()),
+            reply: Mutex::new(Some(leftover_done(outcome))),
+        }
+    }
+}
+
+impl Line for ScriptedLine {
+    fn send(&self, message: &str) -> Result<(), String> {
+        self.sent.lock().expect("sent").push(message.to_owned());
+        Ok(())
+    }
+
+    fn receive(&self, _limit: Option<Duration>) -> Received {
+        match self.reply.lock().expect("reply").take() {
+            Some(answer) => Received::Message(answer.to_text()),
+            None => Received::Closed,
+        }
+    }
+}
+
+#[test]
+fn ask_leftover_folder_sends_the_request_and_returns_the_outcome() {
+    let line = ScriptedLine::answering(LeftoverOutcome::Recycled);
+    let outcome = ask_leftover_folder(&line, &folder_request(r"C:\Program Files\Acme"));
+    assert_eq!(outcome, LeftoverOutcome::Recycled);
+    assert_eq!(
+        line.sent.lock().expect("sent").as_slice(),
+        &[ToHelper::RecycleLeftover(folder_request(r"C:\Program Files\Acme")).to_text()]
+    );
+}
+
+#[test]
+fn ask_leftover_registry_returns_a_kept_reason() {
+    let line = ScriptedLine::answering(LeftoverOutcome::Kept {
+        reason: "the administrator is a different user".to_owned(),
+    });
+    let outcome =
+        ask_leftover_registry(&line, &registry_request(LeftoverRegistryItem::Value(None)));
+    assert_eq!(
+        outcome,
+        LeftoverOutcome::Kept {
+            reason: "the administrator is a different user".to_owned()
+        }
+    );
+}
+
+#[test]
+fn ask_leftover_keeps_the_item_when_the_channel_closes() {
+    let line = ScriptedLine::answering(LeftoverOutcome::Recycled);
+    let _ = line.receive(None);
+    let outcome = ask_leftover_folder(&line, &folder_request(r"C:\Program Files\Acme"));
+    assert!(matches!(outcome, LeftoverOutcome::Kept { .. }));
 }

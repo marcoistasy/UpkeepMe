@@ -98,7 +98,8 @@ pub use chocolatey::{ChocolateyAppRecord, ChocolateyEnumeration, enumerate_choco
 pub use delete_entry::delete_entry;
 pub use drives::{DriveKind, LogicalDrive, logical_drives};
 pub use elevation::{
-    KnownPlaces, PROMPT_DECLINED, PromptedProgram, in_program_files, is_elevated, known_places,
+    KnownPlaces, PROMPT_DECLINED, PromptedProgram, common_desktop_folder, common_programs_folder,
+    desktop_folder, downloads_folder, in_program_files, is_elevated, known_places, programs_folder,
     start_elevated,
 };
 pub use error::PlatformError;

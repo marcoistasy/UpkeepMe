@@ -278,6 +278,12 @@ impl RealApps {
         (self.engine.generation(), apps)
     }
 
+    /// Every live row of the current scan, for the
+    /// leftover search's `all` list after a run.
+    pub(crate) fn all_live(&self) -> Vec<App> {
+        lock(&self.state).live.clone()
+    }
+
     /// Unticks one app by ID, refreshing the page and tray.
     pub(crate) fn untick(&self, window: &MainWindow, id: &str) {
         {

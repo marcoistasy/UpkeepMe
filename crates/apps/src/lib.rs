@@ -115,6 +115,8 @@ mod leftovers_prefetch_tests;
 #[cfg(test)]
 mod leftovers_registered_applications_tests;
 #[cfg(test)]
+mod leftovers_registry_target_tests;
+#[cfg(test)]
 mod leftovers_registry_tests;
 #[cfg(test)]
 mod leftovers_shortcuts_tests;

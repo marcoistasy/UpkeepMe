@@ -25,6 +25,9 @@ pub mod real;
 pub mod result;
 
 pub use command::{Action, How, Installer, Launch, NoLaunch, Registered, Style};
+pub use message::{
+    LeftoverFolderRequest, LeftoverOutcome, LeftoverRegistryItem, LeftoverRegistryRequest,
+};
 pub use one_app::{
     Approved, EntryRead, Family, FeatureRead, Look, NotApproved, Outside, PackageRead, StartFailure,
 };

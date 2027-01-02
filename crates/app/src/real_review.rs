@@ -281,9 +281,9 @@ impl RealReview {
 
     /// The Finished screen's buttons. Toggle, Expand and
     /// "Show uncertain items" change only the leftover
-    /// list; Remove still does nothing, because removing
-    /// ticked leftovers is the next part of step 5r.
-    /// Leave closes the screen; Try with its own window
+    /// list; Remove removes the ticked, tickable leftovers
+    /// through the `safety` and helper doors. Leave
+    /// closes the screen; Try with its own window
     /// re-reviews the one app and shows the Review sheet
     /// with only it. It never starts by itself: the user
     /// still has to press Run.
@@ -299,11 +299,13 @@ impl RealReview {
                     self.try_window(window, app);
                 }
             }
-            FinishedCommand::Toggle | FinishedCommand::Expand | FinishedCommand::ShowUncertain => {
+            FinishedCommand::Toggle
+            | FinishedCommand::Expand
+            | FinishedCommand::ShowUncertain
+            | FinishedCommand::Remove => {
                 self.run.on_finished_leftovers_command(window, command, row);
             }
             FinishedCommand::Leave => window.set_finished_shown(false),
-            FinishedCommand::Remove => {}
         }
     }
 }

@@ -21,6 +21,9 @@ mod export_tests;
 mod finished_leftovers;
 #[cfg(test)]
 mod keyboard_tests;
+mod leftover_capture;
+mod leftover_remove;
+mod leftover_search;
 mod outcome_words;
 #[cfg(test)]
 mod page_tests;

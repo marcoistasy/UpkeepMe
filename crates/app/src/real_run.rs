@@ -96,9 +96,15 @@ struct RunState {
     /// of these, not a run row.
     finished_rows: Vec<usize>,
     /// The Finished leftover list for this run, in found
-    /// order. Empty until a search fills it: no search has
-    /// run yet, so Finished shows no leftovers.
+    /// order. Empty until the search fills it after the run,
+    /// so Finished shows no leftovers before then.
     leftovers: crate::finished_leftovers::FinishedLeftovers,
+    /// A Remove is under way: the button stays off until
+    /// its results come back.
+    leftover_removing: bool,
+    /// The run generation a Remove belongs to, so results
+    /// from an older run do not rewrite a newer list.
+    removal_generation: u64,
 }
 
 #[derive(Clone)]
@@ -112,6 +118,11 @@ enum Delivery {
         generation: u64,
         end: QueueEnd,
         log_lost: bool,
+        leftovers: crate::finished_leftovers::FinishedLeftovers,
+    },
+    LeftoversRemoved {
+        generation: u64,
+        results: Vec<crate::leftover_remove::LeftoverRemovalResult>,
     },
     Panicked {
         generation: u64,
@@ -144,6 +155,16 @@ pub struct RealRun {
     /// Only the Finished leftover button's enabled state
     /// reads it.
     leftovers_on: bool,
+    /// The step 5l search. The real one reads this PC;
+    /// tests substitute a canned one.
+    search: Mutex<std::sync::Arc<dyn crate::leftover_search::LeftoverSearchRun>>,
+    /// The step 5p capture. The real one reads this PC;
+    /// tests substitute a recording one.
+    capture: Mutex<std::sync::Arc<dyn crate::leftover_capture::LeftoverCapture>>,
+    /// The step 5p/5q removal. The real one uses the
+    /// `safety` and helper doors; tests substitute a
+    /// recording one.
+    remover: Mutex<std::sync::Arc<dyn crate::leftover_remove::LeftoverRemover>>,
     /// Tests only: name no log file at all, so `run_jobs`
     /// writes nothing and the run is said to be lost on
     /// Finished. Production never sets this.
@@ -159,7 +180,7 @@ impl RealRun {
         leftovers_on: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
-            factory,
+            factory: factory.clone(),
             log_path,
             apps,
             state: Mutex::new(RunState {
@@ -174,8 +195,22 @@ impl RealRun {
                 panicked: false,
                 finished_rows: Vec::new(),
                 leftovers: crate::finished_leftovers::FinishedLeftovers::empty(leftovers_on),
+                leftover_removing: false,
+                removal_generation: 0,
             }),
             leftovers_on,
+            search: Mutex::new(std::sync::Arc::new(
+                crate::leftover_search::RealLeftoverSearch,
+            )),
+            capture: Mutex::new(std::sync::Arc::new(
+                crate::leftover_capture::RealLeftoverCapture,
+            )),
+            remover: Mutex::new(match &factory {
+                Some(factory) => std::sync::Arc::new(
+                    crate::leftover_remove::RealLeftoverRemover::new(factory.clone()),
+                ),
+                None => std::sync::Arc::new(crate::leftover_remove::NoopLeftoverRemover),
+            }),
             pending: Mutex::new(VecDeque::new()),
             #[cfg(test)]
             no_log_file: AtomicBool::new(false),
@@ -188,12 +223,81 @@ impl RealRun {
         self.no_log_file.store(true, Ordering::SeqCst);
     }
 
+    /// Tests only: substitute a canned leftover search.
+    #[cfg(test)]
+    pub(crate) fn set_search_for_test(
+        &self,
+        search: std::sync::Arc<dyn crate::leftover_search::LeftoverSearchRun>,
+    ) {
+        *lock(&self.search) = search;
+    }
+
+    /// Tests only: substitute a recording leftover capture.
+    #[cfg(test)]
+    pub(crate) fn set_capture_for_test(
+        &self,
+        capture: std::sync::Arc<dyn crate::leftover_capture::LeftoverCapture>,
+    ) {
+        *lock(&self.capture) = capture;
+    }
+
+    /// Tests only: substitute a recording leftover remover.
+    #[cfg(test)]
+    pub(crate) fn set_remover_for_test(
+        &self,
+        remover: std::sync::Arc<dyn crate::leftover_remove::LeftoverRemover>,
+    ) {
+        *lock(&self.remover) = remover;
+    }
+
+    pub(super) fn leftovers_on(&self) -> bool {
+        self.leftovers_on
+    }
+
+    /// Search for the removed apps' leftovers and capture
+    /// them as shown, for the run thread after a run.
+    /// Without `Feature::Leftovers`, an empty list.
+    pub(super) fn search_leftovers(
+        &self,
+        targets: &[apps::leftovers::AppSnapshot],
+    ) -> crate::finished_leftovers::FinishedLeftovers {
+        if !self.leftovers_on {
+            return crate::finished_leftovers::FinishedLeftovers::empty(self.leftovers_on);
+        }
+        let all: Vec<apps::leftovers::AppSnapshot> = self
+            .apps
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .map(|apps| {
+                apps.all_live()
+                    .iter()
+                    .map(crate::leftover_search::light_snapshot)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (leftovers, unreadable) = lock(&self.search).run(targets, &all);
+        let mut list = crate::finished_leftovers::FinishedLeftovers::from_leftovers_with_keys(
+            &leftovers,
+            self.leftovers_on,
+            unreadable,
+            &crate::leftover_search::uninstall_keys_for(targets),
+        );
+        list.capture_all(lock(&self.capture).as_ref());
+        list
+    }
+
     pub fn has_factory(&self) -> bool {
         self.factory.is_some()
     }
 
     pub fn is_active(&self) -> bool {
         lock(&self.state).active
+    }
+
+    /// Tests only: whether a leftover removal is under way.
+    #[cfg(test)]
+    pub(crate) fn is_removing_for_test(&self) -> bool {
+        lock(&self.state).leftover_removing
     }
 
     /// Starts the reviewed list. Returns false, and does
@@ -220,6 +324,7 @@ impl RealRun {
             state.close_warned = false;
             state.panicked = false;
             state.finished_rows = Vec::new();
+            state.leftover_removing = false;
             state.leftovers =
                 crate::finished_leftovers::FinishedLeftovers::empty(self.leftovers_on);
             state.rows = items
@@ -393,13 +498,18 @@ impl RealRun {
                 run_jobs(&run, &weak, factory, controls, generation, jobs, window_id)
             }));
             match outcome {
-                Ok(ThreadOutcome::Completed { end, log_lost }) => send(
+                Ok(ThreadOutcome::Completed {
+                    end,
+                    log_lost,
+                    leftovers,
+                }) => send(
                     &run,
                     &weak,
                     Delivery::Finished {
                         generation,
                         end,
                         log_lost,
+                        leftovers,
                     },
                 ),
                 Err(_) => send(&run, &weak, Delivery::Panicked { generation }),
