@@ -21,7 +21,7 @@
 
 use crate::error::PlatformError;
 use crate::registry_apps::{
-    OwnedKey, RegistryHive, RegistryView, open_key, subkey_names, view_flags,
+    OwnedKey, RegistryHive, RegistryView, hive_root, open_key, subkey_names, view_flags,
 };
 use crate::registry_raw::value_names;
 use std::io::ErrorKind;
@@ -31,8 +31,8 @@ use windows::Win32::System::Com::{
     CoInitializeEx, CoUninitialize, IPersistFile, STGM_READ,
 };
 use windows::Win32::System::Registry::{
-    KEY_READ, REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_MULTI_SZ, REG_NONE, REG_QWORD, REG_SZ,
-    REG_VALUE_TYPE, RegQueryValueExW,
+    HKEY, KEY_READ, REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_LINK, REG_MULTI_SZ, REG_NONE,
+    REG_OPTION_OPEN_LINK, REG_QWORD, REG_SZ, REG_VALUE_TYPE, RegOpenKeyExW, RegQueryValueExW,
 };
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::core::{HRESULT, Interface, PCWSTR};
@@ -368,6 +368,72 @@ pub fn registry_key_exists(key: &RegistryKeyAddress) -> Lookup<()> {
         Lookup::Found(_) => Lookup::Found(()),
         Lookup::NotThere => Lookup::NotThere,
         Lookup::Unreadable(err) => Lookup::Unreadable(err),
+    }
+}
+
+/// Whether `key` itself is a symbolic link to another
+/// key. The key is opened with `REG_OPTION_OPEN_LINK`
+/// (8, `windows-0.62.2/src/Windows/Win32/System/Registry/mod.rs`
+/// and SDK `winnt.h` 10.0.26100.0) so the handle is the
+/// link, not its target, and the answer is whether the
+/// link's `SymbolicLinkValue` value (MS-RRP 3.1.1.11)
+/// has type `REG_LINK` (6, same files). A missing key
+/// is [`Lookup::NotThere`]; any other failure is
+/// unreadable, never a guess that it is not a link.
+pub fn registry_key_is_link(key: &RegistryKeyAddress) -> Lookup<bool> {
+    if key.subpath.trim().is_empty() {
+        return Lookup::Unreadable(PlatformError::new("open registry key", key.full_path()));
+    }
+    let (subpath, flags) = key.open_path();
+    let buffer = wide(&subpath);
+    let mut key_out: HKEY = HKEY::default();
+    // unsafe: RegOpenKeyExW writes through `key_out` on
+    // success. The `REG_OPTION_OPEN_LINK` option makes
+    // the handle the link itself, not its target.
+    let status = unsafe {
+        RegOpenKeyExW(
+            hive_root(key.hive),
+            windows::core::PCWSTR::from_raw(buffer.as_ptr()),
+            Some(REG_OPTION_OPEN_LINK.0),
+            KEY_READ | flags,
+            std::ptr::from_mut(&mut key_out),
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Lookup::NotThere;
+    }
+    if status.is_err() {
+        return Lookup::Unreadable(PlatformError::with_code(
+            "open registry key",
+            key.full_path(),
+            status.0,
+        ));
+    }
+    let open = OwnedKey(key_out);
+    let name_buffer = wide("SymbolicLinkValue");
+    let mut value_type: REG_VALUE_TYPE = REG_VALUE_TYPE(0);
+    let mut size: u32 = 0;
+    // unsafe: the first call sizes the buffer and reads
+    // the type only; no value pointer is passed, so
+    // nothing is written through it.
+    let status = unsafe {
+        RegQueryValueExW(
+            open.0,
+            windows::core::PCWSTR::from_raw(name_buffer.as_ptr()),
+            None,
+            Some(std::ptr::from_mut(&mut value_type)),
+            None,
+            Some(std::ptr::from_mut(&mut size)),
+        )
+    };
+    match status {
+        ERROR_FILE_NOT_FOUND => Lookup::Found(false),
+        _ if status.is_err() => Lookup::Unreadable(PlatformError::with_code(
+            "read registry key",
+            key.full_path(),
+            status.0,
+        )),
+        _ => Lookup::Found(value_type == REG_LINK),
     }
 }
 

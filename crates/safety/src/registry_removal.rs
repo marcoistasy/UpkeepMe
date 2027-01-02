@@ -10,10 +10,12 @@
 //! tree is deleted deepest first, one value or one empty
 //! key at a time, each key by parent handle and leaf name
 //! through the `platform` primitives, never as a whole
-//! tree. The deletion itself never opens a key to delete
-//! it, so a link is removed as a link. Every call, kept
-//! or removed, writes one operation-log record through
-//! the [`RemovalContext`].
+//! tree. A key that is a symbolic link, or that has one
+//! below it, is refused before any delete: reading or
+//! deleting through a link reaches its target, so a
+//! value or subkey of the link is the target's, not
+//! the link's. Every call, kept or removed, writes one
+//! operation-log record through the [`RemovalContext`].
 //!
 //! The allowlist mirrors what the searches list. Below
 //! one of step 5i's eight `Software` roots, a key, and
@@ -38,8 +40,8 @@ use std::path::Path;
 
 use platform::{
     Lookup, PlatformError, RegistryHive, RegistryKeyAddress, RegistryValue, RegistryView,
-    delete_registry_subkey, delete_registry_value, registry_subkeys, registry_value,
-    registry_value_names,
+    delete_registry_subkey, delete_registry_value, registry_key_is_link, registry_subkeys,
+    registry_value, registry_value_names,
 };
 
 use crate::op_log::LogAction;
@@ -78,6 +80,10 @@ pub enum RegistryRemovalRefusal {
     BackupMissing,
     /// The backup does not describe the item it claims to.
     BackupMismatch,
+    /// The item, or a key below it, is a symbolic link to
+    /// another key. Deleting its values or subkeys would
+    /// delete the target's, through the link.
+    SymbolicLink,
 }
 
 /// Why a registry removal did not happen, or stopped
@@ -250,11 +256,28 @@ fn remove_inner(backup: &RegistryBackup) -> Result<RegistryRemovalOutcome, Regis
     }
 }
 
+/// Refuse when `address` is a symbolic link. A missing
+/// key is not a refusal here: the caller's ordinary
+/// not-there handling keeps it. An unreadable link
+/// check is a platform error, never a guess that the
+/// key is not a link.
+fn refuse_link(address: &RegistryKeyAddress) -> Result<(), RegistryRemovalError> {
+    match registry_key_is_link(address) {
+        Lookup::Found(true) => Err(RegistryRemovalError::Refused {
+            target: address.full_path(),
+            reason: RegistryRemovalRefusal::SymbolicLink,
+        }),
+        Lookup::Found(false) | Lookup::NotThere => Ok(()),
+        Lookup::Unreadable(err) => Err(RegistryRemovalError::Platform(err)),
+    }
+}
+
 fn remove_value(
     address: &RegistryKeyAddress,
     name: &Option<String>,
     snapshot: &crate::registry_backup::RegistrySnapshot,
 ) -> Result<RegistryRemovalOutcome, RegistryRemovalError> {
+    refuse_link(address)?;
     let Some(section) = snapshot.sections.first() else {
         return Err(RegistryRemovalError::Refused {
             target: address.full_path(),
@@ -315,6 +338,12 @@ fn remove_key_tree(
             return Err(RegistryRemovalError::Platform(err));
         }
     };
+    // Every key in the tree, not only the top one: a
+    // link below it would be walked deepest first and
+    // its values deleted through it.
+    for (key_address, _) in &collected {
+        refuse_link(key_address)?;
+    }
     if !snapshots_match(snapshot, &collected) {
         return Err(RegistryRemovalError::Changed {
             target: address.full_path(),

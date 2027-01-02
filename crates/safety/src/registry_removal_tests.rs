@@ -16,7 +16,8 @@ use platform::{Lookup, RegistryHive, RegistryKeyAddress, RegistryView, TestRegis
 use crate::op_log::{LogAction, read_log};
 use crate::registry_backup::{backup_registry_key, backup_registry_value};
 use crate::registry_removal::{
-    RegistryItemKind, RegistryRemovalError, check_allowed, remove_registry_item,
+    RegistryItemKind, RegistryRemovalError, RegistryRemovalRefusal, check_allowed,
+    remove_registry_item,
 };
 use crate::removal::RemovalContext;
 use crate::test_support::{TempTree, fake_locations, no_exclusions};
@@ -620,4 +621,141 @@ fn malformed_addresses_are_refused() {
     ] {
         assert!(!key_ok(subpath), "{subpath:?} must be refused");
     }
+}
+
+#[test]
+fn removing_a_link_key_keeps_its_target() {
+    // A real symbolic link, at the same depth as a fixture
+    // key so the allowlist lets it through: reading the
+    // link reads the target, so a removal that deletes
+    // the link's values would delete the target's.
+    let target = TestRegistryKey::new("link-target");
+    target.set_text("KeepMe", "target value");
+    target.set_dword("Flag", 42);
+    let link = TestRegistryKey::link_to(&target, "direct");
+    assert!(
+        value_exists(&link.address(), Some("KeepMe")),
+        "the link must follow to its target"
+    );
+    assert_eq!(
+        platform::registry_key_is_link(&link.address()),
+        Lookup::Found(true),
+        "the link must be recognised as a link"
+    );
+    assert_eq!(
+        platform::registry_key_is_link(&target.address()),
+        Lookup::Found(false),
+        "the target must not be mistaken for a link"
+    );
+
+    let tree = TempTree::new();
+    let backup = backup_registry_key(&link.address(), &backups_dir(&tree)).expect("backup");
+    let ctx = context_with_log_in(&tree);
+    let result = remove_registry_item(&ctx, &backup);
+    assert!(
+        matches!(
+            result,
+            Err(RegistryRemovalError::Refused {
+                reason: RegistryRemovalRefusal::SymbolicLink,
+                ..
+            })
+        ),
+        "removing a link must be refused as a symbolic link: {result:?}"
+    );
+    assert!(exists(&target.address()), "the target key must stay");
+    assert!(
+        value_exists(&target.address(), Some("KeepMe")),
+        "the target's values must stay"
+    );
+    assert!(
+        value_exists(&target.address(), Some("Flag")),
+        "the target's values must stay"
+    );
+    assert!(exists(&link.address()), "the link itself must stay");
+    let read = read_records(&tree);
+    assert_eq!(read.records.len(), 1);
+    assert_eq!(read.records[0].action, LogAction::Skipped);
+}
+
+#[test]
+fn removing_a_tree_with_a_link_child_keeps_the_target() {
+    // The link is below the tree being removed, so the
+    // deepest-first walk reaches it first: deleting its
+    // values would delete the target's before the link
+    // itself is ever removed.
+    let target = TestRegistryKey::new("nested-link-target");
+    target.set_text("KeepMe", "target value");
+    let parent = TestRegistryKey::new("link-tree");
+    parent.set_text("Own", "parent value");
+    let link = parent.create_child_link("Linked", &target);
+    assert!(
+        value_exists(&link.address(), Some("KeepMe")),
+        "the link must follow to its target"
+    );
+
+    let tree = TempTree::new();
+    let backup = backup_registry_key(&parent.address(), &backups_dir(&tree)).expect("backup");
+    let ctx = context_with_log_in(&tree);
+    let result = remove_registry_item(&ctx, &backup);
+    assert!(
+        matches!(
+            result,
+            Err(RegistryRemovalError::Refused {
+                reason: RegistryRemovalRefusal::SymbolicLink,
+                ..
+            })
+        ),
+        "removing a tree with a link child must be refused as a symbolic link: {result:?}"
+    );
+    assert!(exists(&parent.address()), "the parent key must stay");
+    assert!(
+        value_exists(&parent.address(), Some("Own")),
+        "the parent's own values must stay"
+    );
+    assert!(exists(&target.address()), "the target key must stay");
+    assert!(
+        value_exists(&target.address(), Some("KeepMe")),
+        "the target's values must stay"
+    );
+    assert!(exists(&link.address()), "the link itself must stay");
+    let read = read_records(&tree);
+    assert_eq!(read.records.len(), 1);
+    assert_eq!(read.records[0].action, LogAction::Skipped);
+}
+
+#[test]
+fn removing_a_value_through_a_link_keeps_the_target() {
+    let target = TestRegistryKey::new("value-link-target");
+    target.set_text("KeepMe", "target value");
+    target.set_text("Other", "kept");
+    let link = TestRegistryKey::link_to(&target, "value");
+    assert!(
+        value_exists(&link.address(), Some("KeepMe")),
+        "the link must follow to its target"
+    );
+
+    let tree = TempTree::new();
+    let backup = backup_registry_value(&link.address(), Some("KeepMe"), &backups_dir(&tree))
+        .expect("backup");
+    let ctx = context_with_log_in(&tree);
+    let result = remove_registry_item(&ctx, &backup);
+    assert!(
+        matches!(
+            result,
+            Err(RegistryRemovalError::Refused {
+                reason: RegistryRemovalRefusal::SymbolicLink,
+                ..
+            })
+        ),
+        "removing a value through a link must be refused as a symbolic link: {result:?}"
+    );
+    assert!(
+        value_exists(&target.address(), Some("KeepMe")),
+        "the target's value must stay"
+    );
+    assert!(value_exists(&target.address(), Some("Other")));
+    assert!(exists(&link.address()), "the link itself must stay");
+    let read = read_records(&tree);
+    assert_eq!(read.records.len(), 1);
+    assert_eq!(read.records[0].action, LogAction::Skipped);
 }

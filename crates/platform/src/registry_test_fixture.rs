@@ -21,9 +21,9 @@ use crate::leftover_reads::RegistryKeyAddress;
 use crate::registry_apps::{RegistryHive, RegistryView};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_MULTI_SZ,
-    REG_NONE, REG_QWORD, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW,
-    RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_ALL_ACCESS, KEY_WRITE, REG_BINARY, REG_DWORD, REG_EXPAND_SZ,
+    REG_LINK, REG_MULTI_SZ, REG_NONE, REG_OPTION_CREATE_LINK, REG_QWORD, REG_SZ, REG_VALUE_TYPE,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegSetValueExW,
 };
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -150,6 +150,162 @@ impl TestRegistryKey {
         let subpath = format!(r"{}\{child}", self.subpath);
         create_only(&subpath);
         TestRegistryKey { subpath }
+    }
+
+    /// Create a symbolic-link subkey of this key pointing at
+    /// `target`, returning its own fixture. The link is a
+    /// real registry symbolic link, not a name only.
+    pub fn create_child_link(&self, leaf: &str, target: &TestRegistryKey) -> TestRegistryLink {
+        create_link(&format!(r"{}\{leaf}", self.subpath), &target.subpath)
+    }
+
+    /// Create a symbolic-link key under
+    /// `Software\UpkeepMe\Tests`, at the same depth as a
+    /// [`TestRegistryKey`], pointing at `target`.
+    pub fn link_to(target: &TestRegistryKey, label: &str) -> TestRegistryLink {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let subpath = format!(
+            r"Software\UpkeepMe\Tests\5n-link-{label}-{}-{stamp}-{n}",
+            std::process::id()
+        );
+        create_link(&subpath, &target.subpath)
+    }
+}
+
+/// A registry symbolic link a test created, deleted on
+/// drop. Only the link itself is deleted, by leaf name
+/// from its parent, so dropping it never follows the
+/// link to its target.
+pub struct TestRegistryLink {
+    subpath: String,
+}
+
+impl TestRegistryLink {
+    /// The subpath below `HKEY_CURRENT_USER`.
+    pub fn subpath(&self) -> &str {
+        &self.subpath
+    }
+
+    /// The address of the link, for the read-only reads.
+    /// Opening it follows the link to its target, as a
+    /// normal read does.
+    pub fn address(&self) -> RegistryKeyAddress {
+        RegistryKeyAddress {
+            hive: RegistryHive::CurrentUser,
+            view: RegistryView::View64,
+            subpath: self.subpath.clone(),
+        }
+    }
+}
+
+impl Drop for TestRegistryLink {
+    fn drop(&mut self) {
+        let Some((parent, leaf)) = self.subpath.rsplit_once('\\') else {
+            return;
+        };
+        let parent_buffer = wide(parent);
+        let mut parent_handle: HKEY = HKEY::default();
+        // unsafe: RegOpenKeyExW writes through `parent_handle`
+        // on success; the handle is closed below.
+        let status = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                windows::core::PCWSTR::from_raw(parent_buffer.as_ptr()),
+                None,
+                KEY_ALL_ACCESS,
+                std::ptr::from_mut(&mut parent_handle),
+            )
+        };
+        if status.is_err() {
+            return;
+        }
+        let leaf_buffer = wide(leaf);
+        // unsafe: RegDeleteKeyExW deletes only the named
+        // empty link key from its parent; it never opens
+        // the link, so the target is not touched.
+        unsafe {
+            let _ = RegDeleteKeyExW(
+                parent_handle,
+                windows::core::PCWSTR::from_raw(leaf_buffer.as_ptr()),
+                KEY_ALL_ACCESS.0,
+                None,
+            );
+            let _ = RegCloseKey(parent_handle);
+        }
+    }
+}
+
+/// Create a real symbolic link at `subpath` pointing at
+/// the test key `target_subpath`.
+///
+/// The link key is created with `REG_OPTION_CREATE_LINK`
+/// and its `SymbolicLinkValue` value is set with type
+/// `REG_LINK`, not null-terminated, holding the target's
+/// kernel-mode (native) path. `REG_OPTION_CREATE_LINK`
+/// (2), `REG_LINK` (6) and `REG_OPTION_OPEN_LINK` are in
+/// `windows-0.62.2/src/Windows/Win32/System/Registry/mod.rs`
+/// and in the Windows SDK `winnt.h` (10.0.26100.0);
+/// `RegCreateKeyExW` is in the SDK `winreg.h`
+/// (10.0.26100.0). The current user's SID string comes
+/// from `crate::store_packages::current_user_sid`, which
+/// reads the process token with `GetTokenInformation` and
+/// `TokenUser` and converts it with
+/// `ConvertSidToStringSidW` (both in
+/// `windows-0.62.2/src/Windows/Win32/Security/mod.rs`).
+/// The `\REGISTRY\USER\<SID>` prefix is the kernel-mode
+/// form of `HKEY_CURRENT_USER`; it is not in the
+/// windows crate or the SDK headers, so it is taken from
+/// MS-RRP 3.1.1.11, where `SymbolicLinkValue` holds the
+/// target's Object Name, and is proved by the safety
+/// tests following the link.
+fn create_link(subpath: &str, target_subpath: &str) -> TestRegistryLink {
+    let sid = crate::store_packages::current_user_sid().expect("current user SID for link test");
+    let native_target = format!(r"\REGISTRY\USER\{sid}\{target_subpath}");
+    let buffer = wide(subpath);
+    let mut handle: HKEY = HKEY::default();
+    // unsafe: RegCreateKeyExW writes through `handle` on
+    // success; the handle is closed below.
+    let status = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            windows::core::PCWSTR::from_raw(buffer.as_ptr()),
+            None,
+            windows::core::PCWSTR::null(),
+            REG_OPTION_CREATE_LINK,
+            KEY_WRITE,
+            None,
+            &mut handle,
+            None,
+        )
+    };
+    assert_eq!(status, ERROR_SUCCESS, "creating link key {subpath}");
+    let name_buffer = wide("SymbolicLinkValue");
+    // The REG_LINK data has no terminating zero unit.
+    let data: Vec<u8> = native_target
+        .encode_utf16()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect();
+    // unsafe: RegSetValueExW writes `data` through the
+    // pointer; `data` is a Vec kept alive for the call.
+    let status = unsafe {
+        RegSetValueExW(
+            handle,
+            windows::core::PCWSTR::from_raw(name_buffer.as_ptr()),
+            None,
+            REG_LINK,
+            Some(&data),
+        )
+    };
+    assert_eq!(status, ERROR_SUCCESS, "setting link target of {subpath}");
+    // unsafe: RegCloseKey closes the handle opened above.
+    unsafe {
+        let _ = RegCloseKey(handle);
+    }
+    TestRegistryLink {
+        subpath: subpath.to_owned(),
     }
 }
 

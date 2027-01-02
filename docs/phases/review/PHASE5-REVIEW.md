@@ -140,7 +140,7 @@
 
 ### Part 10: Try to break it
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -258,3 +258,9 @@
 - Questionable pre-ticked (`finished_leftovers.rs`: `pre_ticked` also allowed `Questionable`): failed `finished_leftovers::tests::pre_ticked_only_good_or_better_and_tickable`, `finished_leftovers::tests::demo_leftovers_keep_their_pre_ticks_and_ratings` and two `real_run_tests::finished` tests (app). Restored.
 - Problem (Leftovers off, test only): dropping the `!self.leftovers_on` guard in `real_run/finished.rs::remove_leftovers` failed no test — the enabled flag was tested, never a `Remove` command while off. Added `a_remove_command_with_leftovers_off_removes_nothing` (verified it fails with the guard dropped and passes restored; committed separately), then restored the guard.
 - No broken code left: `git status` shows only this results entry before its commit.
+
+### Part 10: Try to break it
+
+- The other nine cases (`Data`/`Common`, publisher equal to app name, reinstalled app, junction into Documents, backslash and unnamed values, unwritable `.reg` backup, 5,000 leftovers, and the two own cases) were done in commits `5609b20` to `1b658cd` and `0abf8dc`.
+- Case 6, a registry key that points to another key, is done with a real link: the platform test fixture builds one with `REG_OPTION_CREATE_LINK` and a `REG_LINK` `SymbolicLinkValue`, using the current user's SID from the token API. All three new tests first failed: removing the link, a tree with a link child, or a value through a link deleted the target's values.
+- Fixed by `platform::registry_key_is_link` (opened with `REG_OPTION_OPEN_LINK`) and a `SymbolicLink` refusal in `remove_key_tree` and `remove_value` before any delete. All three tests now pass: link, parent and target stay intact, with one `Skipped` log record. Full `.\scripts\ci.ps1` passed.
