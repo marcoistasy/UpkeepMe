@@ -103,6 +103,9 @@ use super::before::AppSnapshot;
 
 /// BCU's `KeyBlacklist` in `SoftwareRegKeyScanner`: subkey
 /// names that are stepped over when scanning, never entered.
+/// BCU's list, next to this port's, in the same order:
+/// "Microsoft", "Wow6432Node", "Windows", "Classes",
+/// "Clients", `KeynameRegisteredApps` ("RegisteredApplications").
 pub const KEY_BLACKLIST: &[&str] = &[
     "Microsoft",
     "Wow6432Node",

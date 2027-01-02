@@ -519,6 +519,74 @@ fn specific_uninstaller_in_windows_installer_is_not_listed() {
 }
 
 #[test]
+fn specific_uninstaller_in_windows_installer_is_not_listed_for_every_kind() {
+    let fs = FakeLeftoverFileSystem::new().entry(r"C:\Windows\Installer\un.exe", EntryKind::File);
+    for kind in [
+        UninstallerType::InnoSetup,
+        UninstallerType::Nsis,
+        UninstallerType::Msiexec,
+    ] {
+        let target = snapshot("{ONE}", None, Some(r"C:\Windows\Installer\un.exe"), kind);
+        assert!(
+            find_specific_uninstaller(&fs, &target, &[], WINDOWS)
+                .leftovers
+                .is_empty(),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn specific_uninstaller_in_a_shared_folder_is_not_listed() {
+    let path = r"C:\Program Files\Common Files\Acme\un.exe";
+    let fs = FakeLeftoverFileSystem::new().entry(path, EntryKind::File);
+    for kind in [
+        UninstallerType::InnoSetup,
+        UninstallerType::Nsis,
+        UninstallerType::Msiexec,
+        UninstallerType::InstallShield,
+    ] {
+        let target = snapshot("{ONE}", None, Some(path), kind);
+        assert!(
+            find_specific_uninstaller(&fs, &target, &[], WINDOWS)
+                .leftovers
+                .is_empty(),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn installshield_uninstaller_at_a_drive_root_is_not_listed() {
+    let fs = FakeLeftoverFileSystem::new().entry(r"C:\un.exe", EntryKind::File);
+    let target = snapshot(
+        "{ONE}",
+        None,
+        Some(r"C:\un.exe"),
+        UninstallerType::InstallShield,
+    );
+    assert!(
+        find_specific_uninstaller(&fs, &target, &[], WINDOWS)
+            .leftovers
+            .is_empty()
+    );
+}
+
+#[test]
+fn uninstaller_folder_in_a_shared_folder_is_not_listed() {
+    let fs = FakeLeftoverFileSystem::new()
+        .entry(r"C:\Program Files\Common Files\Acme", EntryKind::Directory);
+    let target = snapshot(
+        "{ONE}",
+        None,
+        Some(r"C:\Program Files\Common Files\Acme\unins000.exe"),
+        UninstallerType::InnoSetup,
+    );
+    let result = find_uninstaller_location(&fs, &target, &[], &pf(), WINDOWS);
+    assert!(result.leftovers.is_empty());
+}
+
+#[test]
 fn unknown_kind_and_unknown_uninstaller_path_list_nothing() {
     let fs = FakeLeftoverFileSystem::new().entry(r"C:\Apps\Acme\un.exe", EntryKind::File);
     let unknown_kind = snapshot(

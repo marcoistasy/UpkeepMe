@@ -40,7 +40,7 @@
 
 ### Part 3: Rules and tests, steps 5g to 5i
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -204,3 +204,11 @@
 - Problem (5f.1, test only): `junk_search_roots` duplicate-dropping was untested (only `find_drive_folders` dedup was). Added `junk_search_roots_drop_duplicate_roots_case_insensitively`.
 - Problem (5f.2, test only): no test for a folder under the Downloads directory, only for Windows. Added `a_folder_under_the_downloads_directory_is_skipped`.
 - No code defects found. The other 6 numbered rules (5d.1-2, 5d.4, 5e.1-2, 5f.3) each had a function and a test that fails if the rule is broken; all 10 are now covered. Full `.\scripts\ci.ps1` passed.
+
+### Part 3: steps 5g to 5i
+
+- Problem (5g.2, test only): `SpecificUninstaller` Installer/shared/drive-root bans were tested only for InstallShield, and `UninstallerLocation`'s shared-folder ban was untested. Added `specific_uninstaller_in_windows_installer_is_not_listed_for_every_kind`, `specific_uninstaller_in_a_shared_folder_is_not_listed`, `installshield_uninstaller_at_a_drive_root_is_not_listed`, and `uninstaller_folder_in_a_shared_folder_is_not_listed`.
+- Problem (5h.2, test only): the uninstaller shortcut test had the uninstaller inside the install folder, so the uninstaller match was masked. Added `a_shortcut_at_the_uninstaller_outside_the_install_folder_is_found` (verified it fails when that match is removed).
+- Problem (5h.3, test only): prefetch penalty was tested only against an exact name, not a prefix sibling. Added `a_prefetch_name_only_a_sibling_executable_uses_gets_no_penalty`.
+- Problem (5i.1, test and documentation only): no test that `RegisteredApplications` children are skipped, and the blacklist was not shown next to BCU's. Added `a_key_under_registered_applications_is_not_reached` and `key_blacklist_is_bcu_s_list_in_order`; the comment above `KEY_BLACKLIST` now shows BCU's list next to ours (identical, in the same order).
+- No code defects found. The other 7 numbered rules (5g.1, 5g.3, 5h.1, 5h.4, 5i.2, 5i.3, 5i.4) each had a function and a test that fails if the rule is broken; all 11 are now covered. Full `.\scripts\ci.ps1` passed.

@@ -4,7 +4,7 @@
 
 use crate::fakes::FakeRegistrySearchSource;
 use crate::leftovers::AppSnapshot;
-use crate::leftovers::registry::{find_software_registry_keys, software_roots};
+use crate::leftovers::registry::{KEY_BLACKLIST, find_software_registry_keys, software_roots};
 use crate::{RegistryKeyPath, RegistryValue, RegistryValueData, RegistryValueType};
 use upkeepme_core::app::{App, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView};
 use upkeepme_core::leftovers::{ConfidenceReason, LeftoverKind};
@@ -143,6 +143,33 @@ fn a_name_that_does_not_match_is_not_found() {
     let result = search(source, &target(), &[], true);
     assert!(result.leftovers.is_empty(), "{:?}", result.leftovers);
     assert!(result.problems.is_empty());
+}
+
+#[test]
+fn key_blacklist_is_bcu_s_list_in_order() {
+    assert_eq!(
+        KEY_BLACKLIST,
+        &[
+            "Microsoft",
+            "Wow6432Node",
+            "Windows",
+            "Classes",
+            "Clients",
+            "RegisteredApplications",
+        ]
+    );
+}
+
+#[test]
+fn a_key_under_registered_applications_is_not_reached() {
+    let source = FakeRegistrySearchSource::new()
+        .with_subkeys(&kp(LM, r"SOFTWARE"), vec!["RegisteredApplications"])
+        .with_subkeys(
+            &kp(LM, r"SOFTWARE\RegisteredApplications"),
+            vec!["Acme Editor"],
+        );
+    let result = search(source, &target(), &[], true);
+    assert!(result.leftovers.is_empty(), "{:?}", result.leftovers);
 }
 
 #[test]

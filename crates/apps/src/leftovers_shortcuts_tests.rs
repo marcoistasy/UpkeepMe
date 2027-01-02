@@ -130,6 +130,26 @@ fn a_shortcut_at_the_uninstaller_is_found() {
 }
 
 #[test]
+fn a_shortcut_at_the_uninstaller_outside_the_install_folder_is_found() {
+    // The uninstaller is not in the install folder, so only
+    // the uninstaller-file match can list this shortcut.
+    let lnk = format!(r"{PROGRAMS}\Acme.lnk");
+    let fs = FakeLeftoverFileSystem::new().children(PROGRAMS, vec![file("Acme.lnk", &lnk)]);
+    let shortcuts = FakeShortcutSource::new().target(&lnk, r"C:\Tools\Acme\unins000.exe");
+    let target = snapshot(
+        "{ONE}",
+        Some(r"C:\Apps\Acme"),
+        Some(r"C:\Tools\Acme\unins000.exe"),
+    );
+    let result = find_shortcuts(&fs, &shortcuts, &[programs_root()], &target, &[], WINDOWS);
+    assert_eq!(locations(&result), vec![lnk.as_str()]);
+    assert_eq!(
+        result.leftovers[0].reasons,
+        vec![ConfidenceReason::ExplicitConnection]
+    );
+}
+
+#[test]
 fn a_shortcut_into_a_subfolder_of_the_install_folder_is_found() {
     let lnk = format!(r"{PROGRAMS}\Acme.lnk");
     let fs = FakeLeftoverFileSystem::new().children(PROGRAMS, vec![file("Acme.lnk", &lnk)]);

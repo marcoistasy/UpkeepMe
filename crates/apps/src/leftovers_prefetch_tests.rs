@@ -112,6 +112,24 @@ fn a_program_name_another_app_also_uses_gets_the_penalty() {
 }
 
 #[test]
+fn a_prefetch_name_only_a_sibling_executable_uses_gets_no_penalty() {
+    // Prefetch matching is by exact file name, not by
+    // prefix: `AcmeHelper.exe` is not `Acme.exe`.
+    let fs = FakeLeftoverFileSystem::new().children(PREFETCH, vec![file("ACME.EXE-12345678.pf")]);
+    let others = vec![snapshot("{TWO}", Some(&["AcmeHelper.exe"]))];
+    let result = find_prefetch(
+        &fs,
+        PREFETCH,
+        &snapshot("{ONE}", Some(&["Acme.exe"])),
+        &others,
+    );
+    assert_eq!(
+        result.leftovers[0].reasons,
+        vec![ConfidenceReason::ExplicitConnection]
+    );
+}
+
+#[test]
 fn a_program_name_only_this_app_uses_gets_no_penalty() {
     let fs = FakeLeftoverFileSystem::new().children(PREFETCH, vec![file("ACME.EXE-12345678.pf")]);
     let others = vec![snapshot("{TWO}", Some(&["Zed.exe"]))];
