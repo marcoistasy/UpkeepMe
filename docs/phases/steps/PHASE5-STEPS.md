@@ -34,7 +34,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 5i | Settings that the app left in the registry are found. | Done |
 | 5j | The app's uninstall records and Windows' lists of known apps are checked. | Done |
 | 5k | Firewall rules and Windows' diagnostic entries for the app are found. | Done |
-| 5l | Everything found becomes one list without doubles, and one failed search does not stop the others. | To Do |
+| 5l | Everything found becomes one list without doubles, and one failed search does not stop the others. | Done |
 | 5m | Only leftovers that provably belong to no other app can be ticked. | To Do |
 | 5n | Before a registry item is removed, it is saved to a file that can restore it. | To Do |
 | 5o | One registry key or value can be removed, and only after its backup. | To Do |
@@ -252,7 +252,7 @@ Checked: Yes
 
 ## Step 5l: One list
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** Everything found becomes one list without doubles, and one failed search does not stop the others.
 

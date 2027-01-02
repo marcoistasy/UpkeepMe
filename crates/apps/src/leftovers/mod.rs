@@ -26,6 +26,8 @@ pub mod folders;
 pub mod heap_leak;
 pub mod install;
 pub mod installer_folders;
+pub mod manager;
+pub mod manager_searches;
 pub mod prefetch;
 pub mod registered_applications;
 pub mod registry;
@@ -53,6 +55,11 @@ pub use install::{
     find_uninstaller_location,
 };
 pub use installer_folders::{InstallerFoldersSearchResult, find_installer_folders};
+pub use manager::{
+    CleanupRules, LeftoverProgress, LeftoverRunResult, LeftoverSearch, ProgressSink, SearchOutcome,
+    cleanup_rules_for, find_leftovers, merge_leftovers,
+};
+pub use manager_searches::{LeftoverSearchInputs, standard_searches};
 pub use prefetch::{PrefetchSearchResult, find_prefetch};
 pub use registered_applications::{
     RegisteredApplicationsSearchResult, find_registered_applications,
