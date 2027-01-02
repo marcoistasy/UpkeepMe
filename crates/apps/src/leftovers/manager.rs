@@ -161,6 +161,7 @@ pub fn merge_leftovers(input: &[Leftover], rules: &CleanupRules) -> Vec<Leftover
                     entry.unnamed_scores.push(leftover.unnamed_score);
                 }
                 entry.tickable &= leftover.tickable;
+                entry.orphan |= leftover.orphan;
                 // One copy refused is enough: keep its reason
                 // so the merged item can show why it cannot
                 // be ticked.
@@ -181,6 +182,7 @@ pub fn merge_leftovers(input: &[Leftover], rules: &CleanupRules) -> Vec<Leftover
                     Vec::new()
                 },
                 tickable: leftover.tickable,
+                orphan: leftover.orphan,
                 untickable_reason: leftover.untickable_reason.clone(),
             }),
         }
@@ -194,6 +196,7 @@ pub fn merge_leftovers(input: &[Leftover], rules: &CleanupRules) -> Vec<Leftover
             let mut leftover = Leftover::new(entry.kind, entry.location, entry.app_id, reasons);
             leftover.set_unnamed_score(entry.unnamed_scores.into_iter().sum());
             leftover.set_tickable(entry.tickable);
+            leftover.orphan = entry.orphan;
             if let Some(reason) = entry.untickable_reason {
                 leftover.mark_untickable(reason);
             }
@@ -222,6 +225,7 @@ struct Merged {
     reasons: Vec<ConfidenceReason>,
     unnamed_scores: Vec<i32>,
     tickable: bool,
+    orphan: bool,
     untickable_reason: Option<String>,
 }
 

@@ -45,6 +45,9 @@ pub struct FinishedLeftover {
     /// `tickable` from the found item, and `false` when the
     /// list was unreadable.
     pub tickable: bool,
+    /// A Program Files orphan (step 5s): never ticked
+    /// beforehand, whatever its rating.
+    pub orphan: bool,
     pub selected: bool,
     pub expanded: bool,
     /// Confidence `Bad`: hidden until "Show uncertain items".
@@ -138,6 +141,7 @@ impl From<&Leftover> for FinishedLeftover {
                 .collect(),
             size_bytes: None,
             tickable: leftover.tickable,
+            orphan: leftover.orphan,
             selected: false,
             expanded: false,
             uncertain: level == ConfidenceLevel::Bad,
@@ -152,7 +156,10 @@ impl From<&Leftover> for FinishedLeftover {
         {
             item.reasons.push(reason.clone());
         }
-        item.selected = Self::pre_ticked(level, item.tickable);
+        // Orphans are never ticked beforehand (step 5s),
+        // however good their rating: the user asks for
+        // this search and chooses each folder by hand.
+        item.selected = !item.orphan && Self::pre_ticked(level, item.tickable);
         item
     }
 }
@@ -186,6 +193,7 @@ impl From<&DemoLeftover> for FinishedLeftover {
             reasons: vec![demo.reason.clone()],
             size_bytes: demo.size_bytes,
             tickable,
+            orphan: false,
             selected: FinishedLeftover::pre_ticked(level, tickable),
             expanded: false,
             uncertain: level == ConfidenceLevel::Bad,
@@ -384,6 +392,8 @@ impl FinishedLeftovers {
     pub fn note(&self) -> String {
         if self.unreadable {
             "Some of this list could not be read, so it is unknown. Every item is shown without a tick box.".to_owned()
+        } else if self.items.iter().any(|item| item.orphan) {
+            "Nothing here is removed until you choose. The rating shows how sure UpkeepMe is that an orphan folder belongs to no installed app.".to_owned()
         } else {
             "Nothing here is removed until you choose. The rating shows how sure UpkeepMe is that an item belongs to a removed app.".to_owned()
         }
@@ -481,6 +491,22 @@ mod tests {
         assert_eq!(list.selected_count(), 2);
         assert_eq!(list.remove_label(), "Move 2 items to the Recycle Bin");
         assert!(list.remove_enabled());
+    }
+
+    #[test]
+    fn orphans_are_never_ticked_beforehand() {
+        let mut orphan = rated(r"C:\Program Files\EmptyApp", 5);
+        orphan.orphan = true;
+        let list = FinishedLeftovers::from_leftovers(&[orphan], true, false);
+        assert!(list.items[0].orphan);
+        assert!(list.items[0].tickable, "the user may tick it by hand");
+        assert!(
+            !list.items[0].selected,
+            "an orphan is never ticked beforehand, however good"
+        );
+        assert_eq!(list.selected_count(), 0);
+        assert!(!list.remove_enabled());
+        assert!(list.note().contains("orphan folder"));
     }
 
     #[test]

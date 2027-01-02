@@ -235,6 +235,13 @@ pub struct Leftover {
     /// when an item cannot be proved to belong to no
     /// other app.
     pub tickable: bool,
+    /// Whether this item is a Program Files orphan (step
+    /// 5s): a folder that belongs to no installed app,
+    /// found by a search the user asked for, not by a
+    /// removed app's leftover searches. Orphans use the
+    /// same list as leftovers, but are never ticked
+    /// beforehand, whatever their rating.
+    pub orphan: bool,
     /// Why an item that cannot be ticked was refused, in
     /// plain words, or `None` when it may be ticked or
     /// when the refusal had no reason to show. A folder
@@ -260,6 +267,7 @@ impl Leftover {
             reasons: Vec::new(),
             unnamed_score: 0,
             tickable: true,
+            orphan: false,
             untickable_reason: None,
         };
         for reason in reasons {

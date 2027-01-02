@@ -109,6 +109,8 @@ mod leftovers_installer_folders_tests;
 #[cfg(test)]
 mod leftovers_manager_tests;
 #[cfg(test)]
+mod leftovers_orphans_tests;
+#[cfg(test)]
 mod leftovers_ownership_tests;
 #[cfg(test)]
 mod leftovers_prefetch_tests;
