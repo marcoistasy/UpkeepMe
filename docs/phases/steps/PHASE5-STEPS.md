@@ -25,7 +25,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 |---|---|---|
 | 5a | Each leftover gets a rating, such as "Very good", with reasons in plain words. | Done |
 | 5b | UpkeepMe can tell whether a folder name belongs to an app. | Done |
-| 5c | A folder that may belong to another app gets a lower rating. | To Do |
+| 5c | A folder that may belong to another app gets a lower rating. | Done |
 | 5d | UpkeepMe notes what belongs to an app while the app is still there to ask. | To Do |
 | 5e | Leftover searches can be tested without touching the PC. | To Do |
 | 5f | Folders in AppData, ProgramData and Program Files that match an app's name are found. | To Do |
@@ -86,7 +86,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 ## Step 5c: Other apps with a similar name
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** A folder that may belong to another app gets a lower rating.
 

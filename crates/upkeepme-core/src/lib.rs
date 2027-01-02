@@ -20,3 +20,6 @@ mod name_match_tests;
 pub mod sift4;
 #[cfg(test)]
 mod sift4_tests;
+pub mod similar_names;
+#[cfg(test)]
+mod similar_names_tests;
