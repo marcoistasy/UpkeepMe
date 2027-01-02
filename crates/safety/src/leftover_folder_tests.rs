@@ -378,6 +378,33 @@ fn a_protected_path_refuses_through_check_path() {
 }
 
 #[test]
+fn a_junction_into_documents_is_refused_and_its_target_survives() {
+    // A junction at the leftover's place, pointing into a
+    // Documents folder: the gate refuses the link itself
+    // and never treats the target as the leftover.
+    let fx = Fixture::make();
+    let documents = fx.dir(r"Users\tester\Documents");
+    fx.file(r"Users\tester\Documents\keep.txt", "keep");
+    let link = fx.path(r"Apps\Acme");
+    if !crate::test_support::make_junction(&link, &documents) {
+        eprintln!("SKIPPED: mklink refused junction creation");
+        return;
+    }
+    let result = check(&fx, &link, None, &FakeInventory::new());
+    crate::test_support::remove_junction(&link);
+    assert_eq!(
+        result,
+        Err(LeftoverFolderRefusal::IsLink { path: link }),
+        "a junction into Documents must be refused as a link"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fx.path(r"Users\tester\Documents\keep.txt"))
+            .expect("Documents target survives"),
+        "keep"
+    );
+}
+
+#[test]
 fn a_missing_folder_refuses() {
     let fx = Fixture::make();
     let path = fx.path(r"Apps\Acme\Missing");

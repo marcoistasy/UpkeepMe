@@ -723,6 +723,33 @@ fn junk_search_roots_follow_the_reference_order() {
 }
 
 #[test]
+fn a_junction_into_documents_is_neither_rated_nor_entered() {
+    // A link named for the app, pointing into Documents,
+    // with a matching folder below it: the link itself is
+    // not a leftover and its target is never visited.
+    let fs = root(
+        FakeLeftoverFileSystem::new()
+            .children(
+                r"C:\AppData",
+                vec![link("Acme Editor", r"C:\AppData\Acme Editor")],
+            )
+            .children(
+                r"C:\AppData\Acme Editor",
+                vec![dir("Acme Editor", r"C:\AppData\Acme Editor\Acme Editor")],
+            ),
+        r"C:\AppData",
+    );
+    let target = app("{ONE}", "Acme Editor", "Acme Inc", None);
+    let result = search(fs, &[r"C:\AppData"], &target, &[], no_exclusions());
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    assert!(
+        result.leftovers.is_empty(),
+        "a junction is neither rated nor entered: {:?}",
+        result.leftovers
+    );
+}
+
+#[test]
 fn an_app_named_data_and_a_folder_named_common_find_nothing() {
     // `Data` has 4 characters, so it never matches a folder
     // name; `Common` is a blacklisted folder name, so it is
