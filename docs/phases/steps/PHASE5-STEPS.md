@@ -23,7 +23,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 | Step | Functionality added | Status |
 |---|---|---|
-| 5a | Each leftover gets a rating, such as "Very good", with reasons in plain words. | To Do |
+| 5a | Each leftover gets a rating, such as "Very good", with reasons in plain words. | Done |
 | 5b | UpkeepMe can tell whether a folder name belongs to an app. | To Do |
 | 5c | A folder that may belong to another app gets a lower rating. | To Do |
 | 5d | UpkeepMe notes what belongs to an app while the app is still there to ask. | To Do |
@@ -49,7 +49,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 ## Step 5a: Scores and ratings
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** Each leftover gets a rating, such as "Very good", with reasons in plain words.
 
