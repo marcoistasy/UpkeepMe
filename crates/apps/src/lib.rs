@@ -23,6 +23,7 @@ pub mod directory;
 mod directory_roots;
 pub mod engine;
 pub mod features_source;
+pub mod leftovers;
 pub mod registry_source;
 pub mod scoop_source;
 pub mod steam_source;
@@ -78,6 +79,9 @@ pub(crate) mod fakes;
 mod features_tests;
 #[cfg(test)]
 mod ids_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod leftovers_tests;
 #[cfg(test)]
 mod real_tests;
 #[cfg(test)]
