@@ -92,7 +92,7 @@
 
 ### Part 7: Rules and tests, steps 5s to 5t
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -235,3 +235,9 @@
 - Problem (5q.2, test only): `SafetyLeftoverDoor`'s own entry-gone re-check and machine-only guard had no test (the `serve` tests use a fake door). Extracted the entry-gone decision unchanged into `check_entry_gone` and added `a_not_found_entry_is_gone`, `a_present_entry_with_a_name_and_a_command_is_still_present`, `an_entry_with_no_name_or_no_command_counts_as_gone` and `a_current_user_registry_request_is_refused_before_any_read` (verified the first two fail when the condition is flipped).
 - Problem (5q.1, test only): extra-field rejection was tested for a folder request only, not a registry one. Added a `registry_good` extra-field case to `leftover_messages_round_trip_and_wrong_messages_are_refused`.
 - No code defects found. The other 11 numbered rules (5p.1-2, 5p.4-5, 5q.3-4, 5r.1-5) each had a function and a test that fails if the rule is broken; all 14 are now covered. Full `.\scripts\ci.ps1` passed.
+
+### Part 7: steps 5s to 5t
+
+- Problem (5s.1, test only): executable detection was tested only for `.exe` and `.txt`, so a library extension could be dropped unnoticed. Added `a_folder_with_only_a_library_is_listed_with_executables_present` (verified it fails when `DLL` is removed from the list).
+- Problem (5s.1, test only): nothing named the "starts only when the user asks" rule; the 19-search count only implied it. Added `the_orphan_search_is_not_one_of_the_standard_searches` (verified it fails when a standard search is renamed to an orphan search).
+- No code defects found. The other 5 numbered rules (5s.2-3, 5t.1-3) each had a function and a test that fails if the rule is broken; all 6 are now covered, and no 5t case needed a code fix. Full `.\scripts\ci.ps1` passed.

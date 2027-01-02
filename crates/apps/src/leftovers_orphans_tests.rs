@@ -3,11 +3,13 @@
 //! folders, files, links and unreadable places are what
 //! the test put in, so no real folder is read.
 
-use crate::fakes::FakeLeftoverFileSystem;
+use crate::fakes::{FakeLeftoverFileSystem, FakeRegistrySearchSource, FakeShortcutSource};
 use crate::leftovers::folders::DriveFolderExclusions;
 use crate::leftovers::manager::{CleanupRules, merge_leftovers};
 use crate::leftovers::orphans::{OrphanSearchResult, find_program_files_orphans};
+use crate::leftovers::{LeftoverSearchInputs, standard_searches};
 use crate::{DirectoryEntry, EntryKind};
+use std::sync::Arc;
 use upkeepme_core::app::{App, KnownOrUnknown, RegistryHive, RegistryKeyRef, RegistryView};
 use upkeepme_core::leftovers::{ConfidenceLevel, ConfidenceReason, LeftoverKind};
 
@@ -133,6 +135,65 @@ fn a_folder_with_a_program_is_listed_with_executables_present() {
     );
     assert_eq!(leftover.raw_score(), -2);
     assert_eq!(leftover.confidence(), ConfidenceLevel::Bad);
+}
+
+#[test]
+fn a_folder_with_only_a_library_is_listed_with_executables_present() {
+    // A library file, not just a program, counts as an
+    // executable (BCU's library types), case-insensitively.
+    let fs = FakeLeftoverFileSystem::new()
+        .entry(ROOT, EntryKind::Directory)
+        .children(ROOT, vec![dir("LibApp", r"C:\Program Files\LibApp")])
+        .children(
+            r"C:\Program Files\LibApp",
+            vec![
+                file("tool.DLL", r"C:\Program Files\LibApp\tool.DLL"),
+                file("readme.txt", r"C:\Program Files\LibApp\readme.txt"),
+            ],
+        );
+    let result = search(fs, &[], no_exclusions());
+    assert_eq!(locations(&result), vec![r"C:\Program Files\LibApp"]);
+    assert_eq!(
+        result.leftovers[0].reasons,
+        vec![
+            ConfidenceReason::ExecutablesArePresent,
+            ConfidenceReason::FolderHasNoSubdirectories
+        ]
+    );
+}
+
+#[test]
+fn the_orphan_search_is_not_one_of_the_standard_searches() {
+    // The orphan search starts only when the user asks for
+    // it, so it is never built into the per-target searches.
+    let inputs = LeftoverSearchInputs {
+        fs: Arc::new(FakeLeftoverFileSystem::new()),
+        registry: Arc::new(FakeRegistrySearchSource::new()),
+        shortcuts: Arc::new(FakeShortcutSource::new()),
+        drive_roots: Vec::new(),
+        drive_exclusions: Default::default(),
+        program_files: Vec::new(),
+        windows_directory: None,
+        prefetch_dir: None,
+        wer_archives: Vec::new(),
+        shortcut_roots: Vec::new(),
+        include_32_bit: false,
+        current_user_sid: None,
+        env_lookup: Arc::new(|_: &str| None),
+        user_assist_known_folders: Vec::new(),
+    };
+    let searches = standard_searches(&inputs);
+    assert!(!searches.is_empty(), "the standard searches still exist");
+    assert!(
+        searches
+            .iter()
+            .all(|search| !search.name.to_lowercase().contains("orphan")),
+        "no standard search is the orphan search: {:?}",
+        searches
+            .iter()
+            .map(|search| search.name)
+            .collect::<Vec<_>>()
+    );
 }
 
 #[test]
