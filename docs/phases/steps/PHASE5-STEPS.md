@@ -273,6 +273,8 @@ Checked: Yes
 
 **Status:** Done
 
+Checked: Yes
+
 **Functionality added:** Only leftovers that provably belong to no other app can be ticked.
 
 **Risk:** High
