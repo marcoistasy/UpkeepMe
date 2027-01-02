@@ -278,6 +278,14 @@ fn sorting_puts_report_crash_and_uninstaller_names_behind_the_app() {
 }
 
 #[test]
+fn the_executable_limit_is_five_seconds() {
+    assert_eq!(
+        crate::leftovers::before::EXECUTABLE_LIMIT,
+        Duration::from_secs(5)
+    );
+}
+
+#[test]
 fn a_slow_folder_times_out_as_unknown_with_a_short_limit() {
     let app = app_with("Slow", Some("F"), None);
     let files = FakeExecutableFiles::new().slow("F", vec!["Slow.exe"], Duration::from_millis(600));

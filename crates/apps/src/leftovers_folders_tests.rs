@@ -537,6 +537,40 @@ fn a_folder_under_the_windows_directory_is_skipped() {
 }
 
 #[test]
+fn a_folder_under_the_downloads_directory_is_skipped() {
+    let fs = root(
+        FakeLeftoverFileSystem::new().children(
+            r"C:\Users\Sam\Downloads",
+            vec![dir("Acme Editor", r"C:\Users\Sam\Downloads\Acme Editor")],
+        ),
+        r"C:\Users\Sam\Downloads",
+    );
+    let target = app("{ONE}", "Acme Editor", "Acme Inc", None);
+    let exclusions = DriveFolderExclusions {
+        downloads_directory: Some(r"C:\Users\Sam\Downloads".to_owned()),
+        ..DriveFolderExclusions::default()
+    };
+    let result = search(fs, &[r"C:\Users\Sam\Downloads"], &target, &[], exclusions);
+    assert!(result.leftovers.is_empty());
+}
+
+#[test]
+fn junk_search_roots_drop_duplicate_roots_case_insensitively() {
+    let env = |name: &str| match name {
+        "APPDATA" => Some(r"c:\users\sam\appdata\roaming".to_owned()),
+        _ => None,
+    };
+    let roots = junk_search_roots(
+        &env,
+        &FakeLeftoverFileSystem::new(),
+        Some(r"C:\Users\Sam\AppData\Roaming"),
+        None,
+        &[],
+    );
+    assert_eq!(roots, vec![r"C:\Users\Sam\AppData\Roaming".to_owned()]);
+}
+
+#[test]
 fn a_known_folder_is_not_listed_but_its_children_still_are() {
     let fs = root(
         FakeLeftoverFileSystem::new()

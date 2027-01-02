@@ -27,7 +27,7 @@
 
 ### Part 2: Rules and tests, steps 5d to 5f
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -196,3 +196,11 @@
 - Problem (5b.1, test only): no test that a publisher occurring twice in the product name is trimmed every time. Added `a_publisher_occurring_twice_is_trimmed_every_time`.
 - Problem (5b.2, test only): no test for `generate_confidence` at level over 0 with no parent path. Added `a_level_over_zero_with_no_parent_path_adds_neither_parent_record`.
 - No code defects found. The other 7 numbered rules (5a.1-4, 5b.3, 5c.1-2) each had a function and a test that fails if the rule is broken; all 9 are now covered. Full `.\scripts\ci.ps1` passed.
+
+### Part 2: steps 5d to 5f
+
+- Problem (5d.3, test only): the timeout mechanism was tested with a short limit, but nothing pinned `EXECUTABLE_LIMIT` to 5 seconds. Added `the_executable_limit_is_five_seconds`.
+- Problem (5e.3, test only): the real shortcut adapter was tested only for not-there; the platform reader covered unreadable, not the adapter. Added `the_real_shortcut_source_answers_unreadable_for_a_plain_file`.
+- Problem (5f.1, test only): `junk_search_roots` duplicate-dropping was untested (only `find_drive_folders` dedup was). Added `junk_search_roots_drop_duplicate_roots_case_insensitively`.
+- Problem (5f.2, test only): no test for a folder under the Downloads directory, only for Windows. Added `a_folder_under_the_downloads_directory_is_skipped`.
+- No code defects found. The other 6 numbered rules (5d.1-2, 5d.4, 5e.1-2, 5f.3) each had a function and a test that fails if the rule is broken; all 10 are now covered. Full `.\scripts\ci.ps1` passed.

@@ -106,6 +106,16 @@ fn the_real_shortcut_source_answers_not_there_for_a_missing_link() {
 }
 
 #[test]
+fn the_real_shortcut_source_answers_unreadable_for_a_plain_file() {
+    let tree = TempTree::new();
+    let plain = tree.file(r"Acme\plain.lnk", "not a shell link");
+    assert!(matches!(
+        PlatformShortcutSource.resolve(&plain),
+        ReadOutcome::Unreadable { .. }
+    ));
+}
+
+#[test]
 fn the_real_registry_source_answers_not_there_for_a_missing_key() {
     let source = PlatformRegistrySearchSource;
     let key = RegistryKeyPath {
