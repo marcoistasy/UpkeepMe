@@ -38,7 +38,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 5m | Only leftovers that provably belong to no other app can be ticked. | Done |
 | 5n | Before a registry item is removed, it is saved to a file that can restore it. | Done |
 | 5o | One registry key or value can be removed, and only after its backup. | Done |
-| 5p | The leftovers that the user ticked are removed in a second, separate step. | To Do |
+| 5p | The leftovers that the user ticked are removed in a second, separate step. | Done |
 | 5q | Leftovers in Program Files and in the machine's registry can be removed through the helper. | To Do |
 | 5r | After a run, the user sees what was left behind, with reasons, and chooses. | To Do |
 | 5s | Old folders in Program Files that belong to no installed app are found. | To Do |
@@ -333,7 +333,7 @@ Checked: Yes
 
 ## Step 5p: Removing leftovers
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** The leftovers that the user ticked are removed in a second, separate step.
 

@@ -14,6 +14,7 @@ pub mod exclusions_env;
 pub mod exclusions_text;
 pub mod export_file;
 pub mod leftover_folder;
+pub mod leftover_removal;
 pub mod lexical;
 pub mod lists;
 pub mod locations;
@@ -46,6 +47,9 @@ mod export_file_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod leftover_folder_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod leftover_removal_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod one_door_tests;
@@ -90,6 +94,9 @@ pub use exclusions::ExclusionState;
 pub use exclusions::{DEFAULT_EXCLUSION_SOURCES, default_exclusion_patterns};
 pub use export_file::{ExportError, write_export_file};
 pub use leftover_folder::{LeftoverFolderRefusal, check_leftover_folder};
+pub use leftover_removal::{
+    LeftoverItemOutcome, LeftoverRemovalReport, LeftoverRequest, remove_leftovers,
+};
 pub use lists::{
     CLEAN_PROTECTED_PATH_SEGMENTS, EXACT_PROTECTED_PATH_SOURCES, PROTECTED_PATH_SEGMENTS,
     PROTECTED_PATH_SOURCES,

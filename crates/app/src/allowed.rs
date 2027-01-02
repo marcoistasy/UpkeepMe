@@ -6,6 +6,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feature {
     Uninstall,
+    Leftovers,
 }
 
 impl Feature {
@@ -13,11 +14,12 @@ impl Feature {
     pub fn name(self) -> &'static str {
         match self {
             Self::Uninstall => "uninstall",
+            Self::Leftovers => "leftovers",
         }
     }
 
     /// Every feature, for looking names up.
-    pub const ALL: &[Self] = &[Self::Uninstall];
+    pub const ALL: &[Self] = &[Self::Uninstall, Self::Leftovers];
 
     /// The feature with this name, or `None` for an unknown name.
     pub fn from_name(name: &str) -> Option<Self> {
@@ -55,7 +57,9 @@ pub fn parse_try(args: &[String], demo: bool) -> Result<Vec<Feature>, String> {
             return Err("--try needs a feature name, such as --try uninstall.".to_owned());
         };
         let Some(feature) = Feature::from_name(name) else {
-            return Err(format!("\"{name}\" is not a feature. Use uninstall."));
+            return Err(format!(
+                "\"{name}\" is not a feature. Use uninstall or leftovers."
+            ));
         };
         if !tried.contains(&feature) {
             tried.push(feature);
@@ -75,10 +79,15 @@ pub fn is_on(feature: Feature, tried: &[Feature]) -> bool {
 /// `--try` is marked, so a testing start never looks like the
 /// normal app.
 pub fn window_title(tried: &[Feature]) -> String {
-    if tried.contains(&Feature::Uninstall) {
-        "UpkeepMe (testing: uninstall)".to_owned()
-    } else {
+    let names: Vec<&str> = Feature::ALL
+        .iter()
+        .filter(|feature| tried.contains(feature))
+        .map(|feature| feature.name())
+        .collect();
+    if names.is_empty() {
         "UpkeepMe".to_owned()
+    } else {
+        format!("UpkeepMe (testing: {})", names.join(", "))
     }
 }
 
@@ -99,10 +108,32 @@ mod tests {
     #[test]
     fn feature_names_are_written_lowercase() {
         assert_eq!(Feature::Uninstall.name(), "uninstall");
+        assert_eq!(Feature::Leftovers.name(), "leftovers");
         assert_eq!(Feature::from_name("uninstall"), Some(Feature::Uninstall));
+        assert_eq!(Feature::from_name("leftovers"), Some(Feature::Leftovers));
         assert_eq!(Feature::from_name("Uninstall"), None);
+        assert_eq!(Feature::from_name("Leftovers"), None);
         assert_eq!(Feature::from_name("clean"), None);
         assert_eq!(Feature::from_name(""), None);
+    }
+
+    #[test]
+    fn leftovers_is_off_by_default() {
+        assert!(!ON_BY_DEFAULT.contains(&Feature::Leftovers));
+        assert!(!is_on(Feature::Leftovers, &[]));
+        assert!(is_on(Feature::Leftovers, &[Feature::Leftovers]));
+        assert_eq!(
+            parse_try(&args(&["--try", "leftovers"]), false),
+            Ok(vec![Feature::Leftovers])
+        );
+        assert_eq!(
+            window_title(&[Feature::Leftovers]),
+            "UpkeepMe (testing: leftovers)"
+        );
+        assert_eq!(
+            window_title(&[Feature::Uninstall, Feature::Leftovers]),
+            "UpkeepMe (testing: uninstall, leftovers)"
+        );
     }
 
     #[test]
