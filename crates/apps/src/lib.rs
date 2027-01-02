@@ -101,6 +101,8 @@ mod leftovers_firewall_tests;
 #[cfg(test)]
 mod leftovers_folders_tests;
 #[cfg(test)]
+mod leftovers_hard_cases_tests;
+#[cfg(test)]
 mod leftovers_heap_leak_tests;
 #[cfg(test)]
 mod leftovers_install_tests;
