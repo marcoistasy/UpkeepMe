@@ -8,23 +8,26 @@ use apps::uninstall::result::Outcome;
 use slint::{ModelRc, VecModel};
 use upkeepme_core::demo::format_size;
 
+use crate::finished_leftovers::FinishedLeftovers;
 use crate::real_review::display_name;
-use crate::{FailureItem, FinishedStatus, MainWindow, RunRowState, outcome_words};
+use crate::{FailureItem, FinishedCommand, FinishedStatus, MainWindow, RunRowState, outcome_words};
 
 use super::lock;
-use super::{LEFTOVERS_TEXT, LOG_LOST_TEXT, Row};
+use super::{LOG_LOST_TEXT, Row};
 
 impl super::RealRun {
     /// Shows Finished from the rows as they stand, and
-    /// returns the removed apps' IDs for the rescan. No
-    /// leftovers are shown: that is Phase 5.
+    /// returns the removed apps' IDs for the rescan. The
+    /// leftover list is the shared `FinishedLeftovers` in
+    /// state: empty until a search fills it, so Finished
+    /// shows no leftovers until then.
     pub(super) fn push_finished(
         &self,
         window: &MainWindow,
         end_text: String,
         log_lost: bool,
     ) -> Vec<String> {
-        let (status, failures, removed) = {
+        let (status, failures, leftovers, removed) = {
             let mut state = lock(&self.state);
             let finished_rows: Vec<usize> = state
                 .rows
@@ -41,21 +44,59 @@ impl super::RealRun {
                 .collect();
             state.finished_rows = finished_rows.clone();
             (
-                finished_status(&state.rows, &end_text, log_lost),
+                finished_status(&state.rows, &end_text, log_lost, &state.leftovers),
                 finished_rows
                     .iter()
                     .filter_map(|&index| state.rows.get(index))
                     .map(failure_item)
                     .collect::<Vec<FailureItem>>(),
+                state.leftovers.visible_rows(),
                 removed,
             )
         };
         window.set_finished_status(status);
         window.set_finished_failures(ModelRc::new(VecModel::from(failures)));
-        window.set_finished_leftovers(ModelRc::new(VecModel::default()));
+        window.set_finished_leftovers(ModelRc::new(VecModel::from(leftovers)));
         window.set_finished_shown(true);
         window.set_run_shown(false);
         removed
+    }
+
+    /// A leftover row's tick, expand or "Show uncertain
+    /// items" command: change only the leftover state, then
+    /// push Finished again from the rows as they stand.
+    /// Remove still does nothing here: removing ticked
+    /// leftovers is the next part of step 5r.
+    pub(crate) fn on_finished_leftovers_command(
+        &self,
+        window: &MainWindow,
+        command: FinishedCommand,
+        row: i32,
+    ) {
+        {
+            let mut state = lock(&self.state);
+            match command {
+                FinishedCommand::Toggle => state.leftovers.toggle_visible(row),
+                FinishedCommand::Expand => state.leftovers.expand_visible(row),
+                FinishedCommand::ShowUncertain => state.leftovers.toggle_uncertain(),
+                FinishedCommand::TryWindow | FinishedCommand::Remove | FinishedCommand::Leave => {}
+            }
+        }
+        self.push_finished(window, String::new(), false);
+    }
+
+    /// Tests only: put a found list into state, as a search
+    /// would, and show Finished with it.
+    #[cfg(test)]
+    pub(crate) fn show_finished_leftovers_for_test(
+        &self,
+        window: &MainWindow,
+        leftovers: Vec<upkeepme_core::leftovers::Leftover>,
+        unreadable: bool,
+    ) {
+        lock(&self.state).leftovers =
+            FinishedLeftovers::from_leftovers(&leftovers, self.leftovers_on, unreadable);
+        self.push_finished(window, String::new(), false);
     }
 
     /// Unticks only the removed apps, then scans again.
@@ -136,7 +177,12 @@ fn failure_item(row: &Row) -> FailureItem {
 /// count, and the freed amount is an "about" over the
 /// removed apps whose size is known; unknown sizes are
 /// counted, never added as zero.
-fn finished_status(rows: &[Row], end_text: &str, log_lost: bool) -> FinishedStatus {
+fn finished_status(
+    rows: &[Row],
+    end_text: &str,
+    log_lost: bool,
+    leftovers: &FinishedLeftovers,
+) -> FinishedStatus {
     let removed: Vec<&Row> = rows
         .iter()
         .filter(|row| row.outcome.as_ref().is_some_and(Outcome::is_removed))
@@ -187,12 +233,42 @@ fn finished_status(rows: &[Row], end_text: &str, log_lost: bool) -> FinishedStat
     if log_lost {
         notes.push(LOG_LOST_TEXT.to_owned());
     }
+    let has_registry = leftovers.items.iter().any(|item| {
+        matches!(
+            item.kind,
+            upkeepme_core::leftovers::LeftoverKind::RegistryKey
+                | upkeepme_core::leftovers::LeftoverKind::RegistryValue
+        )
+    });
     FinishedStatus {
         summary: summary.into(),
         space_note: notes.join(" ").into(),
-        leftovers_title: "".into(),
-        leftovers_note: LEFTOVERS_TEXT.into(),
-        footer_note: LEFTOVERS_TEXT.into(),
-        remove_label: "".into(),
+        leftovers_title: if leftovers.items.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "These apps left {} behind",
+                crate::rows::count(leftovers.items.len(), "thing", "things")
+            )
+        }
+        .into(),
+        leftovers_note: if leftovers.items.is_empty() {
+            String::new()
+        } else {
+            leftovers.note()
+        }
+        .into(),
+        footer_note: if leftovers.items.is_empty() {
+            String::new()
+        } else if has_registry {
+            "Folders go to the Recycle Bin. The registry key is backed up first.".to_owned()
+        } else {
+            "Folders go to the Recycle Bin.".to_owned()
+        }
+        .into(),
+        remove_label: leftovers.remove_label().into(),
+        show_uncertain: leftovers.show_uncertain,
+        has_uncertain: leftovers.has_uncertain(),
+        remove_enabled: leftovers.remove_enabled(),
     }
 }

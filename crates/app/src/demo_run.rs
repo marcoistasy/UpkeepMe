@@ -7,15 +7,15 @@
 //! files.
 
 use slint::{ModelRc, VecModel};
-use upkeepme_core::demo::{DemoLeftover, demo_leftovers, format_size};
+use upkeepme_core::demo::{demo_leftovers, format_size};
 use upkeepme_core::demo_care::{Outcome, RunRecord, RunRecordItem};
 
 use crate::basket::{Fate, Origin, TrayItem, run_label};
 use crate::demo_apps::AppsController;
 use crate::rows::count;
 use crate::{
-    FailureItem, FinishedCommand, FinishedStatus, IconName, LeftoverItem, MainWindow, RunCommand,
-    RunItem, RunRowState, RunStatus,
+    FailureItem, FinishedCommand, FinishedStatus, IconName, MainWindow, RunCommand, RunItem,
+    RunRowState, RunStatus,
 };
 
 /// Steps before the demo skips a stuck app by itself, so an unattended
@@ -69,7 +69,7 @@ pub struct RunController {
     stuck_for: u32,
     // Keep waiting was pressed, or the app was retried in its own window.
     helped: Vec<usize>,
-    leftovers: Vec<DemoLeftover>,
+    leftovers: crate::finished_leftovers::FinishedLeftovers,
 }
 
 impl RunController {
@@ -316,14 +316,17 @@ impl RunController {
 
     /// Collects the leftovers of the apps that are really gone.
     pub fn finish(&mut self) {
-        self.leftovers = demo_leftovers()
-            .into_iter()
-            .filter(|leftover| {
-                self.steps
-                    .iter()
-                    .any(|step| step.state == RunRowState::Done && step.name == leftover.app)
-            })
+        let apps: Vec<&str> = self
+            .steps
+            .iter()
+            .filter(|step| step.state == RunRowState::Done)
+            .map(|step| step.name.as_str())
             .collect();
+        let found: Vec<upkeepme_core::demo::DemoLeftover> = demo_leftovers()
+            .into_iter()
+            .filter(|leftover| apps.contains(&leftover.app.as_str()))
+            .collect();
+        self.leftovers = crate::finished_leftovers::FinishedLeftovers::from_demo(&found);
     }
 
     /// Everything the run removed, for the pages to take off their lists.
@@ -389,25 +392,33 @@ impl RunController {
     }
 
     pub fn push_finished(&self, window: &MainWindow) {
-        let ticked = |leftover: &&DemoLeftover| leftover.selected && !leftover.locked;
-        let selected = self.leftovers.iter().filter(ticked).count();
-        let keys = self.leftovers.iter().any(|left| left.kind == "registry");
+        let keys = self.leftovers.items.iter().any(|item| {
+            matches!(
+                item.kind,
+                upkeepme_core::leftovers::LeftoverKind::RegistryKey
+            )
+        });
         window.set_finished_status(FinishedStatus {
             summary: self.summary().into(),
             space_note: self.space_note().into(),
             leftovers_title: format!(
                 "These apps left {} behind",
-                count(self.leftovers.len(), "thing", "things")
+                count(self.leftovers.items.len(), "thing", "things")
             )
             .into(),
-            leftovers_note: "Nothing here is removed until you choose. The rating shows how sure UpkeepMe is that an item belongs to a removed app.".into(),
-            footer_note: match (self.leftovers.is_empty(), keys) {
+            leftovers_note: self.leftovers.note().into(),
+            footer_note: match (self.leftovers.items.is_empty(), keys) {
                 (true, _) => "This run is saved in Activity.",
-                (false, true) => "Folders go to the Recycle Bin. The registry key is backed up first.",
+                (false, true) => {
+                    "Folders go to the Recycle Bin. The registry key is backed up first."
+                }
                 (false, false) => "Folders go to the Recycle Bin.",
             }
             .into(),
-            remove_label: format!("Remove {}", count(selected, "leftover", "leftovers")).into(),
+            remove_label: self.leftovers.remove_label().into(),
+            show_uncertain: self.leftovers.show_uncertain,
+            has_uncertain: self.leftovers.has_uncertain(),
+            remove_enabled: self.leftovers.remove_enabled(),
         });
         let failures: Vec<FailureItem> = self
             .steps
@@ -420,19 +431,22 @@ impl RunController {
             })
             .collect();
         window.set_finished_failures(ModelRc::new(VecModel::from(failures)));
-        let leftovers: Vec<LeftoverItem> = self.leftovers.iter().map(leftover_row).collect();
-        window.set_finished_leftovers(ModelRc::new(VecModel::from(leftovers)));
+        window.set_finished_leftovers(ModelRc::new(VecModel::from(self.leftovers.visible_rows())));
     }
 
     /// Returns the finished record once the user is done with the screen.
     pub fn finished_command(&mut self, command: FinishedCommand, row: i32) -> Option<RunRecord> {
         match command {
             FinishedCommand::Toggle => {
-                if let Some(item) = self.leftovers.get_mut(row as usize)
-                    && !item.locked
-                {
-                    item.selected = !item.selected;
-                }
+                self.leftovers.toggle_visible(row);
+                None
+            }
+            FinishedCommand::Expand => {
+                self.leftovers.expand_visible(row);
+                None
+            }
+            FinishedCommand::ShowUncertain => {
+                self.leftovers.toggle_uncertain();
                 None
             }
             FinishedCommand::TryWindow => {
@@ -466,25 +480,34 @@ impl RunController {
             })
             .collect();
         if with_leftovers {
-            let ticked = |left: &&DemoLeftover| left.selected && !left.locked;
-            items.extend(self.leftovers.iter().filter(ticked).map(|left| {
-                let key = left.kind == "registry";
-                RunRecordItem {
-                    name: left.path.clone(),
-                    detail: if key {
-                        "Leftover registry key"
-                    } else {
-                        "Leftover folder"
-                    }
-                    .to_string(),
-                    outcome: if key {
-                        Outcome::BackedUp
-                    } else {
-                        Outcome::InRecycleBin
-                    },
-                    size: left.size_bytes,
-                }
-            }));
+            items.extend(
+                self.leftovers
+                    .items
+                    .iter()
+                    .filter(|left| left.selected && left.tickable)
+                    .map(|left| {
+                        let key = matches!(
+                            left.kind,
+                            upkeepme_core::leftovers::LeftoverKind::RegistryKey
+                                | upkeepme_core::leftovers::LeftoverKind::RegistryValue
+                        );
+                        RunRecordItem {
+                            name: left.path.clone(),
+                            detail: if key {
+                                "Leftover registry key"
+                            } else {
+                                "Leftover folder"
+                            }
+                            .to_string(),
+                            outcome: if key {
+                                Outcome::BackedUp
+                            } else {
+                                Outcome::InRecycleBin
+                            },
+                            size: left.size_bytes,
+                        }
+                    }),
+            );
         }
         RunRecord {
             day: "Today".to_string(),
@@ -492,26 +515,6 @@ impl RunController {
             title: self.title.clone(),
             items,
         }
-    }
-}
-
-fn leftover_row(leftover: &DemoLeftover) -> LeftoverItem {
-    LeftoverItem {
-        path: leftover.path.as_str().into(),
-        reason: leftover.reason.as_str().into(),
-        icon: if leftover.kind == "registry" {
-            IconName::Registry
-        } else {
-            IconName::Folder
-        },
-        rating: leftover.rating,
-        // An unknown size stays unknown. It is never shown as 0.
-        size: leftover
-            .size_bytes
-            .map_or_else(|| "Unknown".to_string(), format_size)
-            .into(),
-        selected: leftover.selected,
-        locked: leftover.locked,
     }
 }
 

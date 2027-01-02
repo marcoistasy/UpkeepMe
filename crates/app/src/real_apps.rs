@@ -124,6 +124,7 @@ impl RealApps {
             Some(factory),
             run_factory,
             None,
+            is_on(Feature::Leftovers, tried),
         )
     }
 
@@ -158,7 +159,9 @@ impl RealApps {
         dialog: Arc<dyn SaveDialog>,
         factory: Option<OutsideFactory>,
     ) -> Arc<Self> {
-        Self::with_engine_and_dialog_and_factories(window, engine, dialog, factory, None, None)
+        Self::with_engine_and_dialog_and_factories(
+            window, engine, dialog, factory, None, None, false,
+        )
     }
 
     /// Builds the real page with both factories, for Run
@@ -173,6 +176,7 @@ impl RealApps {
         factory: Option<OutsideFactory>,
         run_factory: Option<RunFactory>,
         log_path: Option<std::path::PathBuf>,
+        leftovers_on: bool,
     ) -> Arc<Self> {
         // One model, installed once, updated in place. `VecModel`
         // is not `Send`, so it lives in the window and `refresh`
@@ -205,6 +209,7 @@ impl RealApps {
                 factory,
                 run_factory,
                 log_path,
+                leftovers_on,
             );
             *lock(&apps.review) = Some(review);
         }

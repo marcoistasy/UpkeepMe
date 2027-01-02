@@ -195,6 +195,7 @@ fn stop_leaves_everything_not_started() {
             Duration::from_millis(200),
         )),
         Some(temp_log_path()),
+        false,
     );
     crate::real_apps::wire(&window, real.clone());
     let review = real.review().expect("a factory was supplied");
@@ -259,6 +260,7 @@ fn pause_waits_before_an_app_and_resume_goes_on() {
             Duration::from_millis(200),
         )),
         Some(temp_log_path()),
+        false,
     );
     crate::real_apps::wire(&window, real.clone());
     let review = real.review().expect("a factory was supplied");

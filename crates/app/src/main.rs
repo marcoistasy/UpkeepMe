@@ -18,6 +18,7 @@ mod export;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod export_tests;
+mod finished_leftovers;
 #[cfg(test)]
 mod keyboard_tests;
 mod outcome_words;

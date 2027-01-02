@@ -111,12 +111,13 @@ impl RealReview {
         factory: OutsideFactory,
         run_factory: Option<RunFactory>,
         log_path: Option<PathBuf>,
+        leftovers_on: bool,
     ) -> Arc<Self> {
         let apps_weak = std::sync::Arc::downgrade(&apps);
         Arc::new(Self {
             apps,
             factory,
-            run: RealRun::new(run_factory, log_path, Some(apps_weak)),
+            run: RealRun::new(run_factory, log_path, Some(apps_weak), leftovers_on),
             state: Mutex::new(ReviewState {
                 items: Vec::new(),
                 checking: false,
@@ -278,12 +279,14 @@ impl RealReview {
         self.run.command(window, command, row);
     }
 
-    /// The Finished screen's buttons. There are no
-    /// leftovers in part 3, so Toggle and Remove do
-    /// nothing; Leave closes the screen; Try with its
-    /// own window re-reviews the one app and shows the
-    /// Review sheet with only it. It never starts by
-    /// itself: the user still has to press Run.
+    /// The Finished screen's buttons. Toggle, Expand and
+    /// "Show uncertain items" change only the leftover
+    /// list; Remove still does nothing, because removing
+    /// ticked leftovers is the next part of step 5r.
+    /// Leave closes the screen; Try with its own window
+    /// re-reviews the one app and shows the Review sheet
+    /// with only it. It never starts by itself: the user
+    /// still has to press Run.
     pub fn on_finished_command(
         self: &Arc<Self>,
         window: &MainWindow,
@@ -296,8 +299,11 @@ impl RealReview {
                     self.try_window(window, app);
                 }
             }
+            FinishedCommand::Toggle | FinishedCommand::Expand | FinishedCommand::ShowUncertain => {
+                self.run.on_finished_leftovers_command(window, command, row);
+            }
             FinishedCommand::Leave => window.set_finished_shown(false),
-            FinishedCommand::Toggle | FinishedCommand::Remove => {}
+            FinishedCommand::Remove => {}
         }
     }
 }

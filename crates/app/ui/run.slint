@@ -17,7 +17,7 @@ import { ScrollView } from "std-widgets.slint";
 // `note` is the line between the uninstalls and everything else.
 export enum RunRowState { waiting, removing, done, skipped, failed, stuck, note }
 export enum RunCommand { pause, stop, try-window, keep-waiting, skip, end }
-export enum FinishedCommand { toggle, try-window, remove, leave }
+export enum FinishedCommand { toggle, try-window, remove, leave, expand, show-uncertain }
 
 export struct RunItem {
     name: string,
@@ -57,16 +57,23 @@ export struct FailureItem {
     can-try-window: bool,
 }
 
-// Ratings: 0 Very good, 1 Good, 2 Questionable, 3 In use.
+// Ratings: 0 Very good, 1 Good, 2 Questionable, 3 Uncertain, 4 Unknown.
 export struct LeftoverItem {
     path: string,
+    // The first reason, under the path.
     reason: string,
+    // Every reason, shown when the row is opened.
+    reasons: string,
     icon: IconName,
     rating: int,
     size: string,
     selected: bool,
     // Still used by another app, so it stays.
     locked: bool,
+    // Opened, showing its reasons.
+    expanded: bool,
+    // Uncertain: hidden until "Show uncertain items" is on.
+    uncertain: bool,
 }
 
 export struct FinishedStatus {
@@ -76,6 +83,9 @@ export struct FinishedStatus {
     leftovers-note: string,
     footer-note: string,
     remove-label: string,
+    show-uncertain: bool,
+    has-uncertain: bool,
+    remove-enabled: bool,
 }
 
 // RunRow: icon, name, size and the state in a word with its mark. Failed
@@ -210,13 +220,24 @@ export component RunRow inherits Rectangle {
 }
 
 // LeftoverRow: tick or lock, icon, path and reason, rating, size.
-export component LeftoverRow {
+// Clicking the row opens it, to show every reason; the tick box
+// above the row's own TouchArea still ticks. A link button does
+// the same for the keyboard.
+export component LeftoverRow inherits Rectangle {
     in property <LeftoverItem> item;
 
     callback toggle-requested();
+    callback expand-requested();
 
-    height: Theme.leftover-row-height;
+    height: root.item.expanded ? Theme.leftover-row-height * 2 + Theme.space-8 : Theme.leftover-row-height;
     vertical-stretch: 0;
+    animate height { duration: 120ms; easing: ease-out; }
+    clip: true;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.expand-requested(); }
+    }
 
     if root.item.selected && !root.item.locked : Rectangle {
         x: 0;
@@ -224,51 +245,79 @@ export component LeftoverRow {
         background: Theme.tag;
     }
 
-    HorizontalLayout {
-        padding-left: Theme.space-8;
-        spacing: Theme.space-8;
+    VerticalLayout {
+        alignment: LayoutAlignment.start;
 
-        VerticalLayout {
-            width: Theme.min-touch;
-            alignment: LayoutAlignment.center;
+        HorizontalLayout {
+            height: Theme.leftover-row-height;
+            padding-left: Theme.space-8;
+            spacing: Theme.space-8;
 
-            if !root.item.locked : CheckBox {
-                checked: root.item.selected ? 1 : 0;
-                controlled: true;
-                label: root.item.path;
-                toggled(value) => { root.toggle-requested(); }
-            }
-
-            if root.item.locked : HorizontalLayout {
+            VerticalLayout {
+                width: Theme.min-touch;
                 alignment: LayoutAlignment.center;
-                Icon { name: IconName.lock; stroke-color: Theme.muted; }
+
+                if !root.item.locked : CheckBox {
+                    checked: root.item.selected ? 1 : 0;
+                    controlled: true;
+                    label: root.item.path;
+                    toggled(value) => { root.toggle-requested(); }
+                }
+
+                if root.item.locked : HorizontalLayout {
+                    alignment: LayoutAlignment.center;
+                    Icon { name: IconName.lock; stroke-color: Theme.muted; }
+                }
+            }
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+                ItemIcon { icon: root.item.icon; }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: LayoutAlignment.center;
+
+                Label { text: root.item.path; medium: true; overflow: TextOverflow.elide; }
+                Label { text: root.item.reason; role: 1; label-color: Theme.muted; overflow: TextOverflow.elide; }
+            }
+
+            Label {
+                text: root.item.rating == 0 ? "Very good"
+                    : root.item.rating == 1 ? "Good"
+                    : root.item.rating == 2 ? "Questionable"
+                    : root.item.rating == 3 ? "Uncertain" : "Unknown";
+                medium: root.item.rating < 3;
+                label-color: root.item.rating < 2 ? Theme.moss
+                    : root.item.rating == 2 ? Theme.amber : Theme.muted;
+                width: Theme.column-size;
+            }
+
+            Label { text: root.item.size; right-aligned: true; width: Theme.column-size; }
+
+            Button {
+                text: root.item.expanded ? "Hide reasons" : "Reasons";
+                link: true;
+                control-height: Theme.min-touch;
+                clicked => { root.expand-requested(); }
             }
         }
 
-        VerticalLayout {
-            alignment: LayoutAlignment.center;
-            ItemIcon { icon: root.item.icon; }
+        if root.item.expanded : HorizontalLayout {
+            height: Theme.leftover-row-height;
+            padding-left: Theme.sheet-icon + Theme.space-12;
+            padding-right: Theme.space-8;
+            spacing: Theme.space-8;
+
+            Label {
+                text: root.item.reasons;
+                role: 1;
+                label-color: Theme.muted;
+                horizontal-stretch: 1;
+                wrap: TextWrap.word-wrap;
+            }
         }
-
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: LayoutAlignment.center;
-
-            Label { text: root.item.path; medium: true; overflow: TextOverflow.elide; }
-            Label { text: root.item.reason; role: 1; label-color: Theme.muted; overflow: TextOverflow.elide; }
-        }
-
-        Label {
-            text: root.item.rating == 0 ? "Very good"
-                : root.item.rating == 1 ? "Good"
-                : root.item.rating == 2 ? "Questionable" : "In use";
-            medium: root.item.rating < 3;
-            label-color: root.item.rating < 2 ? Theme.moss
-                : root.item.rating == 2 ? Theme.amber : Theme.muted;
-            width: Theme.column-size;
-        }
-
-        Label { text: root.item.size; right-aligned: true; width: Theme.column-size; }
     }
 
     SheetLine { y: parent.height - self.height; }
@@ -430,9 +479,26 @@ export component FinishedView inherits SheetPanel {
 
                 if root.leftovers.length > 0 : SheetLine { }
 
+                if root.status.has-uncertain : HorizontalLayout {
+                    alignment: LayoutAlignment.start;
+                    padding-top: Theme.space-8;
+                    padding-bottom: Theme.space-8;
+                    spacing: Theme.space-8;
+
+                    CheckBox {
+                        checked: root.status.show-uncertain ? 1 : 0;
+                        controlled: true;
+                        label: "Show uncertain items";
+                        toggled(value) => { root.command(FinishedCommand.show-uncertain, -1); }
+                    }
+
+                    Label { text: "Show uncertain items"; }
+                }
+
                 for item[index] in root.leftovers : LeftoverRow {
                     item: item;
                     toggle-requested => { root.command(FinishedCommand.toggle, index); }
+                    expand-requested => { root.command(FinishedCommand.expand, index); }
                 }
             }
         }
@@ -447,16 +513,16 @@ export component FinishedView inherits SheetPanel {
             }
 
             Button {
-                text: root.leftovers.length > 0 ? "Leave them and finish" : "Finish";
-                link: root.leftovers.length > 0;
-                primary: root.leftovers.length == 0;
+                text: root.leftovers.length > 0 || root.status.has-uncertain ? "Leave them and finish" : "Finish";
+                link: root.leftovers.length > 0 || root.status.has-uncertain;
+                primary: root.leftovers.length == 0 && !root.status.has-uncertain;
                 clicked => { root.command(FinishedCommand.leave, -1); }
             }
 
             if root.leftovers.length > 0 : Button {
                 text: root.status.remove-label;
                 primary: true;
-                enabled: root.status.remove-label != "Remove 0 leftovers";
+                enabled: root.status.remove-enabled;
                 clicked => { root.command(FinishedCommand.remove, -1); }
             }
         }

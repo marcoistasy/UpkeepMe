@@ -119,6 +119,7 @@ pub(crate) fn start_with_log(
         Some(review_factory(Arc::clone(&pc))),
         run,
         Some(log_path.clone()),
+        false,
     );
     crate::real_apps::wire(&window, real.clone());
     let review = real.review().expect("a factory was supplied");

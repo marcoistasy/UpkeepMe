@@ -365,16 +365,12 @@ fn finished_says_about_freed_from_known_sizes_and_counts_unknown() {
         "Removed 2 apps and about 2 KB freed"
     );
     assert!(status.space_note.contains("1 size was unknown"));
-    assert!(
-        status
-            .footer_note
-            .contains("Looking for leftovers arrives in the next phase.")
-    );
-    assert_eq!(
-        status.leftovers_note.as_str(),
-        "Looking for leftovers arrives in the next phase."
-    );
+    // No search has run, so there is no leftover section yet.
+    assert_eq!(status.leftovers_title.as_str(), "");
+    assert_eq!(status.leftovers_note.as_str(), "");
+    assert_eq!(status.footer_note.as_str(), "");
     assert_eq!(status.remove_label.as_str(), "");
+    assert!(!status.remove_enabled);
     assert_eq!(setup.window.get_finished_leftovers().row_count(), 0);
 }
 
@@ -468,4 +464,71 @@ fn finished_says_the_helper_closed_when_it_was_lost() {
     assert_eq!(failures.len(), 1);
     assert!(failures[0].detail.contains("administrator helper closed"));
     assert!(!failures[0].can_try_window, "HelperLost is not Failed");
+}
+
+#[test]
+fn finished_shows_a_found_list_with_only_good_or_better_pre_ticked() {
+    use slint::Model;
+    use upkeepme_core::leftovers::{ConfidenceReason, Leftover, LeftoverKind};
+    let pc = one_app_pc("a", r"C:\a\un.exe /S", act(0, &[("a", SECOND)]));
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let found = vec![
+        Leftover::new(
+            LeftoverKind::Folder,
+            r"C:\Apps\Alpha",
+            "a",
+            vec![
+                ConfidenceReason::ProductNamePerfectMatch,
+                ConfidenceReason::IsEmptyFolder,
+            ],
+        ),
+        Leftover::new(
+            LeftoverKind::Folder,
+            r"C:\Apps\Alpha Settings",
+            "a",
+            vec![ConfidenceReason::FilesArePresent],
+        ),
+        Leftover::new(
+            LeftoverKind::Folder,
+            r"C:\Apps\Alpha Cache",
+            "a",
+            vec![ConfidenceReason::DirectoryStillUsed],
+        ),
+    ];
+    setup
+        .review
+        .run_controller()
+        .show_finished_leftovers_for_test(&setup.window, found, false);
+    let rows: Vec<crate::LeftoverItem> = setup.window.get_finished_leftovers().iter().collect();
+    assert_eq!(rows.len(), 2, "the Uncertain item is hidden");
+    assert!(rows[0].selected, "Very good and tickable is pre-ticked");
+    assert!(!rows[1].selected, "Questionable is never pre-ticked");
+    assert_eq!(rows[0].reason.as_str(), "Its name matches exactly");
+    assert!(rows[0].reasons.as_str().contains("The folder is empty"));
+    let status = setup.window.get_finished_status();
+    assert_eq!(
+        status.remove_label.as_str(),
+        "Move 1 item to the Recycle Bin"
+    );
+    assert!(
+        !status.remove_enabled,
+        "Feature::Leftovers is off in these tests"
+    );
+    assert!(status.has_uncertain);
+    assert!(!status.show_uncertain);
+    // Showing uncertain items reveals the third row, unticked.
+    setup
+        .window
+        .invoke_finished_command(crate::FinishedCommand::ShowUncertain, -1);
+    let rows: Vec<crate::LeftoverItem> = setup.window.get_finished_leftovers().iter().collect();
+    assert_eq!(rows.len(), 3);
+    assert!(!rows[2].selected);
+    assert_eq!(rows[2].rating, 3);
 }

@@ -57,6 +57,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 
 ## Open problems
 
+- Step 5r is half done: the Finished display (pre-ticks, hidden Uncertain items, expandable reasons, gated button) is shared by demo and real run, but no search fills the real list yet and Remove still does nothing in the real run. Left: capture before-run snapshots, run the step 5l searches after a real run, apply step 5m ownership, then wire ticked items to steps 5p/5q.
 - The helper is only as safe as its folder. Step 11b solves this. Until then, do not give UpkeepMe to anyone else.
 - Uninstalling has never run on real Windows. The user accepted the trial run under Wine instead. The list after step 4j checks the rest. Not yet seen: the administrator prompt during a run, removing a Store app, "Looks stuck" with Skip and End, and an app that needs a restart. If one of these goes wrong, look here first.
 

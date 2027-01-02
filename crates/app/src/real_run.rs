@@ -67,7 +67,6 @@ const WAITING_DETAIL: &str = "Waiting for another installation to finish.";
 const COULD_NOT_END_DETAIL: &str = "Windows would not end it.";
 const PANIC_DETAIL: &str = "The run stopped unexpectedly. This app's state is unknown.";
 const PANIC_END_TEXT: &str = "The run stopped unexpectedly.";
-const LEFTOVERS_TEXT: &str = "Looking for leftovers arrives in the next phase.";
 const LOG_LOST_TEXT: &str = "Some of this run could not be written to the log.";
 
 struct Row {
@@ -96,6 +95,10 @@ struct RunState {
     /// Finished "Try with its own window" button names one
     /// of these, not a run row.
     finished_rows: Vec<usize>,
+    /// The Finished leftover list for this run, in found
+    /// order. Empty until a search fills it: no search has
+    /// run yet, so Finished shows no leftovers.
+    leftovers: crate::finished_leftovers::FinishedLeftovers,
 }
 
 #[derive(Clone)]
@@ -137,6 +140,10 @@ pub struct RealRun {
     /// (headless tests). The UI thread drains them in order
     /// with the generation check, as the event loop would.
     pending: Mutex<VecDeque<Delivery>>,
+    /// Whether `Feature::Leftovers` is on for this start.
+    /// Only the Finished leftover button's enabled state
+    /// reads it.
+    leftovers_on: bool,
     /// Tests only: name no log file at all, so `run_jobs`
     /// writes nothing and the run is said to be lost on
     /// Finished. Production never sets this.
@@ -149,6 +156,7 @@ impl RealRun {
         factory: Option<RunFactory>,
         log_path: Option<PathBuf>,
         apps: Option<Weak<RealApps>>,
+        leftovers_on: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
             factory,
@@ -165,7 +173,9 @@ impl RealRun {
                 close_warned: false,
                 panicked: false,
                 finished_rows: Vec::new(),
+                leftovers: crate::finished_leftovers::FinishedLeftovers::empty(leftovers_on),
             }),
+            leftovers_on,
             pending: Mutex::new(VecDeque::new()),
             #[cfg(test)]
             no_log_file: AtomicBool::new(false),
@@ -210,6 +220,8 @@ impl RealRun {
             state.close_warned = false;
             state.panicked = false;
             state.finished_rows = Vec::new();
+            state.leftovers =
+                crate::finished_leftovers::FinishedLeftovers::empty(self.leftovers_on);
             state.rows = items
                 .iter()
                 .map(|(app, approved)| Row {
