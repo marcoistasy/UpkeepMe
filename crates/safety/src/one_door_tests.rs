@@ -1,11 +1,12 @@
-//! Rule 1: only `safety` may delete or recycle, through the
-//! `platform` primitives. This test reads the other crates'
-//! production source and fails if any of it calls a deletion or
-//! recycle API directly. Test files (`*_tests.rs`, `*_test.rs`,
-//! `tests/`) are excluded: they build fixtures in folders they
-//! created. `platform` is scanned separately, confining its
-//! deletion code to the three primitive files built in step 2a;
-//! the `safety` door itself is allowed only the two platform
+//! Rule 1: only `safety` may delete, recycle or delete a
+//! registry item, through the `platform` primitives. This
+//! test reads the other crates' production source and fails
+//! if any of it calls a deletion or recycle API directly.
+//! Test files (`*_tests.rs`, `*_test.rs`, `tests/`) are
+//! excluded: they build fixtures in folders they created.
+//! `platform` is scanned separately, confining its deletion
+//! code to the primitive files built in step 2a and step 5o;
+//! the `safety` door itself is allowed only the platform
 //! primitives it rechecks through.
 
 use std::borrow::Cow;
@@ -31,9 +32,14 @@ const FORBIDDEN: &[&str] = &[
     "FileDisposition",
     "delete_entry(",
     "platform::delete_entry",
+    "platform::delete_registry_value",
+    "platform::delete_registry_subkey",
     "platform::recycle",
     "::recycle(",
     "Remove-Item",
+    "RegDeleteValue",
+    "RegDeleteKeyEx",
+    "RegDeleteTree",
     "RegDelete",
     "RegSetValue",
     "RegCreateKey",
@@ -113,6 +119,7 @@ const PLATFORM_PRIMITIVES: &[&str] = &[
     "delete_entry.rs",
     "recycle.rs",
     "win32.rs",
+    "registry_delete.rs",
     "registry_test_fixture.rs",
 ];
 
@@ -162,16 +169,18 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The forbidden token on `line`, if any. In Safety mode the
-/// door's own two `platform` primitives are stripped first, so
+/// door's own `platform` primitives are stripped first, so
 /// the door itself is not flagged for its own calls. A braced
-/// `platform::{...}` import of `recycle` or `delete_entry` is
-/// a violation in every mode except Safety's door calls: the
+/// `platform::{...}` import of a deletion primitive is a
+/// violation in every mode except Safety's door calls: the
 /// plain `platform::recycle` text would miss an import that
 /// binds the primitive under a bare name.
 fn violation_token(line: &str, mode: Mode) -> Option<&'static str> {
     let line = if mode == Mode::Safety {
         Cow::Owned(
             line.replace("platform::delete_entry", "")
+                .replace("platform::delete_registry_value", "")
+                .replace("platform::delete_registry_subkey", "")
                 .replace("platform::recycle", ""),
         )
     } else {
@@ -182,8 +191,12 @@ fn violation_token(line: &str, mode: Mode) -> Option<&'static str> {
             return Some(token);
         }
     }
-    if line.contains("platform::{") && (line.contains("recycle") || line.contains("delete_entry")) {
-        return Some("platform::{recycle|delete_entry}");
+    if line.contains("platform::{")
+        && (line.contains("recycle")
+            || line.contains("delete_entry")
+            || line.contains("delete_registry"))
+    {
+        return Some("platform::{deletion-primitive}");
     }
     None
 }
@@ -246,11 +259,15 @@ fn rule_1_search_catches_win32_names_and_braced_platform_imports() {
     }
     assert_eq!(
         violation_token("use platform::{recycle, FileIdentity};", Mode::Strict),
-        Some("platform::{recycle|delete_entry}")
+        Some("platform::{deletion-primitive}")
     );
     assert_eq!(
         violation_token("use platform::{delete_entry};", Mode::Strict),
-        Some("platform::{recycle|delete_entry}")
+        Some("platform::{deletion-primitive}")
+    );
+    assert_eq!(
+        violation_token("use platform::{delete_registry_value};", Mode::Strict),
+        Some("platform::{deletion-primitive}")
     );
     assert_eq!(
         violation_token("use platform::{FileIdentity, PathSnapshot};", Mode::Strict),
@@ -263,6 +280,9 @@ fn rule_1_search_catches_win32_names_and_braced_platform_imports() {
         ("File::create(path)", "File::create"),
         ("OpenOptions::new().create(true)", "OpenOptions"),
         ("std::fs::copy(a, b)", "fs::copy("),
+        ("RegDeleteValueW(key, name)", "RegDeleteValue"),
+        ("RegDeleteKeyExW(parent, leaf)", "RegDeleteKeyEx"),
+        ("RegDeleteTreeW(hive, sub)", "RegDeleteTree"),
         ("RegSetValueW(key, name)", "RegSetValue"),
         ("RegCreateKeyExW(key, sub)", "RegCreateKey"),
         ("MoveFileExW(a, b)", "MoveFileEx"),
@@ -287,6 +307,27 @@ fn rule_1_search_catches_win32_names_and_braced_platform_imports() {
     assert_eq!(
         violation_token("platform::recycle(&path, &snap)?;", Mode::Strict),
         Some("platform::recycle")
+    );
+    assert_eq!(
+        violation_token(
+            "platform::delete_registry_value(&address, Some(\"Name\"))?;",
+            Mode::Safety,
+        ),
+        None
+    );
+    assert_eq!(
+        violation_token(
+            "platform::delete_registry_subkey(&parent, &leaf)?;",
+            Mode::Safety,
+        ),
+        None
+    );
+    assert_eq!(
+        violation_token(
+            "platform::delete_registry_value(&address, Some(\"Name\"))?;",
+            Mode::Strict,
+        ),
+        Some("platform::delete_registry_value")
     );
 }
 
@@ -319,10 +360,63 @@ fn safety_uses_only_platform_primitives_for_deletion() {
         "rule 1 scan of safety did not include removal.rs"
     );
     assert!(
+        files
+            .iter()
+            .any(|file| file.file_name().is_some_and(|n| n == "registry_removal.rs")),
+        "rule 1 scan of safety did not include registry_removal.rs"
+    );
+    assert!(
         violations.is_empty(),
         "deletion calls in safety outside the platform primitives:\n{}",
         violations.join("\n")
     );
+}
+
+#[test]
+fn registry_deletion_stays_in_the_platform_primitive_and_the_safety_door() {
+    // The registry primitives are forbidden everywhere
+    // except the one platform file and the safety door,
+    // which the scan above proves by name.
+    for token in [
+        "RegDeleteValue",
+        "RegDeleteKeyEx",
+        "RegDeleteTree",
+        "platform::delete_registry_value",
+        "platform::delete_registry_subkey",
+    ] {
+        assert!(
+            FORBIDDEN.contains(&token),
+            "rule 1 search must include {token}"
+        );
+    }
+    let (files, violations) = scan(
+        &workspace_root().join("crates").join("platform"),
+        Mode::Platform,
+    );
+    assert!(
+        files
+            .iter()
+            .any(|file| { file.file_name().is_some_and(|n| n == "registry_delete.rs") }),
+        "rule 1 scan of platform did not include registry_delete.rs"
+    );
+    assert!(
+        violations.is_empty(),
+        "registry deletion calls in platform outside registry_delete.rs:\n{}",
+        violations.join("\n")
+    );
+    // No other crate may name a registry deletion API.
+    for name in ["upkeepme-core", "apps", "care", "helper", "app"] {
+        let (files, violations) = scan(&workspace_root().join("crates").join(name), Mode::Strict);
+        assert!(
+            !files.is_empty(),
+            "rule 1 scan of {name} found no production files"
+        );
+        assert!(
+            violations.is_empty(),
+            "registry deletion calls in {name}:\n{}",
+            violations.join("\n")
+        );
+    }
 }
 
 #[test]

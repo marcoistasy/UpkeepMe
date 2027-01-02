@@ -25,6 +25,7 @@ mod program_folder_inventory;
 pub mod program_folder_recycle;
 pub mod program_folder_rules;
 pub mod registry_backup;
+pub mod registry_removal;
 pub mod removal;
 pub mod removal_error;
 mod removal_impl;
@@ -62,6 +63,9 @@ mod real_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod registry_backup_tests;
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod registry_removal_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod removal_context_tests;
@@ -104,6 +108,9 @@ pub use program_folder_recycle::{ProgramFolderError, recycle_program_folder};
 pub use registry_backup::{
     RegistryBackup, RegistryBackupError, backup_registry_key, backup_registry_value,
     default_registry_backups_dir, registry_backups_dir,
+};
+pub use registry_removal::{
+    RegistryRemovalError, RegistryRemovalOutcome, RegistryRemovalRefusal, remove_registry_item,
 };
 pub use removal::{
     CancelSignal, OwnerCheck, OwnerGuard, RemovalContext, RemovalError, RemovalKind,

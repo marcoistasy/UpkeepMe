@@ -46,15 +46,59 @@ type KeyValues = Vec<(Option<String>, RegistryValue)>;
 /// One key section: its full registry path and its values.
 type KeySection = (String, KeyValues);
 
+/// What one backup was taken of: one key with everything
+/// below it, or one value of one key (`None` is the
+/// default value).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BackupItem {
+    Key,
+    Value(Option<String>),
+}
+
+/// The contents a backup was taken from, in enumeration
+/// order: one `(full path, values)` pair per key, with
+/// `None` for the default value. Step 5o re-reads the
+/// item and compares it with this snapshot before it
+/// deletes anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RegistrySnapshot {
+    pub sections: Vec<KeySection>,
+}
+
 /// A finished registry backup: the file that can restore
 /// the item, and the item it was taken from. Step 5o
-/// requires one of these before it removes anything.
+/// requires one of these before it removes anything. The
+/// address, the item and the snapshot are private to this
+/// crate: only a backup function here can build one, and
+/// the removal door reads them through the accessors
+/// below, so a caller cannot hand it a made-up backup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegistryBackup {
     /// The `.reg` file, in the backups folder.
     pub path: PathBuf,
     /// The registry path the backup was taken from.
     pub target: String,
+    address: RegistryKeyAddress,
+    item: BackupItem,
+    snapshot: RegistrySnapshot,
+}
+
+impl RegistryBackup {
+    /// The address the backup was taken from, in the hive
+    /// and view it was opened with.
+    pub(crate) fn address(&self) -> &RegistryKeyAddress {
+        &self.address
+    }
+
+    /// Whether this backs up a whole key tree or one value.
+    pub(crate) fn item(&self) -> &BackupItem {
+        &self.item
+    }
+
+    /// The contents as they were when the backup was taken.
+    pub(crate) fn snapshot(&self) -> &RegistrySnapshot {
+        &self.snapshot
+    }
 }
 
 /// Why a registry backup could not be written.
@@ -102,7 +146,7 @@ pub fn backup_registry_key(
     check_key_path(&target)?;
     let mut sections: Vec<KeySection> = Vec::new();
     collect_key(address, 0, &mut sections)?;
-    finish_backup(backups_dir, &target, &sections)
+    finish_backup(backups_dir, address, BackupItem::Key, &target, &sections)
 }
 
 /// Back up one value of `address` (the default value when
@@ -120,8 +164,9 @@ pub fn backup_registry_value(
         check_value_name(name, &target)?;
     }
     let value = read_value(address, name)?;
+    let item = BackupItem::Value(name.map(str::to_owned));
     let sections = vec![(target.clone(), vec![(name.map(str::to_owned), value)])];
-    finish_backup(backups_dir, &target, &sections)
+    finish_backup(backups_dir, address, item, &target, &sections)
 }
 
 fn error(operation: &'static str, target: String, detail: String) -> RegistryBackupError {
@@ -147,6 +192,8 @@ fn platform_error(err: platform::PlatformError) -> RegistryBackupError {
 /// Format `sections` and write them as one backup.
 fn finish_backup(
     backups_dir: &Path,
+    address: &RegistryKeyAddress,
+    item: BackupItem,
     target: &str,
     sections: &[KeySection],
 ) -> Result<RegistryBackup, RegistryBackupError> {
@@ -154,6 +201,11 @@ fn finish_backup(
     write_backup(backups_dir, target, &text).map(|path| RegistryBackup {
         path,
         target: target.to_owned(),
+        address: address.clone(),
+        item,
+        snapshot: RegistrySnapshot {
+            sections: sections.to_vec(),
+        },
     })
 }
 

@@ -23,6 +23,7 @@ pub mod pipe;
 pub mod process_family;
 pub mod recycle;
 pub mod registry_apps;
+pub mod registry_delete;
 pub mod registry_raw;
 pub(crate) mod registry_raw_parse;
 #[cfg(feature = "test-fixtures")]
@@ -126,6 +127,7 @@ pub use registry_apps::{
     UninstallKey, UninstallRootCount, read_store_packages, read_uninstall_entries,
     store_package_key_names, uninstall_entry_state, uninstall_root_counts,
 };
+pub use registry_delete::{delete_registry_subkey, delete_registry_value};
 pub use registry_raw::{
     RawFieldProblem, RawRegistryEntry, list_uninstall_keys, read_raw_uninstall_entry,
 };

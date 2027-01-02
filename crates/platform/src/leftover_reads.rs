@@ -313,7 +313,7 @@ impl RegistryKeyAddress {
 
     /// The subpath to open and the view flag for it, with
     /// the current-user 32-bit `Software` rule above.
-    fn open_path(&self) -> (String, windows::Win32::System::Registry::REG_SAM_FLAGS) {
+    pub(crate) fn open_path(&self) -> (String, windows::Win32::System::Registry::REG_SAM_FLAGS) {
         let subpath = self.subpath.trim_start_matches('\\');
         if self.hive == RegistryHive::CurrentUser && self.view == RegistryView::View32 {
             let rest = strip_software_prefix(subpath);
