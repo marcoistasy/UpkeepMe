@@ -313,6 +313,7 @@ Checked: Yes
 ## Step 5o: Removing registry items
 
 **Status:** Done
+Checked: Yes
 
 **Functionality added:** One registry key or value can be removed, and only after its backup.
 
