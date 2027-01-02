@@ -189,6 +189,11 @@ fn collect_key(
             "registry tree is deeper than the supported limit".to_owned(),
         ));
     }
+    // Every key in the tree, not only the top-level target:
+    // a subkey with a bracket or control character cannot be
+    // written as a .reg header, so the whole backup fails
+    // before anything is written.
+    check_key_path(&target)?;
     let values = read_key_values(address)?;
     sections.push((target.clone(), values));
     let subkeys = lookup(
@@ -341,7 +346,14 @@ fn format_body(value: &RegistryValue) -> Result<String, ()> {
         (RegistryValueType::Sz, RegistryValueData::Text(text)) if !needs_hex_form(text) => {
             Ok(format!("\"{}\"", escape_quoted(text)))
         }
-        (RegistryValueType::Sz | RegistryValueType::ExpandSz, RegistryValueData::Text(text)) => {
+        // `hex(n)` restores as the value type `n`: REG_SZ is
+        // 1 and REG_EXPAND_SZ is 2 (windows crate
+        // `Win32::System::Registry` constants), so the two
+        // must not share one arm.
+        (RegistryValueType::Sz, RegistryValueData::Text(text)) => {
+            Ok(format!("hex(1):{}", hex_list(&utf16le_bytes(text, true))))
+        }
+        (RegistryValueType::ExpandSz, RegistryValueData::Text(text)) => {
             Ok(format!("hex(2):{}", hex_list(&utf16le_bytes(text, true))))
         }
         (RegistryValueType::MultiSz, RegistryValueData::MultiText(entries)) => {

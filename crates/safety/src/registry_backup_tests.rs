@@ -87,6 +87,13 @@ fn parse_value(text: &str) -> Parsed {
         let bytes = parse_hex(rest[close + 1..].strip_prefix(':').expect("hex colon"));
         return match kind {
             0 => Parsed::None(bytes),
+            1 => Parsed::Sz(
+                decode_utf16le(&bytes)
+                    .split('\0')
+                    .next()
+                    .unwrap_or("")
+                    .to_owned(),
+            ),
             2 => Parsed::ExpandSz(
                 decode_utf16le(&bytes)
                     .split('\0')
@@ -410,4 +417,72 @@ fn escaping_covers_quotes_backslashes_and_line_breaks() {
         .expect("format BINARY"),
         r#""Blob"=hex:ab,cd"#
     );
+}
+
+#[test]
+fn sz_with_control_character_uses_hex_1_and_expand_sz_uses_hex_2() {
+    use crate::registry_backup::format_value;
+    use platform::{RegistryValue, RegistryValueData, RegistryValueType};
+
+    // `hex(1)` is REG_SZ and `hex(2)` is REG_EXPAND_SZ, so a
+    // REG_SZ with a control character must not be written
+    // as hex(2) or it restores as REG_EXPAND_SZ.
+    assert_eq!(
+        format_value(
+            Some("Bell"),
+            &RegistryValue {
+                value_type: RegistryValueType::Sz,
+                data: RegistryValueData::Text("a\u{7}b".to_owned()),
+            },
+        )
+        .expect("format SZ with bell"),
+        r#""Bell"=hex(1):61,00,07,00,62,00,00,00"#
+    );
+    assert_eq!(
+        format_value(
+            Some("Bell"),
+            &RegistryValue {
+                value_type: RegistryValueType::ExpandSz,
+                data: RegistryValueData::Text("a\u{7}b".to_owned()),
+            },
+        )
+        .expect("format EXPAND_SZ with bell"),
+        r#""Bell"=hex(2):61,00,07,00,62,00,00,00"#
+    );
+}
+
+#[test]
+fn sz_with_bell_round_trips_as_sz_not_expand_sz() {
+    let key = TestRegistryKey::new("bell");
+    key.set_text("Bell", "ding\u{7}dong");
+
+    let tree = TempTree::new();
+    let dir = backups_dir(&tree);
+    let backup = backup_registry_key(&key.address(), &dir).expect("backup the key");
+    let parsed = parse_reg(&backup.path);
+    assert_eq!(
+        parsed
+            .values()
+            .next()
+            .expect("section")
+            .get(&Some("Bell".to_owned())),
+        Some(&Parsed::Sz("ding\u{7}dong".to_owned()))
+    );
+}
+
+#[test]
+fn a_subkey_with_brackets_fails_and_writes_nothing() {
+    let key = TestRegistryKey::new("bracketed");
+    let bad = key.create_child("[bad]");
+    bad.set_text("Name", "value");
+    // Kept alive: dropping a fixture deletes its tree.
+    let _bad = bad;
+
+    let tree = TempTree::new();
+    let dir = backups_dir(&tree);
+    assert!(
+        backup_registry_key(&key.address(), &dir).is_err(),
+        "a subkey with brackets cannot be written as a .reg header"
+    );
+    assert!(!dir.exists(), "a failed backup creates no folder");
 }
