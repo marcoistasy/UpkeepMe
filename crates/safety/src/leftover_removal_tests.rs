@@ -479,6 +479,91 @@ fn a_program_files_leftover_recycles_through_its_permission() {
     assert_eq!(outcome.entries_removed, 1);
 }
 
+fn set_entry_present(inv: &FakeInventory, key: &UninstallKey) {
+    inv.states.lock().expect("lock states").insert(
+        key.to_string(),
+        UninstallEntryState::Present {
+            display_name: Some("Acme".to_owned()),
+            uninstall_string: Some(r"C:\Acme\unins.exe".to_owned()),
+            quiet_uninstall_string: None,
+        },
+    );
+}
+
+#[test]
+fn an_app_reinstalled_while_a_program_files_leftover_is_shown_is_kept() {
+    // The entry was gone when the list was shown; it is
+    // back, with a name and a command, when removal runs.
+    let fx = PfFixture::make();
+    fx.tree.file(r"Program Files\Acme\app.exe", "app");
+    let inv = FakeInventory::new();
+    set_entry_present(&inv, &leftover_key());
+    let called = Arc::new(AtomicBool::new(false));
+    let called_for_recycle = called.clone();
+    let report = remove_leftovers_with_recycle_and_inventory(
+        &fx.ctx,
+        vec![pf_request(&fx, r"Program Files\Acme")],
+        OwnerGuard::NoOwner,
+        &|| false,
+        &move |path: &str, _snapshot: &platform::PathSnapshot| {
+            called_for_recycle.store(true, Ordering::Relaxed);
+            Ok(format!(r"Recycled\{path}"))
+        },
+        inv,
+    );
+    assert_eq!((report.recycled, report.kept), (0, 1));
+    assert!(
+        !called.load(Ordering::Relaxed),
+        "the recycle call must not run for a reinstalled app"
+    );
+    let LeftoverItemOutcome::Kept { reason, .. } = &report.results[0] else {
+        panic!("expected a kept outcome, got {:?}", report.results[0]);
+    };
+    assert!(
+        reason.contains("still present"),
+        "the reason must say the entry is back: {reason}"
+    );
+    assert!(fx.tree.exists(r"Program Files\Acme\app.exe"));
+}
+
+#[test]
+fn an_app_reinstalled_while_a_leftover_outside_program_files_is_shown_is_kept() {
+    let fx = PfFixture::make();
+    fx.tree.file(r"Apps\Acme\app.exe", "app");
+    let inv = FakeInventory::new();
+    set_entry_present(&inv, &leftover_key());
+    let path = fx.folder(r"Apps\Acme");
+    let request = LeftoverRequest::file_system(
+        LeftoverKind::Folder,
+        path.clone(),
+        snapshot(&path, false).expect("snapshot the shown folder"),
+        Some(leftover_key()),
+    );
+    let called = Arc::new(AtomicBool::new(false));
+    let called_for_recycle = called.clone();
+    let report = remove_leftovers_with_recycle_and_inventory(
+        &fx.ctx,
+        vec![request],
+        OwnerGuard::NoOwner,
+        &|| false,
+        &move |path: &str, _snapshot: &platform::PathSnapshot| {
+            called_for_recycle.store(true, Ordering::Relaxed);
+            Ok(format!(r"Recycled\{path}"))
+        },
+        inv,
+    );
+    assert_eq!((report.recycled, report.kept), (0, 1));
+    assert!(
+        !called.load(Ordering::Relaxed),
+        "the recycle call must not run for a reinstalled app"
+    );
+    assert!(matches!(
+        report.results[0],
+        LeftoverItemOutcome::Kept { .. }
+    ));
+    assert!(fx.tree.exists(r"Apps\Acme\app.exe"));
+}
+
 #[test]
 fn a_program_files_folder_owned_by_another_app_is_kept() {
     let fx = PfFixture::make();
