@@ -378,6 +378,78 @@ fn searches_run_on_worker_threads_and_report_progress() {
 }
 
 #[test]
+fn every_search_runs_for_every_target_on_a_worker_thread() {
+    let main = std::thread::current().id();
+    let seen_threads = Arc::new(Mutex::new(Vec::new()));
+    let make = |name: &'static str, thread_seen: &Arc<Mutex<Vec<ThreadId>>>| {
+        let seen = Arc::clone(thread_seen);
+        search(name, move |target, _| {
+            seen.lock().unwrap().push(std::thread::current().id());
+            ok(vec![leftover(
+                LeftoverKind::Folder,
+                &format!(r"C:\Apps\{}", target.app.id),
+                &target.app.id,
+                &[ConfidenceReason::ExplicitConnection],
+            )])
+        })
+    };
+    let searches = vec![make("alpha", &seen_threads), make("beta", &seen_threads)];
+    let targets = vec![snapshot("One", None, None), snapshot("Two", None, None)];
+    let (_seen, progress) = progress_recorder();
+    let result = find_leftovers(
+        &searches,
+        &targets,
+        &targets,
+        &rules(),
+        2,
+        &Cancel::default(),
+        &progress,
+    );
+    assert!(!result.cancelled);
+    assert!(result.problems.is_empty());
+    // Two searches for each of two targets, each on a
+    // worker; the two searches return the same place for
+    // a target, so they merge into one item per target.
+    assert_eq!(result.leftovers.len(), 2);
+    let threads = seen_threads.lock().unwrap().clone();
+    assert_eq!(threads.len(), 4);
+    assert!(
+        threads.iter().all(|thread| *thread != main),
+        "work must not run on the calling thread"
+    );
+}
+
+#[test]
+fn find_leftovers_gives_the_same_list_whatever_order_the_searches_run_in() {
+    let make = |name: &'static str, reason: ConfidenceReason| {
+        search(name, move |target, _| {
+            ok(vec![leftover(
+                LeftoverKind::Folder,
+                r"C:\Apps\Acme",
+                &target.app.id,
+                &[reason],
+            )])
+        })
+    };
+    let first = make("alpha", ConfidenceReason::ExplicitConnection);
+    let second = make("beta", ConfidenceReason::ProductNamePerfectMatch);
+    let target = snapshot("Acme", None, None);
+    let (_seen, progress) = progress_recorder();
+    let run = |searches: &[LeftoverSearch]| {
+        find_leftovers(
+            searches,
+            std::slice::from_ref(&target),
+            std::slice::from_ref(&target),
+            &rules(),
+            2,
+            &Cancel::default(),
+            &progress,
+        )
+    };
+    assert_eq!(run(&[first.clone(), second.clone()]), run(&[second, first]));
+}
+
+#[test]
 fn a_search_that_fails_becomes_a_problem_with_its_name_and_the_others_go_on() {
     let searches = vec![
         search("broken", |_, _| Err("pretend failure".to_owned())),

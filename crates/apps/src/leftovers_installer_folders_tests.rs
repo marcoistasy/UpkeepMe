@@ -162,3 +162,19 @@ fn a_missing_folders_key_is_not_a_problem() {
     assert!(result.leftovers.is_empty());
     assert!(result.problems.is_empty());
 }
+
+#[test]
+fn a_value_in_the_installer_folders_key_is_listed_without_a_tick_box() {
+    // The `Folders` key is Windows Installer bookkeeping.
+    let source = FakeRegistrySearchSource::new().with_value(
+        &kp(LM, FOLDERS),
+        Some(r"C:\Apps\Acme\data"),
+        crate::RegistryValue {
+            value_type: crate::RegistryValueType::Sz,
+            data: crate::RegistryValueData::Text(String::new()),
+        },
+    );
+    let result = find_installer_folders(&source, &target(), &[]);
+    assert_eq!(result.leftovers.len(), 1);
+    assert!(!result.leftovers[0].tickable);
+}

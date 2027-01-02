@@ -53,7 +53,7 @@
 
 ### Part 4: Rules and tests, steps 5j to 5l
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -211,4 +211,11 @@
 - Problem (5h.2, test only): the uninstaller shortcut test had the uninstaller inside the install folder, so the uninstaller match was masked. Added `a_shortcut_at_the_uninstaller_outside_the_install_folder_is_found` (verified it fails when that match is removed).
 - Problem (5h.3, test only): prefetch penalty was tested only against an exact name, not a prefix sibling. Added `a_prefetch_name_only_a_sibling_executable_uses_gets_no_penalty`.
 - Problem (5i.1, test and documentation only): no test that `RegisteredApplications` children are skipped, and the blacklist was not shown next to BCU's. Added `a_key_under_registered_applications_is_not_reached` and `key_blacklist_is_bcu_s_list_in_order`; the comment above `KEY_BLACKLIST` now shows BCU's list next to ours (identical, in the same order).
+
+### Part 4: steps 5j to 5l
+
+- Problem (5j.2, test only): `Classes\Installer` and `UserData` findings were tested as untickable, but no test asserted the same for `Installer\Folders` values. Added `a_value_in_the_installer_folders_key_is_listed_without_a_tick_box` (verified it fails when `set_tickable(false)` is removed).
+- Problem (5l.1, test only): worker-thread and progress tests each used one target, so nothing pinned every search running for every target. Added `every_search_runs_for_every_target_on_a_worker_thread`.
+- Problem (5l.4, test only): the order test only reversed `merge_leftovers` input, not the searches run through `find_leftovers`. Added `find_leftovers_gives_the_same_list_whatever_order_the_searches_run_in`.
+- No code defects found. The other 6 numbered rules (5j.1, 5k.1-3, 5l.2-3) each had a function and a test that fails if the rule is broken; all 9 are now covered. Full `.\scripts\ci.ps1` passed.
 - No code defects found. The other 7 numbered rules (5g.1, 5g.3, 5h.1, 5h.4, 5i.2, 5i.3, 5i.4) each had a function and a test that fails if the rule is broken; all 11 are now covered. Full `.\scripts\ci.ps1` passed.
