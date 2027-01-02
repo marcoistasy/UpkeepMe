@@ -355,6 +355,7 @@ Checked: Yes
 ## Step 5q: Leftovers that need administrator rights
 
 **Status:** Done
+Checked: Yes
 
 **Functionality added:** Leftovers in Program Files and in the machine's registry can be removed through the helper.
 
