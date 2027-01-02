@@ -26,7 +26,7 @@ Reference files are relative to `ref/bcu/source` for BCU and `ref/mole` for Mole
 | Queue with pause, stop, skip and end | `SortIntelligently` in `BulkCrapUninstaller/Functions/AppUninstaller.cs`, `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 4d | Built |
 | Removing Store apps and Windows Features | `StoreAppHelper/AppManager.cs` | 4e | Built |
 | Apps that need administrator rights | none, our own design | 4f | Built |
-| Review, Run and Finished | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 4g-1 to 4g-6 | Built. A scan no longer disturbs an open Review sheet (4g-4); uninstalling stays off by default and can be switched on for one start with `--try uninstall` (4g-5); the real Apps, Review, Run and Run-test files were split by subject with no behaviour change (4g-6) |
+| Review, Run and Finished | `UninstallTools/Uninstaller/BulkUninstallTask.cs` | 4g-1 to 4j | Built. A scan no longer disturbs an open Review sheet (4g-4); uninstalling was switched on for one start with `--try uninstall` (4g-5) and is on by default (4j); the real Apps, Review, Run and Run-test files were split by subject with no behaviour change (4g-6) |
 | Leftovers with ratings and reasons | `UninstallTools/Junk/` | 5a to 5r | Demo only. The real Finished screen says they come later |
 | Program folders nobody owns | `UninstallTools/Junk/ProgramFilesOrphans.cs` | 5s | To Do |
 | Startup manager | `UninstallTools/Startup/` | 8h to 8m | Demo only |

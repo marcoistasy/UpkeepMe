@@ -22,10 +22,10 @@
 //!
 //! Ticking works, and `real_review` checks the ticked live
 //! apps. A run starts only when a run factory was supplied:
-//! `RealApps::start` passes one only when `Feature::Uninstall`
-//! is on (by default or with `--try uninstall`), so without it
-//! the Review button stays disabled and `review_run` refuses.
-//! Only tests pass a run factory, with a pretend PC. A
+//! `RealApps::start` passes one when `Feature::Uninstall` is
+//! on (on by default), so without a factory the Review
+//! button stays disabled and `review_run` refuses. Tests
+//! pass a run factory with a pretend PC. A
 //! failed source keeps the other rows
 //! and is named in plain words, a cancelled scan keeps the rows
 //! found so far and says the list is incomplete, and unknown
@@ -110,8 +110,8 @@ impl RealApps {
     /// first scan. Only ever called without `--demo`. This
     /// is the only place that supplies the real Review
     /// factory: the one that makes `ThisPc::new()`. The run
-    /// factory is passed only when uninstalling is on for
-    /// this start (`tried` from `--try`).
+    /// factory is passed when uninstalling is on for this
+    /// start (`tried` from `--try`; on by default).
     pub fn start(window: &MainWindow, tried: &[Feature]) -> Arc<Self> {
         let factory: OutsideFactory = Arc::new(|_window: isize| {
             Box::new(apps::uninstall::real::ThisPc::new()) as Box<dyn apps::uninstall::Outside>
@@ -150,7 +150,7 @@ impl RealApps {
     /// Builds the real page with a Review factory of the
     /// caller's choosing, for Review tests. The factory is
     /// called only on the Review worker thread. No run
-    /// factory, so Run stays off.
+    /// factory, so Run stays disabled here.
     #[cfg(test)]
     pub fn with_engine_and_dialog_and_factory(
         window: &MainWindow,

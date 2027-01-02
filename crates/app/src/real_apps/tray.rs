@@ -12,6 +12,8 @@ impl super::RealApps {
     /// factory the sheet keeps it disabled, and with one
     /// the sheet re-pushes its own totals and label when
     /// it is checked. The restore point stays hidden.
+    /// The placeholder is the no-factory label, since the
+    /// sheet has not checked anything yet.
     pub fn push_tray(&self, window: &MainWindow) {
         let state = lock(&self.state);
         let count = state.list.selected_count();
@@ -50,7 +52,7 @@ impl super::RealApps {
             window.set_tray_mode(true);
             window.set_review_uninstall_total(size.clone().into());
             window.set_review_total(size.into());
-            window.set_review_run_label(crate::real_review::RUN_LABEL.into());
+            window.set_review_run_label(crate::real_review::NO_FACTORY_LABEL.into());
         }
     }
 

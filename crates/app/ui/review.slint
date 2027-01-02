@@ -188,8 +188,8 @@ export component ReviewSheet inherits SheetPanel {
     in-out property <bool> restore-point: false;
     // Real apps (step 4g, part 1): the sheet is checking while the
     // worker thread reviews, and Run and the restore point stay off
-    // until uninstalling is switched on. Defaults keep the demo
-    // sheet exactly as it was.
+    // while it checks. Defaults keep the demo sheet exactly as it
+    // was.
     in property <bool> checking: false;
     in property <string> admin-note: "";
     in property <bool> restore-point-shown: true;

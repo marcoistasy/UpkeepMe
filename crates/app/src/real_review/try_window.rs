@@ -10,7 +10,7 @@ use crate::MainWindow;
 
 use super::lock;
 use super::text::{reason_text, window_id};
-use super::{Held, RUN_LABEL, TryDelivery};
+use super::{CHECKING_LABEL, Held, TryDelivery};
 
 impl super::RealReview {
     /// Re-reviews one app with `Style::OwnWindow` on a
@@ -36,7 +36,7 @@ impl super::RealReview {
         window.set_review_total("".into());
         window.set_review_uninstall_total("".into());
         window.set_review_admin_note("".into());
-        window.set_review_run_label(RUN_LABEL.into());
+        window.set_review_run_label(CHECKING_LABEL.into());
         window.set_review_run_enabled(false);
         window.set_review_restore_point_shown(false);
         window.set_review_checking(true);

@@ -21,9 +21,8 @@
 //! module, decides which rows are still there, and only
 //! removed apps are unticked.
 //!
-//! Production passes a run factory only when uninstalling is
-//! on (by default or with `--try uninstall`). Only tests
-//! pass one with a pretend `Outside`.
+//! Production passes a run factory when uninstalling is on
+//! (on by default). Tests pass one with a pretend `Outside`.
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};

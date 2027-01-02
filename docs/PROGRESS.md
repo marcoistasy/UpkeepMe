@@ -4,10 +4,10 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 
 ## Now
 
-- **Phase:** 4, Uninstalling
-- **Next step:** 4j, in `docs/phases/steps/PHASE4-STEPS.md`
+- **Phase:** 4, Uninstalling — done, waiting for the user's approval before Phase 5
+- **Next step:** none, until the user approves Phase 4
 - **Approved by the user:** Phases 0, 1, 2 and 3
-- **Switched on for real use:** nothing yet. The app finds and exports apps, and changes nothing
+- **Switched on for real use:** uninstalling, by default. `--try uninstall` still marks the window title as testing.
 
 ## Done so far
 
@@ -17,7 +17,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 | 1 The whole GUI in demo mode | Done |
 | 2 Safety | Done |
 | 3 Finding apps | Done |
-| 4 Uninstalling | 4a to 4g-6 done: uninstalling works from Review to Finished in tests, can be switched on for one start with `--try uninstall`, and the real Apps/Review/Run files are split by subject. A trial run under Wine worked, and the user accepted it as step 4i |
+| 4 Uninstalling | Done: 4j switches uninstalling on by default, so it works in the normal app without a test switch. A trial run under Wine worked, and the user accepted it as step 4i |
 | 5 to 11 | To Do |
 
 ## Decisions that later steps must keep
@@ -46,7 +46,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 **Removing**
 
 14. The program-folder permission must not be used in the helper before step 5q. An administrator can be a different user, and the helper would then read the wrong user's apps.
-15. `ON_BY_DEFAULT` stays empty until step 4j. Until then a real run needs `--try uninstall`, used only by the user, as `docs/TESTING.md` says.
+15. Step 4j put `Feature::Uninstall` in `ON_BY_DEFAULT`: uninstalling is on by default. `--try uninstall` still marks the window title as testing, for the user's real-PC tests in `docs/TESTING.md`.
 
 **Testing**
 

@@ -491,7 +491,7 @@ fn approved_apps_are_shown_in_run_order_with_methods_and_admin_warning() {
     );
     assert_eq!(
         window.get_review_run_label().as_str(),
-        "Uninstalling is not switched on yet"
+        crate::real_review::NO_FACTORY_LABEL
     );
     assert!(!window.get_review_run_enabled());
     assert!(!window.get_review_restore_point_shown());
@@ -975,7 +975,7 @@ fn approved_apps_lead_in_run_order_and_unapproved_follow_with_their_reasons() {
     // approved apps on the sheet.
     assert_eq!(
         window.get_review_run_label().as_str(),
-        "Uninstalling is not switched on yet"
+        crate::real_review::NO_FACTORY_LABEL
     );
     assert!(!window.get_review_run_enabled());
 }

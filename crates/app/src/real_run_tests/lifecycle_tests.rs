@@ -8,7 +8,7 @@ use slint::{ComponentHandle, platform::WindowEvent};
 use upkeepme_core::app::RegistryHive;
 
 use crate::RunRowState;
-use crate::real_review::RUN_LABEL;
+use crate::real_review::NO_FACTORY_LABEL;
 use crate::real_run::CLOSE_MESSAGE;
 
 use super::SECOND;
@@ -144,7 +144,10 @@ fn no_run_starts_when_the_run_factory_is_none() {
     wait_rows(&setup, 1);
     tick(&setup, "Alpha");
     open_review(&setup);
-    assert_eq!(setup.window.get_review_run_label().as_str(), RUN_LABEL);
+    assert_eq!(
+        setup.window.get_review_run_label().as_str(),
+        NO_FACTORY_LABEL
+    );
     assert!(!setup.window.get_review_run_enabled());
     setup.window.invoke_review_run_requested();
     assert!(!setup.window.get_run_shown());

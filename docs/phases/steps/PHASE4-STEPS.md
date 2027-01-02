@@ -1,6 +1,6 @@
 # Phase 4 steps: Uninstalling
 
-**Status:** To Do
+**Status:** Done
 
 Steps 4a to 4g-3 are done. Their prompts are short versions, kept as a record. Continue at the first step that says To Do.
 
@@ -39,7 +39,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 4h | The uninstall code has been checked by someone who did not write it. | Done |
 | 4h-1 | Small faults from the first trial run are gone. | Done |
 | 4i | UpkeepMe has really removed four kinds of app in a trial run, and nothing else changed. | Done |
-| 4j | Uninstalling works in the normal app, without a test switch. | To Do |
+| 4j | Uninstalling works in the normal app, without a test switch. | Done |
 
 ## Step 4a: The exact command
 
@@ -347,7 +347,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 ## Step 4j: Switch uninstalling on
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** Uninstalling works in the normal app, without a test switch.
 

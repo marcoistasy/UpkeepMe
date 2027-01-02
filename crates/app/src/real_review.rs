@@ -1,7 +1,8 @@
 //! The real Review sheet (step 4g, part 1): checking the ticked
 //! live apps and showing what would happen. Nothing is
 //! uninstalled here; the Run button starts the Run view in
-//! `real_run` only when a run factory was supplied.
+//! `real_run`, and stays disabled only when no run factory
+//! was supplied (in tests).
 //!
 //! Opening Review hands the ticked live apps and the scan
 //! generation to a worker thread. Only that thread calls the
@@ -45,7 +46,8 @@ pub(crate) use text::{method_text, reason_text};
 /// cannot be read). Called only on the worker thread.
 pub type OutsideFactory = Arc<dyn Fn(isize) -> Box<dyn Outside> + Send + Sync>;
 
-pub const RUN_LABEL: &str = "Uninstalling is not switched on yet";
+pub const CHECKING_LABEL: &str = "Checking…";
+pub const NO_FACTORY_LABEL: &str = "No run available";
 const NOTHING_TO_UNINSTALL_LABEL: &str = "Nothing here can be uninstalled";
 const ADMIN_NOTE: &str =
     "Windows will ask for administrator rights. It may ask again for some apps.";
@@ -127,9 +129,15 @@ impl RealReview {
 
     /// The Run button's label and enabled state: only with a
     /// run factory, after checking, and with approved apps.
+    /// While checking the button shows that it is checking;
+    /// with no run factory (in tests) it shows that no run
+    /// is available.
     fn run_button(&self, checking: bool, items: &[Held]) -> (String, bool) {
-        if !self.run.has_factory() || checking {
-            return (RUN_LABEL.to_owned(), false);
+        if checking {
+            return (CHECKING_LABEL.to_owned(), false);
+        }
+        if !self.run.has_factory() {
+            return (NO_FACTORY_LABEL.to_owned(), false);
         }
         let count = items.iter().filter(|held| held.approved.is_some()).count();
         if count == 0 {
@@ -174,7 +182,7 @@ impl RealReview {
         window.set_review_total("".into());
         window.set_review_uninstall_total("".into());
         window.set_review_admin_note("".into());
-        window.set_review_run_label(RUN_LABEL.into());
+        window.set_review_run_label(CHECKING_LABEL.into());
         window.set_review_run_enabled(false);
         window.set_review_restore_point_shown(false);
         window.set_review_checking(true);
@@ -249,9 +257,8 @@ impl RealReview {
 
     /// Starts the approved apps, when a run factory was
     /// supplied. With none, Run stays disabled and this does
-    /// nothing, so there is no path from the sheet to an
-    /// uninstaller. The reviewed `Approved` list is kept in
-    /// the sheet's order and handed to the run as it stands.
+    /// nothing. The reviewed `Approved` list is kept in the
+    /// sheet's order and handed to the run as it stands.
     pub fn run(&self, window: &MainWindow) {
         let items: Vec<(App, Approved)> = lock(&self.state)
             .items

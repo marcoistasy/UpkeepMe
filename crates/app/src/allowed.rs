@@ -28,9 +28,9 @@ impl Feature {
     }
 }
 
-/// Features switched on without `--try`. Empty until a feature
-/// has been tested on a real PC.
-pub const ON_BY_DEFAULT: &[Feature] = &[];
+/// Features switched on without `--try`. A feature joins
+/// this list only after it has been tested on a real PC.
+pub const ON_BY_DEFAULT: &[Feature] = &[Feature::Uninstall];
 
 /// Reads every `--try <name>` in `args`. An unknown name, a
 /// missing name, or `--try` together with `--demo` is an error:
@@ -91,10 +91,9 @@ mod tests {
     }
 
     #[test]
-    fn on_by_default_is_exactly_empty() {
-        assert!(ON_BY_DEFAULT.is_empty());
-        assert_eq!(ON_BY_DEFAULT, &[] as &[Feature]);
-        assert!(!ON_BY_DEFAULT.contains(&Feature::Uninstall));
+    fn on_by_default_includes_uninstall() {
+        assert_eq!(ON_BY_DEFAULT, &[Feature::Uninstall] as &[Feature]);
+        assert!(ON_BY_DEFAULT.contains(&Feature::Uninstall));
     }
 
     #[test]
@@ -146,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_feature_is_on_only_from_the_default_or_try() {
-        assert!(!is_on(Feature::Uninstall, &[]));
+        assert!(is_on(Feature::Uninstall, &[]));
         assert!(is_on(Feature::Uninstall, &[Feature::Uninstall]));
     }
 

@@ -733,10 +733,7 @@ fn real_apps_tick_but_uninstall_is_refused() {
     window.invoke_toggle_requested(0);
     assert_eq!(window.get_selected_count(), 1);
     assert!(window.get_tray_mode());
-    assert_eq!(
-        window.get_review_run_label().as_str(),
-        "Uninstalling is not switched on yet"
-    );
+    assert_eq!(window.get_review_run_label().as_str(), "No run available");
     assert!(!window.get_review_run_enabled());
     assert!(!window.get_review_restore_point_shown());
     assert_eq!(
