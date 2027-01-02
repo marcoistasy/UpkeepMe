@@ -134,6 +134,17 @@ fn a_trimmed_product_name_of_four_or_fewer_characters_fails_at_once() {
 }
 
 #[test]
+fn a_four_character_name_with_a_multibyte_letter_never_matches() {
+    // `Café` is 4 characters (5 bytes): the short-name
+    // limit counts characters, so it never matches, exactly
+    // as `Acme` does.
+    assert_eq!(match_string_to_product_name("Café", "", "Café"), -1);
+    assert_eq!(match_string_to_product_name("Café X", "", "Café"), -1);
+    // Five characters, one of them multibyte, does match.
+    assert_eq!(match_string_to_product_name("Café X", "", "Café X"), 0);
+}
+
+#[test]
 fn a_publisher_equal_to_the_app_name_does_not_break_the_match() {
     // Trimming the publisher out of a product name that is
     // the publisher leaves nothing, so the retry must not

@@ -565,6 +565,22 @@ fn a_value_name_holding_a_backslash_and_an_unnamed_value_round_trip() {
 }
 
 #[test]
+fn a_value_name_with_a_control_character_fails_and_writes_nothing() {
+    // A bell in a value name has no .reg escape, so the
+    // backup refuses instead of writing an unparseable
+    // file; the key itself is untouched.
+    let key = TestRegistryKey::new("control-name");
+    key.set_text("Bell\u{7}Name", "value");
+    let tree = TempTree::new();
+    let dir = backups_dir(&tree);
+    assert!(
+        backup_registry_key(&key.address(), &dir).is_err(),
+        "a control character in a value name cannot be escaped"
+    );
+    assert!(!dir.exists(), "a failed backup creates no folder");
+}
+
+#[test]
 fn a_subkey_with_brackets_fails_and_writes_nothing() {
     let key = TestRegistryKey::new("bracketed");
     let bad = key.create_child("[bad]");
