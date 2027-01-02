@@ -25,6 +25,8 @@ pub mod recycle;
 pub mod registry_apps;
 pub mod registry_raw;
 pub(crate) mod registry_raw_parse;
+#[cfg(feature = "test-fixtures")]
+pub mod registry_test_fixture;
 pub mod save_dialog;
 pub mod scoop;
 pub mod steam;
@@ -127,6 +129,8 @@ pub use registry_apps::{
 pub use registry_raw::{
     RawFieldProblem, RawRegistryEntry, list_uninstall_keys, read_raw_uninstall_entry,
 };
+#[cfg(feature = "test-fixtures")]
+pub use registry_test_fixture::TestRegistryKey;
 pub use save_dialog::{ExportFormat, SaveDialogResult, show_save_dialog};
 pub use scoop::{ScoopAppRecord, ScoopEnumeration, enumerate_scoop};
 pub use steam::{SteamEnumeration, SteamGameRecord, enumerate_steam, enumerate_steam_games};

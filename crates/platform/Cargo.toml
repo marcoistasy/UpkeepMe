@@ -6,6 +6,13 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+default = []
+# Test-only: `registry_test_fixture` makes registry keys
+# under the current user. `safety`'s dev-dependency enables
+# it for its tests; a normal build never links it.
+test-fixtures = []
+
 [dependencies]
 upkeepme-core = { path = "../upkeepme-core" }
 windows = { version = "0.62", features = [

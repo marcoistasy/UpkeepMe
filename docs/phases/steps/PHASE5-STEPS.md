@@ -36,7 +36,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 5k | Firewall rules and Windows' diagnostic entries for the app are found. | Done |
 | 5l | Everything found becomes one list without doubles, and one failed search does not stop the others. | Done |
 | 5m | Only leftovers that provably belong to no other app can be ticked. | Done |
-| 5n | Before a registry item is removed, it is saved to a file that can restore it. | To Do |
+| 5n | Before a registry item is removed, it is saved to a file that can restore it. | Done |
 | 5o | One registry key or value can be removed, and only after its backup. | To Do |
 | 5p | The leftovers that the user ticked are removed in a second, separate step. | To Do |
 | 5q | Leftovers in Program Files and in the machine's registry can be removed through the helper. | To Do |
@@ -292,7 +292,7 @@ Checked: Yes
 
 ## Step 5n: Backing up registry items
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** Before a registry item is removed, it is saved to a file that can restore it.
 

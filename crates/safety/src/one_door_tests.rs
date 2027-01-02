@@ -80,10 +80,16 @@ const FORBIDDEN: &[&str] = &[
 ///   beside it and then swaps it in. It is the only writer
 ///   that takes a caller-chosen path, and it refuses links,
 ///   folders and network paths.
+/// - `registry_backup.rs` (step 5n) creates the fixed
+///   backups folder; the `.reg` file itself is written
+///   through `write_export_file`.
 const FILE_WRITERS: &[(&str, &[&str])] = &[
     ("op_log_write.rs", WRITER_TOKENS),
     ("app_cache_file.rs", WRITER_TOKENS),
     ("export_file.rs", WRITER_TOKENS),
+    // Step 5n: creates the backups folder only; the file
+    // itself goes through `write_export_file`.
+    ("registry_backup.rs", &["create_dir_all"]),
 ];
 
 const WRITER_TOKENS: &[&str] = &[
@@ -97,7 +103,18 @@ const WRITER_TOKENS: &[&str] = &[
 /// The `platform` files that implement the raw primitives. No
 /// other `platform` production file may contain a deletion
 /// call; `lib.rs` only re-exports the primitives.
-const PLATFORM_PRIMITIVES: &[&str] = &["delete_entry.rs", "recycle.rs", "win32.rs"];
+///
+/// `registry_test_fixture.rs` is exempted for a different
+/// reason: it is compiled only with the `test-fixtures`
+/// feature, which only `safety`'s dev-dependency enables,
+/// and it creates and deletes only test keys under the
+/// current user. No production caller uses it.
+const PLATFORM_PRIMITIVES: &[&str] = &[
+    "delete_entry.rs",
+    "recycle.rs",
+    "win32.rs",
+    "registry_test_fixture.rs",
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {

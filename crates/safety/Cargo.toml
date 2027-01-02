@@ -9,3 +9,8 @@ authors.workspace = true
 [dependencies]
 upkeepme-core = { path = "../upkeepme-core" }
 platform = { path = "../platform" }
+
+# Tests only: the registry backup tests make test keys
+# under the current user through platform's fixture.
+[dev-dependencies]
+platform = { path = "../platform", features = ["test-fixtures"] }
