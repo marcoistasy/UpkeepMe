@@ -89,11 +89,17 @@ mod leftover_fakes_tests;
 #[allow(clippy::disallowed_methods)]
 mod leftover_sources_tests;
 #[cfg(test)]
+mod leftovers_appcompat_flags_tests;
+#[cfg(test)]
 mod leftovers_folders_tests;
 #[cfg(test)]
 mod leftovers_install_tests;
 #[cfg(test)]
+mod leftovers_installer_folders_tests;
+#[cfg(test)]
 mod leftovers_prefetch_tests;
+#[cfg(test)]
+mod leftovers_registered_applications_tests;
 #[cfg(test)]
 mod leftovers_registry_tests;
 #[cfg(test)]
@@ -101,6 +107,10 @@ mod leftovers_shortcuts_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod leftovers_tests;
+#[cfg(test)]
+mod leftovers_uninstaller_keys_tests;
+#[cfg(test)]
+mod leftovers_user_assist_tests;
 #[cfg(test)]
 mod leftovers_wer_tests;
 #[cfg(test)]
