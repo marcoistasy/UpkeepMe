@@ -49,6 +49,7 @@ impl LeftoverFileSystem for PlatformLeftoverFileSystem {
                     name: entry.name,
                     path: entry.path,
                     kind: entry_kind(entry.kind),
+                    system: entry.system,
                 })
                 .collect()
         }))

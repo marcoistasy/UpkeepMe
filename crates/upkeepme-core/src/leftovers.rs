@@ -14,7 +14,9 @@
 //! A reason is stored once, in the order it was first
 //! given: BCU's `ConfidenceCollection.AddRange` drops a
 //! record already present, and `GetRawConfidence` sums
-//! what is stored. The level follows
+//! what is stored. An unnamed record, such as the depth
+//! record, has no reason and is kept as a plain total in
+//! [`Leftover::unnamed_score`]. The level follows
 //! `ConfidenceCollection.GetConfidence`: no reasons at
 //! all is `Unknown`, below 0 is `Bad`, 0 and 1
 //! `Questionable`, 2 to 4 `Good`, 5 or more `VeryGood`.
@@ -185,7 +187,14 @@ pub fn confidence_level(reasons: &[ConfidenceReason]) -> ConfidenceLevel {
     if reasons.is_empty() {
         return ConfidenceLevel::Unknown;
     }
-    let total = raw_confidence(reasons);
+    level_from_total(raw_confidence(reasons))
+}
+
+/// The level for a total, as `ConfidenceCollection`
+/// decides it once a total is known: below 0 is `Bad`,
+/// 0 and 1 `Questionable`, 2 to 4 `Good`, 5 or more
+/// `VeryGood`.
+fn level_from_total(total: i32) -> ConfidenceLevel {
     if total < 0 {
         ConfidenceLevel::Bad
     } else if total < 2 {
@@ -211,6 +220,13 @@ pub struct Leftover {
     pub app_id: String,
     /// The reasons, each once, in the order first given.
     pub reasons: Vec<ConfidenceReason>,
+    /// The total of the unnamed records a search added,
+    /// such as the depth record in `ConfidenceGenerators`
+    /// (a bare `new ConfidenceRecord(change)`, with no
+    /// reason). Zero when the search added none. The
+    /// score counts it, but there is no sentence to show
+    /// for it.
+    pub unnamed_score: i32,
 }
 
 impl Leftover {
@@ -227,11 +243,20 @@ impl Leftover {
             location: location.into(),
             app_id: app_id.into(),
             reasons: Vec::new(),
+            unnamed_score: 0,
         };
         for reason in reasons {
             leftover.add_reason(reason);
         }
         leftover
+    }
+
+    /// Set the total of the unnamed records (see
+    /// [`Leftover::unnamed_score`]). A search adds one
+    /// unnamed record per item, so this replaces, not
+    /// accumulates.
+    pub fn set_unnamed_score(&mut self, score: i32) {
+        self.unnamed_score = score;
     }
 
     /// Add a reason, unless it is already there: the same
@@ -242,14 +267,20 @@ impl Leftover {
         }
     }
 
-    /// The total of this leftover's reasons, as BCU's
-    /// `GetRawConfidence` sums them.
+    /// The total of this leftover's reasons and its
+    /// unnamed score, as BCU's `GetRawConfidence` sums
+    /// every record.
     pub fn raw_score(&self) -> i32 {
-        raw_confidence(&self.reasons)
+        raw_confidence(&self.reasons) + self.unnamed_score
     }
 
-    /// This leftover's rating from its reasons.
+    /// This leftover's rating from its reasons and its
+    /// unnamed score. No reasons and no unnamed score is
+    /// `Unknown`.
     pub fn confidence(&self) -> ConfidenceLevel {
-        confidence_level(&self.reasons)
+        if self.reasons.is_empty() && self.unnamed_score == 0 {
+            return ConfidenceLevel::Unknown;
+        }
+        level_from_total(self.raw_score())
     }
 }

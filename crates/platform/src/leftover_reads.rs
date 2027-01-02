@@ -89,6 +89,9 @@ pub struct DirectoryEntry {
     pub name: String,
     pub path: String,
     pub kind: FileEntryKind,
+    /// Whether the entry carries the system attribute
+    /// (`FILE_ATTRIBUTE_SYSTEM`).
+    pub system: bool,
 }
 
 fn kind_of(file_type: std::fs::FileType) -> FileEntryKind {
@@ -132,8 +135,16 @@ pub fn list_directory(path: &str) -> Lookup<Vec<DirectoryEntry>> {
             Err(err) => return io_unreadable::<Vec<DirectoryEntry>>("list folder", path, err),
         };
         let entry_path = entry.path();
-        let kind = match std::fs::symlink_metadata(&entry_path) {
-            Ok(metadata) => kind_of(metadata.file_type()),
+        let (kind, system) = match std::fs::symlink_metadata(&entry_path) {
+            Ok(metadata) => (
+                kind_of(metadata.file_type()),
+                // `FILE_ATTRIBUTE_SYSTEM` (4) in
+                // `windows-0.62.2`'s
+                // `Win32::Storage::FileSystem`.
+                std::os::windows::fs::MetadataExt::file_attributes(&metadata)
+                    & windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SYSTEM.0
+                    != 0,
+            ),
             Err(err) => {
                 return io_unreadable::<Vec<DirectoryEntry>>(
                     "read file kind",
@@ -146,6 +157,7 @@ pub fn list_directory(path: &str) -> Lookup<Vec<DirectoryEntry>> {
             name: entry.file_name().to_string_lossy().into_owned(),
             path: entry_path.to_string_lossy().into_owned(),
             kind,
+            system,
         });
     }
     out.sort_by(|a, b| {

@@ -358,6 +358,11 @@ pub struct DirectoryEntry {
     pub name: String,
     pub path: String,
     pub kind: EntryKind,
+    /// Whether the entry carries the Windows system
+    /// attribute (`FILE_ATTRIBUTE_SYSTEM`). A search
+    /// leaves such an entry alone, as BCU's
+    /// `IsSystemDirectory` does.
+    pub system: bool,
 }
 
 /// Folders and files, read one at a time. The real

@@ -49,11 +49,13 @@ fn the_fake_file_system_lists_only_what_the_test_put_in() {
                 name: "Acme.exe".to_owned(),
                 path: r"C:\Apps\Acme\Acme.exe".to_owned(),
                 kind: EntryKind::File,
+                system: false,
             },
             DirectoryEntry {
                 name: "Sub".to_owned(),
                 path: r"C:\Apps\Acme\Sub".to_owned(),
                 kind: EntryKind::Directory,
+                system: false,
             },
         ],
     );
@@ -64,11 +66,13 @@ fn the_fake_file_system_lists_only_what_the_test_put_in() {
                 name: "Acme.exe".to_owned(),
                 path: r"C:\Apps\Acme\Acme.exe".to_owned(),
                 kind: EntryKind::File,
+                system: false,
             },
             DirectoryEntry {
                 name: "Sub".to_owned(),
                 path: r"C:\Apps\Acme\Sub".to_owned(),
                 kind: EntryKind::Directory,
+                system: false,
             },
         ])
     );

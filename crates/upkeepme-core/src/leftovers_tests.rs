@@ -211,6 +211,28 @@ fn no_reasons_at_all_is_unknown_not_questionable() {
 }
 
 #[test]
+fn the_unnamed_score_counts_towards_the_total_but_has_no_reason() {
+    let mut item = leftover(
+        LeftoverKind::Folder,
+        r"C:\Acme",
+        vec![ConfidenceReason::ProductNamePerfectMatch],
+    );
+    assert_eq!(item.unnamed_score, 0);
+    assert_eq!(item.raw_score(), 2);
+    item.set_unnamed_score(-2);
+    // The depth record at level 2: the total falls to 0.
+    assert_eq!(item.raw_score(), 0);
+    assert_eq!(item.confidence(), ConfidenceLevel::Questionable);
+    item.set_unnamed_score(2);
+    assert_eq!(item.raw_score(), 4);
+    assert_eq!(item.confidence(), ConfidenceLevel::Good);
+    // An unnamed score alone is not "no reasons at all".
+    let mut empty = leftover(LeftoverKind::Folder, r"C:\Acme", Vec::new());
+    empty.set_unnamed_score(-2);
+    assert_eq!(empty.confidence(), ConfidenceLevel::Bad);
+}
+
+#[test]
 fn a_zero_score_with_a_reason_is_questionable() {
     // FilesArePresent is 0, so the total is 0 but there is
     // a reason, unlike the empty case above.
