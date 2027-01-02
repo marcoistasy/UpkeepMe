@@ -133,6 +133,29 @@ fn an_empty_backed_up_key_is_removed() {
 }
 
 #[test]
+fn removing_a_value_whose_name_holds_a_backslash_removes_only_it() {
+    let key = TestRegistryKey::new("backslash-value");
+    key.set_text(r"C:\Apps\Acme\data", "path value");
+    key.set_text("Kept", "yes");
+    key.set_default_text("default value");
+
+    let tree = TempTree::new();
+    let backup = backup_registry_value(
+        &key.address(),
+        Some(r"C:\Apps\Acme\data"),
+        &backups_dir(&tree),
+    )
+    .expect("backup the backslash-named value");
+    let ctx = context_with_log_in(&tree);
+    let outcome = remove_registry_item(&ctx, &backup).expect("remove the backslash-named value");
+    assert_eq!((outcome.entries_removed, outcome.entries_total), (1, 1));
+    assert!(exists(&key.address()));
+    assert!(!value_exists(&key.address(), Some(r"C:\Apps\Acme\data")));
+    assert!(value_exists(&key.address(), Some("Kept")));
+    assert!(value_exists(&key.address(), None));
+}
+
+#[test]
 fn a_changed_value_is_kept_and_logged_skipped() {
     let key = TestRegistryKey::new("changed-value");
     key.set_text("Name", "before");

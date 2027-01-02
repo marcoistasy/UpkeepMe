@@ -489,6 +489,42 @@ fn sz_with_bell_round_trips_as_sz_not_expand_sz() {
 }
 
 #[test]
+fn a_value_name_holding_a_backslash_and_an_unnamed_value_round_trip() {
+    // A value name that is a folder path (as in
+    // Installer\Folders) and the default value, with no
+    // name of its own: both come back exactly, the
+    // backslash name escaped and the default written as
+    // `@=`.
+    let key = TestRegistryKey::new("backslash-name");
+    key.set_text(r"C:\Apps\Acme\data", "path value");
+    key.set_default_text("the default");
+    let tree = TempTree::new();
+    let backup = backup_registry_key(&key.address(), &backups_dir(&tree)).expect("backup the key");
+    let parsed = parse_reg(&backup.path);
+    let section = parsed.values().next().expect("one section");
+    assert_eq!(
+        section.get(&Some(r"C:\Apps\Acme\data".to_owned())),
+        Some(&Parsed::Sz("path value".to_owned())),
+        "the backslash value name round-trips: {section:?}"
+    );
+    assert_eq!(
+        section.get(&None),
+        Some(&Parsed::Sz("the default".to_owned())),
+        "the unnamed value is the default and round-trips"
+    );
+    // The single-value backup of the default value itself
+    // also works, naming no value.
+    let default =
+        backup_registry_value(&key.address(), None, &backups_dir(&tree)).expect("backup default");
+    let parsed = parse_reg(&default.path);
+    assert_eq!(parsed.values().next().expect("one section").len(), 1);
+    assert_eq!(
+        parsed.values().next().expect("one section")[&None],
+        Parsed::Sz("the default".to_owned())
+    );
+}
+
+#[test]
 fn a_subkey_with_brackets_fails_and_writes_nothing() {
     let key = TestRegistryKey::new("bracketed");
     let bad = key.create_child("[bad]");
