@@ -122,7 +122,7 @@
 
 ### Part 9: Break the rules (2 of 2)
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -249,3 +249,12 @@
 - `C:\Games\Foo` matching `C:\Games\Foobar` (`similar_names.rs`: `\` boundary dropped): failed `similar_names_tests::a_sibling_with_a_similar_name_is_not_the_shared_folder` (Shared vs Shared2, same shape) (upkeepme-core). Restored.
 - An incomplete (unreadable) app list still allowing a tick box (`leftover_folder.rs`: inventory error treated as empty): failed `leftover_folder_tests::an_unreadable_app_list_refuses` (safety). Restored.
 - No rule needed a new test: every break failed an existing test. No broken code left; `git status` clean before this results entry.
+
+### Part 9: break the rules (2 of 2)
+
+- No backup (`registry_removal.rs`: `BackupMissing` check dropped): failed `registry_removal_tests::a_missing_backup_file_is_refused_and_the_key_stays` (safety). Restored.
+- Changed since shown (`leftover_removal.rs`: first `snapshot_still_matches` check disabled): failed `leftover_removal_tests::a_file_replaced_since_it_was_shown_is_kept` (safety). Restored.
+- Different user (`uninstall/helper.rs`: `!same_user` check disabled): failed `uninstall_helper_tests::a_different_user_gets_no_leftover_request_through` (apps). Restored.
+- Questionable pre-ticked (`finished_leftovers.rs`: `pre_ticked` also allowed `Questionable`): failed `finished_leftovers::tests::pre_ticked_only_good_or_better_and_tickable`, `finished_leftovers::tests::demo_leftovers_keep_their_pre_ticks_and_ratings` and two `real_run_tests::finished` tests (app). Restored.
+- Problem (Leftovers off, test only): dropping the `!self.leftovers_on` guard in `real_run/finished.rs::remove_leftovers` failed no test — the enabled flag was tested, never a `Remove` command while off. Added `a_remove_command_with_leftovers_off_removes_nothing` (verified it fails with the guard dropped and passes restored; committed separately), then restored the guard.
+- No broken code left: `git status` shows only this results entry before its commit.
