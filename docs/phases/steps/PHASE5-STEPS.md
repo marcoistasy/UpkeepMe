@@ -413,6 +413,7 @@ Checked: Yes
 ## Step 5t: The hard cases
 
 **Status:** Done
+Checked: Yes
 
 **Functionality added:** Proof that no leftover of one app can take something from another.
 
