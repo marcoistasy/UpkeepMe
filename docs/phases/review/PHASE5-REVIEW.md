@@ -161,7 +161,7 @@
 
 ### Part 11: Only the allowed doors
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -264,3 +264,11 @@
 - The other nine cases (`Data`/`Common`, publisher equal to app name, reinstalled app, junction into Documents, backslash and unnamed values, unwritable `.reg` backup, 5,000 leftovers, and the two own cases) were done in commits `5609b20` to `1b658cd` and `0abf8dc`.
 - Case 6, a registry key that points to another key, is done with a real link: the platform test fixture builds one with `REG_OPTION_CREATE_LINK` and a `REG_LINK` `SymbolicLinkValue`, using the current user's SID from the token API. All three new tests first failed: removing the link, a tree with a link child, or a value through a link deleted the target's values.
 - Fixed by `platform::registry_key_is_link` (opened with `REG_OPTION_OPEN_LINK`) and a `SymbolicLink` refusal in `remove_key_tree` and `remove_value` before any delete. All three tests now pass: link, parent and target stay intact, with one `Skipped` log record. Full `.\scripts\ci.ps1` passed.
+
+### Part 11: Only the allowed doors
+
+- `RegDelete*` (non-test): only `crates/platform/src/registry_delete.rs:76` (`RegDeleteValueW`) and `:113` (`RegDeleteKeyExW`), reached only via `crates/safety/src/registry_removal.rs:185` `remove_registry_item` (calls at `:313`, `:363`, `:384`); no `RegDelete*` in `safety` production code. Test-fixture deletes only at `crates/platform/src/registry_test_fixture.rs:230,318` (dev-only `test-fixtures` feature).
+- `RegSetValue*`/`RegCreateKey*` (non-test production): none. Tests only: `crates/platform/src/leftover_reads_tests.rs:154,189,207,222` and `crates/platform/src/registry_test_fixture.rs:89,272,294,334`, all on keys under `Software\UpkeepMe\Tests\...` created by the fixture itself.
+- `recycle(` calls outside `safety`: none. Definition only at `crates/platform/src/recycle.rs:66`; production calls only at `crates/safety/src/removal_impl.rs:265` and `crates/safety/src/program_folder_recycle.rs:198` (via `&platform::recycle` at `removal_impl.rs:219`, `program_folder_recycle.rs:101`, `leftover_removal.rs:163`).
+- Removals without a log record: none. Every actual removal goes through a logging door: `crates/safety/src/removal.rs:390-413` (via `finish_recycle`/`remove_validated_tree`), `crates/safety/src/program_folder_recycle.rs:110-135`, `crates/safety/src/registry_removal.rs:185-217`, each logging on success and failure. Pre-door keeps in `crates/safety/src/leftover_removal.rs:282-325` and `crates/apps/src/uninstall/leftover.rs:85-131` remove nothing.
+- No faults found; nothing changed. Full `.\scripts\ci.ps1` passed.
