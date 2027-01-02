@@ -723,6 +723,34 @@ fn junk_search_roots_follow_the_reference_order() {
 }
 
 #[test]
+fn five_thousand_folders_are_all_rated_without_loss() {
+    let children: Vec<DirectoryEntry> = (0..5_000)
+        .map(|index| {
+            dir(
+                "Acme Editor",
+                &format!(r"C:\AppData\Acme Editor {index:05}"),
+            )
+        })
+        .collect();
+    let fs = root(
+        FakeLeftoverFileSystem::new().children(r"C:\AppData", children),
+        r"C:\AppData",
+    );
+    let target = app("{ONE}", "Acme Editor", "Acme Inc", None);
+    let result = search(fs, &[r"C:\AppData"], &target, &[], no_exclusions());
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    assert_eq!(
+        result.leftovers.len(),
+        5_000,
+        "every matching folder is listed"
+    );
+    let mut locations: Vec<&str> = locations(&result);
+    locations.sort();
+    locations.dedup();
+    assert_eq!(locations.len(), 5_000, "no folder is listed twice");
+}
+
+#[test]
 fn a_junction_into_documents_is_neither_rated_nor_entered() {
     // A link named for the app, pointing into Documents,
     // with a matching folder below it: the link itself is

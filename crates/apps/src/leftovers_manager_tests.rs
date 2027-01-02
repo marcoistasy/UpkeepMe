@@ -53,6 +53,54 @@ fn leftover(
     Leftover::new(kind, location, app_id, reasons.iter().copied())
 }
 
+#[test]
+fn five_thousand_leftovers_merge_and_sort_without_loss() {
+    // 5,000 distinct leftovers, given in reverse order:
+    // every one comes back exactly once, sorted by place.
+    let input: Vec<Leftover> = (0..5_000)
+        .rev()
+        .map(|index| {
+            leftover(
+                LeftoverKind::Folder,
+                &format!(r"C:\AppData\Acme {index:05}"),
+                "{ONE}",
+                &[ConfidenceReason::ProductNamePerfectMatch],
+            )
+        })
+        .collect();
+    let merged = merge_leftovers(&input, &rules());
+    assert_eq!(merged.len(), 5_000, "no leftover is lost or duplicated");
+    let locations: Vec<&str> = merged.iter().map(|item| item.location.as_str()).collect();
+    let mut sorted = locations.clone();
+    sorted.sort();
+    assert_eq!(locations, sorted, "the merged list is sorted by place");
+    assert!(
+        merged
+            .iter()
+            .all(|item| item.reasons == [ConfidenceReason::ProductNamePerfectMatch]),
+        "every item keeps its reason"
+    );
+
+    // 5,000 copies of one leftover merge into one, with
+    // the shared reason counted once.
+    let duplicates: Vec<Leftover> = (0..5_000)
+        .map(|_| {
+            leftover(
+                LeftoverKind::Folder,
+                r"C:\AppData\Acme",
+                "{ONE}",
+                &[ConfidenceReason::ProductNamePerfectMatch],
+            )
+        })
+        .collect();
+    let merged = merge_leftovers(&duplicates, &rules());
+    assert_eq!(merged.len(), 1);
+    assert_eq!(
+        merged[0].reasons,
+        [ConfidenceReason::ProductNamePerfectMatch]
+    );
+}
+
 fn rules() -> CleanupRules {
     CleanupRules::default()
 }
