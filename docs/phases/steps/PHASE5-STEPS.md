@@ -293,6 +293,7 @@ Checked: Yes
 ## Step 5n: Backing up registry items
 
 **Status:** Done
+Checked: Yes
 
 **Functionality added:** Before a registry item is removed, it is saved to a file that can restore it.
 
