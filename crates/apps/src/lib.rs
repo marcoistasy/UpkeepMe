@@ -95,6 +95,8 @@ mod leftovers_install_tests;
 #[cfg(test)]
 mod leftovers_prefetch_tests;
 #[cfg(test)]
+mod leftovers_registry_tests;
+#[cfg(test)]
 mod leftovers_shortcuts_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]

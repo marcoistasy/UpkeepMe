@@ -7,11 +7,13 @@
 //! for the app's own install folder and uninstaller file.
 //! [`shortcuts`], [`prefetch`] and [`wer`] search for dead
 //! shortcuts and Windows' small records about the app.
+//! [`registry`] searches the `Software` registry keys.
 
 pub mod before;
 pub mod folders;
 pub mod install;
 pub mod prefetch;
+pub mod registry;
 pub mod shortcuts;
 pub mod wer;
 
@@ -27,5 +29,6 @@ pub use install::{
     find_uninstaller_location,
 };
 pub use prefetch::{PrefetchSearchResult, find_prefetch};
+pub use registry::{SoftwareRegistryResult, find_software_registry_keys, software_roots};
 pub use shortcuts::{ShortcutRoot, ShortcutSearchResult, find_shortcuts};
 pub use wer::{WerSearchResult, find_wer_reports};

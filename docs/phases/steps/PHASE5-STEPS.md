@@ -31,7 +31,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 5f | Folders in AppData, ProgramData and Program Files that match an app's name are found. | Done |
 | 5g | The app's own folder and uninstaller file are found if they stayed behind. | Done |
 | 5h | Dead shortcuts and Windows' small records about the app are found. | Done |
-| 5i | Settings that the app left in the registry are found. | To Do |
+| 5i | Settings that the app left in the registry are found. | Done |
 | 5j | The app's uninstall records and Windows' lists of known apps are checked. | To Do |
 | 5k | Firewall rules and Windows' diagnostic entries for the app are found. | To Do |
 | 5l | Everything found becomes one list without doubles, and one failed search does not stop the others. | To Do |
@@ -196,7 +196,7 @@ Checked: Yes
 
 ## Step 5i: Registry: the Software keys
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** Settings that the app left in the registry are found.
 
