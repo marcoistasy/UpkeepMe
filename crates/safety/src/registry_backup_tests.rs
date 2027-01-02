@@ -420,6 +420,24 @@ fn escaping_covers_quotes_backslashes_and_line_breaks() {
 }
 
 #[test]
+fn a_value_name_with_line_breaks_quotes_and_backslashes_is_escaped() {
+    use crate::registry_backup::format_value;
+    use platform::{RegistryValue, RegistryValueData, RegistryValueType};
+
+    assert_eq!(
+        format_value(
+            Some("one\ntwo\rthree\tfour \"q\" \\"),
+            &RegistryValue {
+                value_type: RegistryValueType::Dword,
+                data: RegistryValueData::Number(1),
+            },
+        )
+        .expect("format DWORD with an escaped name"),
+        r#""one\ntwo\rthree\tfour \"q\" \\"=dword:00000001"#
+    );
+}
+
+#[test]
 fn sz_with_control_character_uses_hex_1_and_expand_sz_uses_hex_2() {
     use crate::registry_backup::format_value;
     use platform::{RegistryValue, RegistryValueData, RegistryValueType};

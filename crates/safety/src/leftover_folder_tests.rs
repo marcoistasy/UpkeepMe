@@ -247,6 +247,24 @@ fn an_app_whose_icon_points_inside_the_folder_is_refused() {
 }
 
 #[test]
+fn an_uninstall_command_pointing_inside_the_folder_is_refused() {
+    let fx = Fixture::make();
+    let folder = fx.dir(r"Apps\Acme\App");
+    let command = format!(r#""{folder}\unins000.exe" /S"#);
+    let inv = FakeInventory::with_apps(vec![RegisteredApp {
+        id: "AcmeOther".to_owned(),
+        install_location: None,
+        display_icon: None,
+        uninstall_string: Some(command),
+        quiet_uninstall_string: None,
+    }]);
+    assert!(matches!(
+        check(&fx, &folder, None, &inv),
+        Err(LeftoverFolderRefusal::CommandPointsInside { .. })
+    ));
+}
+
+#[test]
 fn a_steam_library_root_is_refused() {
     let fx = Fixture::make();
     let steam = fx.dir(r"Steam");

@@ -66,7 +66,7 @@
 
 ### Part 5: Rules and tests, steps 5m to 5o
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -219,3 +219,12 @@
 - Problem (5l.4, test only): the order test only reversed `merge_leftovers` input, not the searches run through `find_leftovers`. Added `find_leftovers_gives_the_same_list_whatever_order_the_searches_run_in`.
 - No code defects found. The other 6 numbered rules (5j.1, 5k.1-3, 5l.2-3) each had a function and a test that fails if the rule is broken; all 9 are now covered. Full `.\scripts\ci.ps1` passed.
 - No code defects found. The other 7 numbered rules (5g.1, 5g.3, 5h.1, 5h.4, 5i.2, 5i.3, 5i.4) each had a function and a test that fails if the rule is broken; all 11 are now covered. Full `.\scripts\ci.ps1` passed.
+
+### Part 5: steps 5m to 5o
+
+- Problem (5m.2, test only): ownership elsewhere was tested for install folders and icons, but not for an uninstall command pointing inside. Added `an_uninstall_command_pointing_inside_the_folder_is_refused`.
+- Problem (5m.3, test only): no test that `apply_ownership` keeps a failed folder listed, untickable, with the reason. Split it into `apply_ownership_with` and added `a_folder_that_fails_ownership_stays_listed_untickable_with_the_reason` (verified it fails when the untickable marking is removed).
+- Problem (5n.2, test only): `escape_quoted` was tested, but not a value *name* with line breaks, quotes and backslashes through `format_value`. Added `a_value_name_with_line_breaks_quotes_and_backslashes_is_escaped`.
+- Problem (5o.2, test only): the HKLM 32-bit view refusal was tested for a key, not a value. Added `a_hk_lm_32_bit_value_is_refused`.
+- Problem (5o.4, test only): a refused removal through `remove_registry_item` had no log check. Extended `a_key_below_the_5i_depth_is_refused` to assert one `Skipped` record.
+- No code defects found. The other 8 numbered rules (5m.1, 5m.4, 5n.1, 5n.3-4, 5o.1, 5o.3, 5o.5) each had a function and a test that fails if the rule is broken; all 13 are now covered. Full `.\scripts\ci.ps1` passed.

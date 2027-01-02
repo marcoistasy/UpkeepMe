@@ -235,6 +235,9 @@ fn a_key_below_the_5i_depth_is_refused() {
         "a key below the 5i depth must be refused: {result:?}"
     );
     assert!(exists(&child.address()));
+    let read = read_records(&tree);
+    assert_eq!(read.records.len(), 1, "a refused removal logs one record");
+    assert_eq!(read.records[0].action, LogAction::Skipped);
 }
 
 fn address(hive: RegistryHive, view: RegistryView, subpath: &str) -> RegistryKeyAddress {
@@ -561,6 +564,21 @@ fn windows_installer_bookkeeping_is_never_allowed() {
     assert!(!value(
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders"
     ));
+}
+
+#[test]
+fn a_hk_lm_32_bit_value_is_refused() {
+    assert!(
+        check_allowed(
+            &address(
+                RegistryHive::LocalMachine,
+                RegistryView::View32,
+                r"SOFTWARE\Acme"
+            ),
+            RegistryItemKind::Value,
+        )
+        .is_err()
+    );
 }
 
 #[test]

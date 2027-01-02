@@ -241,14 +241,26 @@ fn apply_ownership(leftovers: &mut [Leftover], targets: &[AppSnapshot]) {
         }
         return;
     };
+    apply_ownership_with(leftovers, targets, |path, key| {
+        safety::check_leftover_folder(&context, path, key).map_err(|err| err.to_string())
+    });
+}
+
+/// The ownership pass with the folder check supplied, so
+/// tests can refuse a folder without the real PC. A folder
+/// that fails stays listed, untickable, with the reason;
+/// other kinds are never checked.
+fn apply_ownership_with<F>(leftovers: &mut [Leftover], targets: &[AppSnapshot], check: F)
+where
+    F: Fn(&str, Option<&platform::UninstallKey>) -> Result<(), String>,
+{
     for leftover in leftovers.iter_mut() {
         if leftover.kind != upkeepme_core::leftovers::LeftoverKind::Folder {
             continue;
         }
         let key = uninstall_key_for(targets, &leftover.app_id);
-        if let Err(err) = safety::check_leftover_folder(&context, &leftover.location, key.as_ref())
-        {
-            leftover.mark_untickable(err.to_string());
+        if let Err(reason) = check(&leftover.location, key.as_ref()) {
+            leftover.mark_untickable(reason);
         }
     }
 }
@@ -314,4 +326,59 @@ fn removal_context() -> Option<safety::RemovalContext> {
 /// before a run (step 5d).
 pub fn capture_targets(apps: &[App]) -> Vec<AppSnapshot> {
     apps::leftovers::capture_before_run(apps, Arc::new(RealExecutableFiles)).apps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use upkeepme_core::leftovers::LeftoverKind;
+
+    #[test]
+    fn a_folder_that_fails_ownership_stays_listed_untickable_with_the_reason() {
+        let mut leftovers = vec![
+            Leftover::new(
+                LeftoverKind::Folder,
+                r"C:\Apps\Acme\App",
+                "app-1",
+                Vec::<upkeepme_core::leftovers::ConfidenceReason>::new(),
+            ),
+            Leftover::new(
+                LeftoverKind::Folder,
+                r"C:\Apps\Owned\App",
+                "app-1",
+                Vec::<upkeepme_core::leftovers::ConfidenceReason>::new(),
+            ),
+            Leftover::new(
+                LeftoverKind::RegistryKey,
+                r"HKEY_CURRENT_USER\SOFTWARE\Acme",
+                "app-1",
+                Vec::<upkeepme_core::leftovers::ConfidenceReason>::new(),
+            ),
+        ];
+        let checked = std::sync::Mutex::new(Vec::new());
+        apply_ownership_with(&mut leftovers, &[], |path, _key| {
+            checked.lock().expect("lock checked").push(path.to_owned());
+            if path.contains("Owned") {
+                Err("owned by another app".to_owned())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(
+            *checked.lock().expect("lock checked"),
+            vec![
+                r"C:\Apps\Acme\App".to_owned(),
+                r"C:\Apps\Owned\App".to_owned()
+            ],
+            "only folders are ownership-checked"
+        );
+        assert!(leftovers[0].tickable);
+        assert_eq!(leftovers[0].untickable_reason, None);
+        assert!(!leftovers[1].tickable);
+        assert_eq!(
+            leftovers[1].untickable_reason.as_deref(),
+            Some("owned by another app")
+        );
+        assert!(leftovers[2].tickable, "registry items are not folders");
+    }
 }
