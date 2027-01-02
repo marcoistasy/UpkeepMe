@@ -723,6 +723,44 @@ fn junk_search_roots_follow_the_reference_order() {
 }
 
 #[test]
+fn an_app_named_data_and_a_folder_named_common_find_nothing() {
+    // `Data` has 4 characters, so it never matches a folder
+    // name; `Common` is a blacklisted folder name, so it is
+    // skipped whatever the app is called. Either way the
+    // search ends with no leftovers and no problem.
+    let make_fs = || {
+        root(
+            FakeLeftoverFileSystem::new().children(
+                r"C:\AppData",
+                vec![
+                    dir("Data", r"C:\AppData\Data"),
+                    dir("Common", r"C:\AppData\Common"),
+                ],
+            ),
+            r"C:\AppData",
+        )
+    };
+    let target = app("{DATA}", "Data", "Data Inc", None);
+    let result = search(make_fs(), &[r"C:\AppData"], &target, &[], no_exclusions());
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    assert!(
+        result.leftovers.is_empty(),
+        "a 4-letter app and a blacklisted folder find nothing: {:?}",
+        result.leftovers
+    );
+    // The same folders for an app actually named `Common`:
+    // the blacklisted folder is still skipped.
+    let common = app("{COMMON}", "Common", "Common Inc", None);
+    let result = search(make_fs(), &[r"C:\AppData"], &common, &[], no_exclusions());
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    assert!(
+        result.leftovers.is_empty(),
+        "a folder named Common is never rated: {:?}",
+        result.leftovers
+    );
+}
+
+#[test]
 fn junk_search_roots_drop_missing_values_and_a_missing_local_low() {
     let env = |name: &str| match name {
         "LOCALAPPDATA" => Some(r"C:\Users\Sam\AppData\Local".to_owned()),
