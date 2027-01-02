@@ -352,6 +352,68 @@ fn the_5i_software_rule_allows_only_rated_keys_below_the_roots() {
 }
 
 #[test]
+fn blacklist_and_never_listed_checks_are_case_insensitive() {
+    // The registry is case-insensitive, so a different spelling
+    // of a blacklisted or never-listed segment must refuse the
+    // same way. The two reported spellings first, with the
+    // refusal reason they must give.
+    for (subpath, reason) in [
+        (
+            r"SOFTWARE\microsoft\Acme",
+            crate::registry_removal::RegistryRemovalRefusal::BlacklistedSegment,
+        ),
+        (
+            r"SOFTWARE\Acme\policies",
+            crate::registry_removal::RegistryRemovalRefusal::NeverListed,
+        ),
+    ] {
+        assert_eq!(
+            check_allowed(
+                &address(RegistryHive::CurrentUser, RegistryView::View64, subpath),
+                RegistryItemKind::Key,
+            ),
+            Err(reason),
+            "{subpath}"
+        );
+    }
+    // Every blacklisted segment, in other spellings, in either
+    // position below the root. `Wow6432Node` first below
+    // `SOFTWARE` is a root of its own, so it is only checked
+    // below another segment.
+    for segment in [
+        "microsoft",
+        "MICROSOFT",
+        "mIcRoSoFt",
+        "windows",
+        "WINDOWS",
+        "classes",
+        "CLASSES",
+        "clients",
+        "CLIENTS",
+        "registeredapplications",
+        "REGISTEREDAPPLICATIONS",
+    ] {
+        assert!(!key_ok(&format!(r"SOFTWARE\{segment}\Acme")), "{segment}");
+        assert!(!key_ok(&format!(r"SOFTWARE\Acme\{segment}")), "{segment}");
+    }
+    assert!(!key_ok(r"SOFTWARE\Acme\wow6432node"));
+    assert!(!key_ok(r"SOFTWARE\Acme\WOW6432NODE"));
+    // Every never-listed leaf name, in other spellings.
+    for leaf in ["software", "SOFTWARE", "policies", "POLICIES", "Policies"] {
+        assert!(!key_ok(&format!(r"SOFTWARE\Acme\{leaf}")), "{leaf}");
+        assert!(!key_ok(&format!(r"SOFTWARE\{leaf}")), "{leaf}");
+    }
+    for leaf in [
+        "microsoft",
+        "classes",
+        "wow6432node",
+        "registeredapplications",
+    ] {
+        assert!(!key_ok(&format!(r"SOFTWARE\Acme\{leaf}")), "{leaf}");
+    }
+}
+
+#[test]
 fn the_5j_and_5k_lists_allow_exactly_the_children_they_list() {
     let key = |hive: RegistryHive, view: RegistryView, subpath: &str| {
         check_allowed(&address(hive, view, subpath), RegistryItemKind::Key).is_ok()

@@ -814,13 +814,18 @@ pub(crate) fn check_allowed(
     if relative.len() > 3 {
         return Err(RegistryRemovalRefusal::TooDeep);
     }
-    if relative
-        .iter()
-        .any(|segment| BLACKLIST.contains(&segment.as_str()))
-    {
+    if relative.iter().any(|segment| {
+        BLACKLIST
+            .iter()
+            .any(|listed| listed.eq_ignore_ascii_case(segment))
+    }) {
         return Err(RegistryRemovalRefusal::BlacklistedSegment);
     }
-    if NEVER_LISTED.contains(&relative.last().map(String::as_str).unwrap_or("")) {
+    if relative.last().is_some_and(|leaf| {
+        NEVER_LISTED
+            .iter()
+            .any(|listed| listed.eq_ignore_ascii_case(leaf))
+    }) {
         return Err(RegistryRemovalRefusal::NeverListed);
     }
     Ok(())
