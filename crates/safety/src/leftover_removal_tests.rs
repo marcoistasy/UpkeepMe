@@ -228,6 +228,36 @@ fn a_failed_recycle_keeps_the_item_and_says_so() {
 }
 
 #[test]
+fn a_registry_key_changed_since_its_backup_is_kept() {
+    let key = TestRegistryKey::new("5p-key-changed");
+    key.set_text("Name", "before");
+    let child = key.create_child("Child");
+    child.set_text("Name", "child value");
+
+    let tree = TempTree::new();
+    let backup = backup_registry_key(&key.address(), &backups_dir(&tree)).expect("backup");
+    // Change the tree after the backup: a child value is added.
+    child.set_text("Extra", "added after the backup");
+    let ctx = context_with_log_in(&tree);
+    let report = remove_leftovers(
+        &ctx,
+        vec![LeftoverRequest::registry(backup)],
+        OwnerGuard::NoOwner,
+        &|| false,
+    );
+    assert_eq!((report.registry_removed, report.kept), (0, 1));
+    assert!(matches!(
+        report.results[0],
+        LeftoverItemOutcome::Kept { .. }
+    ));
+    assert!(registry_exists(&key.address()), "changed key survives");
+    assert!(registry_exists(&child.address()), "changed child survives");
+    let read = read_log(Path::new(&tree.path("ops.log"))).expect("read operation log");
+    assert_eq!(read.records.len(), 1);
+    assert_eq!(read.records[0].action, LogAction::Skipped);
+}
+
+#[test]
 fn a_backed_up_registry_key_is_removed_through_step_5o() {
     let key = TestRegistryKey::new("5p-key");
     key.set_text("Name", "Acme");

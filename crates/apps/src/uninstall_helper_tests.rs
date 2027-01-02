@@ -962,9 +962,12 @@ fn leftover_messages_round_trip_and_wrong_messages_are_refused() {
         assert_eq!(FromHelper::from_text(&message.to_text()), Some(message));
     }
     let good = ToHelper::RecycleLeftover(folder_request(r"C:\Program Files\Acme")).to_text();
+    let registry_good =
+        ToHelper::RemoveLeftoverRegistry(registry_request(LeftoverRegistryItem::Key)).to_text();
     for bad in [
         "leftover-file\tC:\\\\Acme\tmachine\t64\tacme",
         &format!("{good}\tmore"),
+        &format!("{registry_good}\tmore"),
         &good.replace("machine", "current-user"),
         &good.replace("machine", "user64"),
         &good.replace("\t64\t", "\t16\t"),

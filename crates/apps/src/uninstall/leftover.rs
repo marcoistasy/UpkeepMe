@@ -27,7 +27,7 @@
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use platform::{RegistryHive, UninstallEntryState, uninstall_entry_state};
+use platform::{RegistryHive, UninstallEntryState, UninstallKey, uninstall_entry_state};
 use safety::{
     OwnerGuard, ProgramFolderClaim, RemovalContext, backup_registry_key, backup_registry_value,
     check_program_folder, default_registry_backups_dir, recycle_program_folder,
@@ -110,24 +110,7 @@ impl LeftoverDoor for SafetyLeftoverDoor {
         // The removed app must be gone, as read just now.
         // An unreadable entry counts as still there.
         match uninstall_entry_state(&request.uninstall_key) {
-            Ok(UninstallEntryState::NotFound) => {}
-            Ok(UninstallEntryState::Present {
-                display_name,
-                uninstall_string,
-                quiet_uninstall_string,
-            }) => {
-                let blank = |value: &Option<String>| {
-                    value.as_deref().is_none_or(|text| text.trim().is_empty())
-                };
-                if !blank(&display_name)
-                    && !(blank(&uninstall_string) && blank(&quiet_uninstall_string))
-                {
-                    return Err(format!(
-                        "uninstall entry still present: {}",
-                        request.uninstall_key
-                    ));
-                }
-            }
+            Ok(state) => check_entry_gone(&state, &request.uninstall_key)?,
             Err(err) => {
                 return Err(format!(
                     "uninstall entry unreadable: {} ({err})",
@@ -152,6 +135,28 @@ impl LeftoverDoor for SafetyLeftoverDoor {
     }
 }
 
+/// Whether a freshly read uninstall entry counts as gone:
+/// it does not exist, or it has no display name, or it has
+/// no uninstall command. Anything else is still present.
+fn check_entry_gone(state: &UninstallEntryState, key: &UninstallKey) -> Result<(), String> {
+    match state {
+        UninstallEntryState::NotFound => Ok(()),
+        UninstallEntryState::Present {
+            display_name,
+            uninstall_string,
+            quiet_uninstall_string,
+        } => {
+            let blank =
+                |value: &Option<String>| value.as_deref().is_none_or(|text| text.trim().is_empty());
+            if !blank(display_name) && !(blank(uninstall_string) && blank(quiet_uninstall_string)) {
+                Err(format!("uninstall entry still present: {key}"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
 /// A removal context for the helper: the real locations,
 /// the user exclusions beside the operation log when the
 /// file exists, and the operation log itself.
@@ -169,5 +174,73 @@ fn removal_context() -> Result<RemovalContext, String> {
 impl Default for SafetyLeftoverDoor {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use platform::{RegistryKeyAddress, RegistryView};
+
+    fn key() -> UninstallKey {
+        UninstallKey {
+            hive: RegistryHive::LocalMachine,
+            view: RegistryView::View64,
+            subkey: "acme".to_owned(),
+        }
+    }
+
+    fn present(
+        display_name: Option<&str>,
+        uninstall_string: Option<&str>,
+        quiet_uninstall_string: Option<&str>,
+    ) -> UninstallEntryState {
+        UninstallEntryState::Present {
+            display_name: display_name.map(str::to_owned),
+            uninstall_string: uninstall_string.map(str::to_owned),
+            quiet_uninstall_string: quiet_uninstall_string.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_not_found_entry_is_gone() {
+        assert!(check_entry_gone(&UninstallEntryState::NotFound, &key()).is_ok());
+    }
+
+    #[test]
+    fn a_present_entry_with_a_name_and_a_command_is_still_present() {
+        let err =
+            check_entry_gone(&present(Some("Acme"), Some("unins.exe"), None), &key()).unwrap_err();
+        assert!(err.contains("still present"), "{err}");
+        // A quiet-only command counts as a command too.
+        assert!(
+            check_entry_gone(&present(Some("Acme"), None, Some("unins.exe /S")), &key()).is_err()
+        );
+    }
+
+    #[test]
+    fn an_entry_with_no_name_or_no_command_counts_as_gone() {
+        assert!(check_entry_gone(&present(None, Some("unins.exe"), None), &key()).is_ok());
+        assert!(check_entry_gone(&present(Some("Acme"), None, None), &key()).is_ok());
+        assert!(check_entry_gone(&present(Some("  "), Some("unins.exe"), None), &key()).is_ok());
+    }
+
+    #[test]
+    fn a_current_user_registry_request_is_refused_before_any_read() {
+        // The guard is first: this returns without reading
+        // the registry or building a removal context.
+        let request = LeftoverRegistryRequest {
+            address: RegistryKeyAddress {
+                hive: RegistryHive::CurrentUser,
+                view: RegistryView::View64,
+                subpath: r"SOFTWARE\Acme".to_owned(),
+            },
+            item: LeftoverRegistryItem::Key,
+            uninstall_key: key(),
+        };
+        let err = SafetyLeftoverDoor::new()
+            .remove_registry(&request)
+            .unwrap_err();
+        assert!(err.contains("not in the machine's registry"), "{err}");
     }
 }

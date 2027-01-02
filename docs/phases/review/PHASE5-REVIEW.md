@@ -79,7 +79,7 @@
 
 ### Part 6: Rules and tests, steps 5p to 5r
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -228,3 +228,10 @@
 - Problem (5o.2, test only): the HKLM 32-bit view refusal was tested for a key, not a value. Added `a_hk_lm_32_bit_value_is_refused`.
 - Problem (5o.4, test only): a refused removal through `remove_registry_item` had no log check. Extended `a_key_below_the_5i_depth_is_refused` to assert one `Skipped` record.
 - No code defects found. The other 8 numbered rules (5m.1, 5m.4, 5n.1, 5n.3-4, 5o.1, 5o.3, 5o.5) each had a function and a test that fails if the rule is broken; all 13 are now covered. Full `.\scripts\ci.ps1` passed.
+
+### Part 6: steps 5p to 5r
+
+- Problem (5p.3, test only): a registry *key* changed since its backup was untested through `remove_leftovers` (only a changed value was). Added `a_registry_key_changed_since_its_backup_is_kept`.
+- Problem (5q.2, test only): `SafetyLeftoverDoor`'s own entry-gone re-check and machine-only guard had no test (the `serve` tests use a fake door). Extracted the entry-gone decision unchanged into `check_entry_gone` and added `a_not_found_entry_is_gone`, `a_present_entry_with_a_name_and_a_command_is_still_present`, `an_entry_with_no_name_or_no_command_counts_as_gone` and `a_current_user_registry_request_is_refused_before_any_read` (verified the first two fail when the condition is flipped).
+- Problem (5q.1, test only): extra-field rejection was tested for a folder request only, not a registry one. Added a `registry_good` extra-field case to `leftover_messages_round_trip_and_wrong_messages_are_refused`.
+- No code defects found. The other 11 numbered rules (5p.1-2, 5p.4-5, 5q.3-4, 5r.1-5) each had a function and a test that fails if the rule is broken; all 14 are now covered. Full `.\scripts\ci.ps1` passed.
