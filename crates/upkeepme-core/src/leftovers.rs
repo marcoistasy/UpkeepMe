@@ -227,6 +227,14 @@ pub struct Leftover {
     /// score counts it, but there is no sentence to show
     /// for it.
     pub unnamed_score: i32,
+    /// Whether the window may show a tick box for this
+    /// item. A search sets this to `false` for an item
+    /// in the Windows folder, which `safety` refuses to
+    /// remove; the item is still listed, for
+    /// information only. Later steps may also clear it
+    /// when an item cannot be proved to belong to no
+    /// other app.
+    pub tickable: bool,
 }
 
 impl Leftover {
@@ -244,6 +252,7 @@ impl Leftover {
             app_id: app_id.into(),
             reasons: Vec::new(),
             unnamed_score: 0,
+            tickable: true,
         };
         for reason in reasons {
             leftover.add_reason(reason);
@@ -257,6 +266,12 @@ impl Leftover {
     /// accumulates.
     pub fn set_unnamed_score(&mut self, score: i32) {
         self.unnamed_score = score;
+    }
+
+    /// Whether the window may show a tick box for this
+    /// item. See [`Leftover::tickable`].
+    pub fn set_tickable(&mut self, tickable: bool) {
+        self.tickable = tickable;
     }
 
     /// Add a reason, unless it is already there: the same

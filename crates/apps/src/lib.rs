@@ -93,8 +93,14 @@ mod leftovers_folders_tests;
 #[cfg(test)]
 mod leftovers_install_tests;
 #[cfg(test)]
+mod leftovers_prefetch_tests;
+#[cfg(test)]
+mod leftovers_shortcuts_tests;
+#[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod leftovers_tests;
+#[cfg(test)]
+mod leftovers_wer_tests;
 #[cfg(test)]
 mod real_tests;
 #[cfg(test)]

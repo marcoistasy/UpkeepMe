@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling — done, waiting for the user's approval before Phase 5
-- **Next step:** 5h, Dead shortcuts and Windows' small records about the app are found
+- **Next step:** 5i, Settings that the app left in the registry are found
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** uninstalling, by default. `--try uninstall` still marks the window title as testing.
 

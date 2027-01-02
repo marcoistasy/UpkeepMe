@@ -330,6 +330,16 @@ fn the_free_functions_sum_the_same_as_the_leftover() {
 }
 
 #[test]
+fn a_new_leftover_can_be_ticked_until_marked_information_only() {
+    let mut item = leftover(LeftoverKind::File, r"C:\Acme\Acme.exe", Vec::new());
+    assert!(item.tickable);
+    item.set_tickable(false);
+    assert!(!item.tickable);
+    item.set_tickable(true);
+    assert!(item.tickable);
+}
+
+#[test]
 fn level_labels_match_the_window_wording() {
     assert_eq!(ConfidenceLevel::Unknown.label(), "Unknown");
     assert_eq!(ConfidenceLevel::Bad.label(), "Uncertain");

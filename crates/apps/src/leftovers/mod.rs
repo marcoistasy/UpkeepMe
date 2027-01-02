@@ -5,10 +5,15 @@
 //! AppData, ProgramData and Program Files for folders
 //! whose name matches an app's name. [`install`] searches
 //! for the app's own install folder and uninstaller file.
+//! [`shortcuts`], [`prefetch`] and [`wer`] search for dead
+//! shortcuts and Windows' small records about the app.
 
 pub mod before;
 pub mod folders;
 pub mod install;
+pub mod prefetch;
+pub mod shortcuts;
+pub mod wer;
 
 pub use before::{
     AppSnapshot, BeforeRunSnapshot, ExecutableFiles, RealExecutableFiles, capture_before_run,
@@ -21,3 +26,6 @@ pub use install::{
     InstallSearchResult, find_install_location, find_specific_uninstaller,
     find_uninstaller_location,
 };
+pub use prefetch::{PrefetchSearchResult, find_prefetch};
+pub use shortcuts::{ShortcutRoot, ShortcutSearchResult, find_shortcuts};
+pub use wer::{WerSearchResult, find_wer_reports};
