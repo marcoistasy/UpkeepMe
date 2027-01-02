@@ -134,6 +134,27 @@ fn a_trimmed_product_name_of_four_or_fewer_characters_fails_at_once() {
 }
 
 #[test]
+fn a_publisher_equal_to_the_app_name_does_not_break_the_match() {
+    // Trimming the publisher out of a product name that is
+    // the publisher leaves nothing, so the retry must not
+    // run at all: the exact name is perfect and a name
+    // containing the product name is a dodgy match, as
+    // when the publisher is different.
+    assert_eq!(
+        match_string_to_product_name("Acme Pad", "Acme Pad", "Acme Pad"),
+        0
+    );
+    assert_eq!(
+        match_string_to_product_name("Acme Pad", "Acme Pad", "Acme Pad Pro"),
+        2
+    );
+    assert_eq!(
+        match_string_to_product_name("Acme Pad", "ACME PAD", "Pad Editor"),
+        -1
+    );
+}
+
+#[test]
 fn a_trimmed_retry_that_still_does_not_match_falls_through() {
     // "Acrobat" is a trimmed match at distance 4, so the
     // containment rule answers 2.

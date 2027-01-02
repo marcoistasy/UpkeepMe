@@ -134,7 +134,13 @@ pub fn match_string_to_product_name(display_name: &str, publisher: &str, item_na
     // If the product name contains the company name, try
     // trimming it and testing again.
     let publisher = publisher.to_lowercase();
-    if publisher.chars().count() > 4 && product_name.contains(&publisher) {
+    // A publisher equal to the whole product name trims
+    // it to nothing; the retry can only fail, so the
+    // containment and cut-off checks below decide instead.
+    if publisher != product_name
+        && publisher.chars().count() > 4
+        && product_name.contains(&publisher)
+    {
         let trimmed_product_name_owned = product_name.replace(&publisher, "");
         let trimmed_product_name = trimmed_product_name_owned.trim();
         if trimmed_product_name.chars().count() <= 4 {

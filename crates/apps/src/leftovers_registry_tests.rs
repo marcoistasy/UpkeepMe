@@ -510,6 +510,27 @@ fn a_publisher_key_itself_is_never_listed() {
 }
 
 #[test]
+fn a_key_named_as_both_app_and_publisher_is_listed() {
+    // When the publisher is the app's own name there is no
+    // publisher folder holding other products: the key is
+    // the product's own key, so it is listed, and no
+    // company-name penalty applies.
+    let source =
+        FakeRegistrySearchSource::new().with_subkeys(&kp(LM, r"SOFTWARE"), vec!["Acme Pad"]);
+    let target = snapshot("{ONE}", "Acme Pad", "Acme Pad", Some(r"C:\Apps\Acme"));
+    let result = search(source, &target, &[], true);
+    assert_eq!(
+        locations(&result),
+        vec![r"HKEY_LOCAL_MACHINE\SOFTWARE\Acme Pad"]
+    );
+    assert_eq!(
+        result.leftovers[0].reasons,
+        vec![ConfidenceReason::ProductNamePerfectMatch],
+        "no ItemNameEqualsCompanyName penalty when publisher equals the app name"
+    );
+}
+
+#[test]
 fn a_product_key_under_a_publisher_folder_is_listed() {
     let source = FakeRegistrySearchSource::new()
         .with_subkeys(&kp(LM, r"SOFTWARE"), vec!["Adobe"])
