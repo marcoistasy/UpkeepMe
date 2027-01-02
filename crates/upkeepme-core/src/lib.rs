@@ -14,6 +14,9 @@ mod leftovers_tests;
 pub mod merge;
 #[cfg(test)]
 mod merge_tests;
+pub mod name_match;
+#[cfg(test)]
+mod name_match_tests;
 pub mod sift4;
 #[cfg(test)]
 mod sift4_tests;

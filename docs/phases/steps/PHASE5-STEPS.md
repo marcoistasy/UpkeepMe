@@ -24,7 +24,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | Step | Functionality added | Status |
 |---|---|---|
 | 5a | Each leftover gets a rating, such as "Very good", with reasons in plain words. | Done |
-| 5b | UpkeepMe can tell whether a folder name belongs to an app. | To Do |
+| 5b | UpkeepMe can tell whether a folder name belongs to an app. | Done |
 | 5c | A folder that may belong to another app gets a lower rating. | To Do |
 | 5d | UpkeepMe notes what belongs to an app while the app is still there to ask. | To Do |
 | 5e | Leftover searches can be tested without touching the PC. | To Do |
@@ -68,7 +68,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 ## Step 5b: Matching names
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** UpkeepMe can tell whether a folder name belongs to an app.
 
