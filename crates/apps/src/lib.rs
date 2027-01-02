@@ -91,6 +91,8 @@ mod leftover_sources_tests;
 #[cfg(test)]
 mod leftovers_folders_tests;
 #[cfg(test)]
+mod leftovers_install_tests;
+#[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod leftovers_tests;
 #[cfg(test)]
