@@ -733,3 +733,45 @@ fn finished_shows_a_found_list_with_only_good_or_better_pre_ticked() {
     assert!(!rows[2].selected);
     assert_eq!(rows[2].rating, 3);
 }
+
+#[test]
+fn a_remove_command_with_leftovers_off_removes_nothing() {
+    let pc = one_app_pc("a", r"C:\a\un.exe /S", act(0, &[("a", SECOND)]));
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::CurrentUser)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let remover_calls: Arc<std::sync::Mutex<Vec<Vec<String>>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    setup
+        .review
+        .run_controller()
+        .set_remover_for_test(Arc::new(CannedRemover {
+            calls: Arc::clone(&remover_calls),
+        }));
+    setup
+        .review
+        .run_controller()
+        .show_finished_leftovers_for_test(&setup.window, canned_leftovers(), false);
+    let rows: Vec<crate::LeftoverItem> = setup.window.get_finished_leftovers().iter().collect();
+    assert!(rows[0].selected, "a pre-ticked item is shown");
+    assert!(
+        !setup.window.get_finished_status().remove_enabled,
+        "Feature::Leftovers is off in these tests"
+    );
+    setup
+        .window
+        .invoke_finished_command(crate::FinishedCommand::Remove, -1);
+    assert!(
+        !setup.review.run_controller().is_removing_for_test(),
+        "Remove while Feature::Leftovers is off must not start a removal"
+    );
+    assert!(
+        remover_calls.lock().expect("calls").is_empty(),
+        "nothing is removed while Feature::Leftovers is off"
+    );
+}
