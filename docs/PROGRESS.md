@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling — done, waiting for the user's approval before Phase 5
-- **Next step:** 5q, Leftovers that need administrator rights
+- **Next step:** 5r, Leftovers on the Finished screen
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** uninstalling, by default. `--try uninstall` still marks the window title as testing.
 
@@ -49,6 +49,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 14. The program-folder permission must not be used in the helper before step 5q. An administrator can be a different user, and the helper would then read the wrong user's apps.
 15. Step 4j put `Feature::Uninstall` in `ON_BY_DEFAULT`: uninstalling is on by default. `--try uninstall` still marks the window title as testing, for the user's real-PC tests in `docs/TESTING.md`.
 16. Step 5p captures each ticked leftover as shown: a file/folder identity snapshot and, for registry items, the step 5n backup. Do not refresh either before `remove_leftovers` runs, or the changed-since-shown check is lost.
+17. Step 5q: leftover requests through the helper carry only the item and the removed app's uninstall key. The helper re-proves everything itself (complete inventory, entry gone, its own registry backup) and refuses every leftover request when the administrator is a different user, by comparing SIDs.
 
 **Testing**
 

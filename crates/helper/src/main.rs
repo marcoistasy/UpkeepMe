@@ -16,6 +16,7 @@ mod arguments_tests;
 use std::process::ExitCode;
 
 use apps::uninstall::helper::serve;
+use apps::uninstall::leftover::SafetyLeftoverDoor;
 use apps::uninstall::real::{ThisPc, elevated_rules};
 
 use arguments::{Arguments, in_an_admin_folder, is_our_app};
@@ -48,6 +49,18 @@ fn run() -> Result<(), u8> {
         return Err(NOT_OUR_APP);
     }
     let rules = elevated_rules().map_err(|_| NO_RULES)?;
-    serve(&pipe, &ThisPc::new(), &rules);
+    // An administrator can be a different user from the one
+    // who uses the app. Leftover checks read that user's
+    // apps, so they run only when the two users match; a
+    // failed read counts as different, never as the same.
+    let same_user = platform::current_user_sid()
+        .is_ok_and(|own| platform::process_user_sid(arguments.app).is_ok_and(|other| other == own));
+    serve(
+        &pipe,
+        &ThisPc::new(),
+        &rules,
+        &SafetyLeftoverDoor::new(),
+        same_user,
+    );
     Ok(())
 }

@@ -24,7 +24,11 @@ use platform::{KnownPlaces, Received};
 use upkeepme_core::app::RegistryKeyRef;
 
 use super::command::{Files, Installer, Launch};
-use super::message::{FromHelper, RunRequest, ToHelper, VERSION};
+use super::leftover::LeftoverDoor;
+use super::message::{
+    FromHelper, LeftoverFolderRequest, LeftoverOutcome, LeftoverRegistryRequest, RunRequest,
+    ToHelper, VERSION,
+};
 use super::one_app::{
     Approved, EntryRead, Family, FeatureRead, INSTALLER_WAIT, LONGEST_RUN, Outside, PackageRead,
     StartFailure, Way, run_one,
@@ -52,9 +56,31 @@ impl Line for platform::Pipe {
 
 // ---- The helper's side ----
 
+/// One piece of work for the helper, as the reader hands it
+/// over in the order it arrived.
+enum Work {
+    Run(RunRequest),
+    RecycleFolder(LeftoverFolderRequest),
+    RemoveRegistry(LeftoverRegistryRequest),
+}
+
 /// Works for the app until the channel closes. Then it starts
 /// nothing more, and leaves a running uninstaller alone.
-pub fn serve(line: &dyn Line, outside: &dyn Outside, rules: &ElevatedRules) {
+///
+/// `same_user` says whether the process at the other end is
+/// the same user as this helper. An administrator can be a
+/// different user from the one who uses the app: uninstalls
+/// do not care, but leftovers do, because their checks read
+/// that user's apps and registry. When the users differ,
+/// every leftover request is refused before the door is
+/// touched.
+pub fn serve(
+    line: &dyn Line,
+    outside: &dyn Outside,
+    rules: &ElevatedRules,
+    leftovers: &dyn LeftoverDoor,
+    same_user: bool,
+) {
     let guarded = Guarded { outside, rules };
     let controls = Controls::default();
     let say = |message: FromHelper| line.send(&message.to_text()).is_ok();
@@ -70,7 +96,17 @@ pub fn serve(line: &dyn Line, outside: &dyn Outside, rules: &ElevatedRules) {
             while let Received::Message(text) = line.receive(None) {
                 match ToHelper::from_text(&text) {
                     Some(ToHelper::Run(request)) => {
-                        if sender.send(request).is_err() {
+                        if sender.send(Work::Run(request)).is_err() {
+                            break;
+                        }
+                    }
+                    Some(ToHelper::RecycleLeftover(request)) => {
+                        if sender.send(Work::RecycleFolder(request)).is_err() {
+                            break;
+                        }
+                    }
+                    Some(ToHelper::RemoveLeftoverRegistry(request)) => {
+                        if sender.send(Work::RemoveRegistry(request)).is_err() {
                             break;
                         }
                     }
@@ -82,29 +118,78 @@ pub fn serve(line: &dyn Line, outside: &dyn Outside, rules: &ElevatedRules) {
             }
             controls.let_go();
         });
-        for request in requests {
+        for work in requests {
             if controls.is_let_go() {
                 break;
             }
-            let mut something_ran = request.something_ran;
-            // A fault of ours must not leave the app waiting for an
-            // answer. Something may have been started, so the run
-            // ends there.
-            let outcome = catch_unwind(AssertUnwindSafe(|| {
-                run_request(&request, &mut something_ran, &guarded, controls, &say)
-            }))
-            .unwrap_or(Outcome::HelperLost);
-            if !say(FromHelper::Done {
-                something_ran,
-                outcome,
-            }) {
-                break;
+            match work {
+                Work::Run(request) => {
+                    let mut something_ran = request.something_ran;
+                    // A fault of ours must not leave the app
+                    // waiting for an answer. Something may
+                    // have been started, so the run ends
+                    // there.
+                    let outcome = catch_unwind(AssertUnwindSafe(|| {
+                        run_request(&request, &mut something_ran, &guarded, controls, &say)
+                    }))
+                    .unwrap_or(Outcome::HelperLost);
+                    if !say(FromHelper::Done {
+                        something_ran,
+                        outcome,
+                    }) {
+                        break;
+                    }
+                }
+                Work::RecycleFolder(request) => {
+                    let outcome = catch_unwind(AssertUnwindSafe(|| {
+                        leftover_request(Work::RecycleFolder(request), leftovers, same_user)
+                    }))
+                    .unwrap_or(LeftoverOutcome::Kept {
+                        reason: "the helper faulted on the leftover request".to_owned(),
+                    });
+                    if !say(FromHelper::LeftoverDone(outcome)) {
+                        break;
+                    }
+                }
+                Work::RemoveRegistry(request) => {
+                    let outcome = catch_unwind(AssertUnwindSafe(|| {
+                        leftover_request(Work::RemoveRegistry(request), leftovers, same_user)
+                    }))
+                    .unwrap_or(LeftoverOutcome::Kept {
+                        reason: "the helper faulted on the leftover request".to_owned(),
+                    });
+                    if !say(FromHelper::LeftoverDone(outcome)) {
+                        break;
+                    }
+                }
             }
         }
         // The reader ends when the channel closes, and this end is
         // open until `serve` returns. Every way out of the loop
         // above means the other end is gone.
     });
+}
+
+/// One leftover request, through its door or not at all: when
+/// the administrator is a different user, the checks would
+/// read the wrong user's apps, so the request is kept
+/// without the door being called.
+fn leftover_request(work: Work, leftovers: &dyn LeftoverDoor, same_user: bool) -> LeftoverOutcome {
+    if !same_user {
+        return LeftoverOutcome::Kept {
+            reason: "the administrator is a different user from the one who uses the app, so the helper would read the wrong user's apps".to_owned(),
+        };
+    }
+    let result = match work {
+        Work::RecycleFolder(request) => leftovers
+            .recycle_folder(&request)
+            .map(|_| LeftoverOutcome::Recycled),
+        Work::RemoveRegistry(request) => leftovers
+            .remove_registry(&request)
+            .map(|_| LeftoverOutcome::RegistryRemoved),
+        Work::Run(_) => Err("not a leftover request".to_owned()),
+    };
+    result.unwrap_or_else(|reason| LeftoverOutcome::Kept { reason })
 }
 
 fn run_request(
@@ -278,7 +363,9 @@ pub(crate) fn ask(
                 Some(FromHelper::WaitingForInstaller) => tell(Event::WaitingForInstaller),
                 Some(FromHelper::LooksStuck(stuck)) => tell(Event::LooksStuck(stuck)),
                 Some(FromHelper::CouldNotEnd) => tell(Event::CouldNotEnd),
-                Some(FromHelper::Ready { .. }) | None => return Outcome::HelperLost,
+                Some(FromHelper::Ready { .. }) | Some(FromHelper::LeftoverDone(_)) | None => {
+                    return Outcome::HelperLost;
+                }
             },
             Received::Nothing => {}
             Received::Closed => return Outcome::HelperLost,

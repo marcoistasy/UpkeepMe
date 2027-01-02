@@ -11,7 +11,11 @@ use upkeepme_core::app::{App, KnownOrUnknown, RegistryHive, RegistryKeyRef, Regi
 
 use crate::uninstall::command::{How, Installer, Launch, NoLaunch, Style};
 use crate::uninstall::helper::{ElevatedRules, Line, is_ready, may_run_elevated, serve};
-use crate::uninstall::message::{FromHelper, MachineTarget, RunRequest, ToHelper, VERSION};
+use crate::uninstall::leftover::LeftoverDoor;
+use crate::uninstall::message::{
+    FromHelper, LeftoverFolderRequest, LeftoverOutcome, LeftoverRegistryItem,
+    LeftoverRegistryRequest, MachineTarget, RunRequest, ToHelper, VERSION,
+};
 use crate::uninstall::one_app::{Approved, EntryRead, StartFailure};
 use crate::uninstall::queue::{Event, QueueEnd, Request};
 use crate::uninstall::result::Outcome;
@@ -56,6 +60,49 @@ impl Line for End {
     }
 }
 
+/// A leftover door that records what it was asked and
+/// answers as configured. It touches nothing real.
+#[derive(Default)]
+struct FakeLeftovers {
+    calls: Mutex<Vec<String>>,
+    folder_error: Mutex<Option<String>>,
+}
+
+impl FakeLeftovers {
+    fn refusing_folder(reason: &str) -> Self {
+        Self {
+            calls: Mutex::new(Vec::new()),
+            folder_error: Mutex::new(Some(reason.to_owned())),
+        }
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().expect("calls").clone()
+    }
+}
+
+impl LeftoverDoor for FakeLeftovers {
+    fn recycle_folder(&self, request: &LeftoverFolderRequest) -> Result<(), String> {
+        self.calls
+            .lock()
+            .expect("calls")
+            .push(format!("folder:{}", request.path));
+        self.folder_error
+            .lock()
+            .expect("folder_error")
+            .clone()
+            .map_or(Ok(()), Err)
+    }
+
+    fn remove_registry(&self, request: &LeftoverRegistryRequest) -> Result<(), String> {
+        self.calls
+            .lock()
+            .expect("calls")
+            .push(format!("registry:{}", request.address.full_path()));
+        Ok(())
+    }
+}
+
 /// `C:\link\...` is a link to a folder anyone can change.
 fn rules() -> ElevatedRules {
     ElevatedRules {
@@ -87,7 +134,13 @@ pub(crate) fn helped<T>(
     std::thread::scope(|scope| {
         let helper = scope.spawn(move || {
             let pc = build().only_machine_wide();
-            serve(theirs.as_ref(), &pc, &rules());
+            serve(
+                theirs.as_ref(),
+                &pc,
+                &rules(),
+                &FakeLeftovers::default(),
+                true,
+            );
             pc.started.take()
         });
         assert!(is_ready(ours.as_ref(), SOON), "the helper says hello");
@@ -145,7 +198,13 @@ fn send_raw(messages: &[String], act: Act) -> (Vec<FromHelper>, Vec<String>) {
     std::thread::scope(|scope| {
         let helper = scope.spawn(move || {
             let pc = acme_pc(act).only_machine_wide();
-            serve(theirs.as_ref(), &pc, &rules());
+            serve(
+                theirs.as_ref(),
+                &pc,
+                &rules(),
+                &FakeLeftovers::default(),
+                true,
+            );
             pc.started.take()
         });
         assert!(is_ready(ours.as_ref(), SOON));
@@ -599,7 +658,13 @@ fn when_the_app_goes_away_the_helper_lets_go_and_starts_nothing_more() {
         let helper = scope.spawn(move || {
             let pc = acme_pc(still(NEVER));
             pc.real_wait.set(Duration::from_millis(5));
-            serve(theirs.as_ref(), &pc, &rules());
+            serve(
+                theirs.as_ref(),
+                &pc,
+                &rules(),
+                &FakeLeftovers::default(),
+                true,
+            );
             (pc.started.take().len(), pc.ended.get())
         });
         assert!(is_ready(ours.as_ref(), SOON));
@@ -665,7 +730,13 @@ fn a_locked_app_is_refused_by_the_helper_too() {
             locked.protected = true;
             let locked = EntryRead::Present(locked);
             pc.entries.borrow_mut().insert("acme".to_owned(), locked);
-            serve(theirs.as_ref(), &pc, &rules());
+            serve(
+                theirs.as_ref(),
+                &pc,
+                &rules(),
+                &FakeLeftovers::default(),
+                true,
+            );
             assert!(pc.started.borrow().is_empty());
         });
         assert!(is_ready(ours.as_ref(), SOON));
@@ -687,7 +758,13 @@ fn it_all_works_over_a_real_pipe() {
     std::thread::scope(|scope| {
         scope.spawn(move || {
             let (pipe, _) = platform::Pipe::connect(&name, own).expect("connect");
-            serve(&pipe, &acme_pc(act(0, &["acme"])), &rules());
+            serve(
+                &pipe,
+                &acme_pc(act(0, &["acme"])),
+                &rules(),
+                &FakeLeftovers::default(),
+                true,
+            );
         });
         let pipe = server.accept(own, SOON).expect("accept");
         assert!(is_ready(&pipe, SOON));
@@ -710,4 +787,199 @@ fn a_fault_in_the_helper_is_an_answer_too() {
     let (outcomes, end, _) = helped(&pc, broken, || pc.run_approved(&approved)).0;
     assert_eq!(outcomes, [Outcome::HelperLost]);
     assert_eq!(end, QueueEnd::HelperLost);
+}
+
+// ---- Leftovers through the helper (step 5q) ----
+
+fn leftover_key() -> platform::UninstallKey {
+    platform::UninstallKey {
+        hive: platform::RegistryHive::LocalMachine,
+        view: platform::RegistryView::View64,
+        subkey: "acme".to_owned(),
+    }
+}
+
+fn folder_request(path: &str) -> LeftoverFolderRequest {
+    LeftoverFolderRequest {
+        path: path.to_owned(),
+        uninstall_key: leftover_key(),
+    }
+}
+
+fn registry_request(item: LeftoverRegistryItem) -> LeftoverRegistryRequest {
+    LeftoverRegistryRequest {
+        address: platform::RegistryKeyAddress {
+            hive: platform::RegistryHive::LocalMachine,
+            view: platform::RegistryView::View64,
+            subpath: r"SOFTWARE\Acme".to_owned(),
+        },
+        item,
+        uninstall_key: leftover_key(),
+    }
+}
+
+fn leftover_done(outcome: LeftoverOutcome) -> FromHelper {
+    FromHelper::LeftoverDone(outcome)
+}
+
+/// Sends `messages` to a helper over a pretend line, with
+/// `door` as its leftover door, and returns every answer
+/// until the helper closes.
+fn send_leftovers(
+    messages: &[String],
+    door: Arc<FakeLeftovers>,
+    same_user: bool,
+) -> Vec<FromHelper> {
+    let (ours, theirs) = line();
+    std::thread::scope(|scope| {
+        let helper = scope.spawn(move || {
+            let pc = acme_pc(act(0, &[])).only_machine_wide();
+            serve(theirs.as_ref(), &pc, &rules(), &*door, same_user);
+        });
+        assert!(is_ready(ours.as_ref(), SOON));
+        for message in messages {
+            // It may have closed already, which is an answer too.
+            let _ = ours.send(message);
+        }
+        let mut answers = Vec::new();
+        while let Received::Message(text) = ours.receive(Some(SECOND)) {
+            answers.push(FromHelper::from_text(&text).expect("a known answer"));
+        }
+        drop(ours);
+        helper.join().expect("the helper");
+        answers
+    })
+}
+
+#[test]
+fn leftover_requests_go_to_the_door_and_are_answered() {
+    let door = Arc::new(FakeLeftovers::default());
+    let answers = send_leftovers(
+        &[
+            ToHelper::RecycleLeftover(folder_request(r"C:\Program Files\Acme")).to_text(),
+            ToHelper::RemoveLeftoverRegistry(registry_request(LeftoverRegistryItem::Key)).to_text(),
+            ToHelper::RemoveLeftoverRegistry(registry_request(LeftoverRegistryItem::Value(Some(
+                "Setting".to_owned(),
+            ))))
+            .to_text(),
+            ToHelper::RemoveLeftoverRegistry(registry_request(LeftoverRegistryItem::Value(None)))
+                .to_text(),
+        ],
+        Arc::clone(&door),
+        true,
+    );
+    assert_eq!(
+        answers,
+        [
+            leftover_done(LeftoverOutcome::Recycled),
+            leftover_done(LeftoverOutcome::RegistryRemoved),
+            leftover_done(LeftoverOutcome::RegistryRemoved),
+            leftover_done(LeftoverOutcome::RegistryRemoved),
+        ]
+    );
+    assert_eq!(
+        door.calls(),
+        [
+            r"folder:C:\Program Files\Acme",
+            r"registry:HKEY_LOCAL_MACHINE\SOFTWARE\Acme",
+            r"registry:HKEY_LOCAL_MACHINE\SOFTWARE\Acme",
+            r"registry:HKEY_LOCAL_MACHINE\SOFTWARE\Acme",
+        ]
+    );
+}
+
+#[test]
+fn a_folder_another_app_uses_is_kept_not_recycled() {
+    let door = Arc::new(FakeLeftovers::refusing_folder(
+        r"owned by another app (HKEY_LOCAL_MACHINE\...\Uninstall\other): C:\Program Files\Acme",
+    ));
+    let answers = send_leftovers(
+        &[ToHelper::RecycleLeftover(folder_request(r"C:\Program Files\Acme")).to_text()],
+        Arc::clone(&door),
+        true,
+    );
+    assert_eq!(
+        answers,
+        [leftover_done(LeftoverOutcome::Kept {
+            reason: r"owned by another app (HKEY_LOCAL_MACHINE\...\Uninstall\other): C:\Program Files\Acme"
+                .to_owned(),
+        })]
+    );
+    // The door was asked, and its refusal was passed on as
+    // is: the helper did not claim the folder was recycled.
+    assert_eq!(door.calls(), [r"folder:C:\Program Files\Acme"]);
+}
+
+#[test]
+fn a_different_user_gets_no_leftover_request_through() {
+    let door = Arc::new(FakeLeftovers::default());
+    let answers = send_leftovers(
+        &[
+            ToHelper::RecycleLeftover(folder_request(r"C:\Program Files\Acme")).to_text(),
+            ToHelper::RemoveLeftoverRegistry(registry_request(LeftoverRegistryItem::Key)).to_text(),
+        ],
+        Arc::clone(&door),
+        false,
+    );
+    assert_eq!(answers.len(), 2);
+    for answer in &answers {
+        let FromHelper::LeftoverDone(LeftoverOutcome::Kept { reason }) = answer else {
+            panic!("expected a kept leftover, got {answer:?}");
+        };
+        assert!(reason.contains("different user"), "{reason}");
+    }
+    // The checks would read the wrong user's apps, so the
+    // door was never called at all.
+    assert!(door.calls().is_empty());
+}
+
+#[test]
+fn leftover_messages_round_trip_and_wrong_messages_are_refused() {
+    let odd_path = r"C:\Program Files\Acme Tools\Back\slash";
+    let mut folder = folder_request(odd_path);
+    folder.uninstall_key.hive = platform::RegistryHive::CurrentUser;
+    folder.uninstall_key.view = platform::RegistryView::View32;
+    let mut registry = registry_request(LeftoverRegistryItem::Value(None));
+    registry.uninstall_key.view = platform::RegistryView::View32;
+    for message in [
+        ToHelper::RecycleLeftover(folder.clone()),
+        ToHelper::RemoveLeftoverRegistry(registry),
+        ToHelper::RemoveLeftoverRegistry(registry_request(LeftoverRegistryItem::Key)),
+    ] {
+        assert_eq!(ToHelper::from_text(&message.to_text()), Some(message));
+    }
+    for outcome in [
+        LeftoverOutcome::Recycled,
+        LeftoverOutcome::RegistryRemoved,
+        LeftoverOutcome::Kept {
+            reason: "a\tb\\c".to_owned(),
+        },
+    ] {
+        let message = leftover_done(outcome.clone());
+        assert_eq!(FromHelper::from_text(&message.to_text()), Some(message));
+    }
+    let good = ToHelper::RecycleLeftover(folder_request(r"C:\Program Files\Acme")).to_text();
+    for bad in [
+        "leftover-file\tC:\\\\Acme\tmachine\t64\tacme",
+        &format!("{good}\tmore"),
+        &good.replace("machine", "current-user"),
+        &good.replace("machine", "user64"),
+        &good.replace("\t64\t", "\t16\t"),
+        &good.replace(r"C:\\Program Files\\Acme", r"Acme"),
+        &good.replace(r"C:\\Program Files\\Acme", r"\\server\Acme"),
+        &good.replace("\tacme", "\ta\\b"),
+        "leftover-registry\tuser\t64\tSOFTWARE\\Acme\tkey\tmachine\t64\tacme",
+        "leftover-registry\tmachine\t64\tSOFTWARE\\..\\Acme\tkey\tmachine\t64\tacme",
+        "leftover-registry\tmachine\t64\t\tkey\tmachine\t64\tacme",
+        "leftover-registry\tmachine\t64\tSOFTWARE\\Acme\tkey\tvalue\tmachine\t64\tacme",
+        "leftover-registry\tmachine\t64\tSOFTWARE\\Acme\tvalue",
+        "leftover-done\tremoved",
+        "leftover-done\tkept",
+    ] {
+        assert_eq!(ToHelper::from_text(bad), None, "{bad:?}");
+        // What comes after a wrong message is not done either.
+        let door = Arc::new(FakeLeftovers::default());
+        let answers = send_leftovers(&[bad.to_owned(), good.clone()], Arc::clone(&door), true);
+        assert!(answers.is_empty() && door.calls().is_empty(), "{bad:?}");
+    }
 }

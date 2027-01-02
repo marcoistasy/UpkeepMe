@@ -8,7 +8,13 @@
 //! an app, and carries the reviewed command only so that the
 //! helper can compare it with its own. It cannot name an app of
 //! the current user either, because there is no way to say so.
+//!
+//! A leftover request names one item and the removed app's
+//! uninstall key, and nothing else: no score, no backup, no
+//! list of apps. The helper re-reads the key, the inventory
+//! and the item itself.
 
+use platform::{RegistryHive, RegistryKeyAddress, UninstallKey};
 use upkeepme_core::app::RegistryView;
 
 use super::command::{NoLaunch, Style};
@@ -40,9 +46,54 @@ pub(crate) struct RunRequest {
     pub arguments: String,
 }
 
+/// Recycle one leftover folder, by the helper. The helper
+/// checks the folder and the complete list of apps itself;
+/// the request carries no proof of either.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftoverFolderRequest {
+    pub path: String,
+    /// The removed app's uninstall key, in either hive.
+    pub uninstall_key: UninstallKey,
+}
+
+/// What one registry item is: one key with everything below
+/// it, or one value of one key (`None` is the default value).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeftoverRegistryItem {
+    Key,
+    Value(Option<String>),
+}
+
+/// Remove one leftover from the machine's registry, by the
+/// helper. Only `HKEY_LOCAL_MACHINE` is accepted: a
+/// current-user item belongs to the user who runs the app,
+/// and the helper must not read another user's registry.
+/// The helper checks the removed app's entry, backs the item
+/// up itself, and removes it through the safety door.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftoverRegistryRequest {
+    pub address: RegistryKeyAddress,
+    pub item: LeftoverRegistryItem,
+    /// The removed app's uninstall key, in either hive.
+    pub uninstall_key: UninstallKey,
+}
+
+/// What the helper did with one leftover request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeftoverOutcome {
+    /// The folder was recycled to the Recycle Bin.
+    Recycled,
+    /// The registry item was removed, after the helper's backup.
+    RegistryRemoved,
+    /// The item was kept, with the reason.
+    Kept { reason: String },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ToHelper {
     Run(RunRequest),
+    RecycleLeftover(LeftoverFolderRequest),
+    RemoveLeftoverRegistry(LeftoverRegistryRequest),
     Ask(Request),
     Stop,
 }
@@ -59,6 +110,7 @@ pub(crate) enum FromHelper {
         something_ran: bool,
         outcome: Outcome,
     },
+    LeftoverDone(LeftoverOutcome),
 }
 
 fn join(fields: &[&str]) -> String {
@@ -107,6 +159,87 @@ fn is_key_name(name: &str) -> bool {
     !name.is_empty() && name.chars().count() <= 255 && !name.contains(['\\', '\0'])
 }
 
+fn hive_word(hive: RegistryHive) -> &'static str {
+    match hive {
+        RegistryHive::LocalMachine => "machine",
+        RegistryHive::CurrentUser => "user",
+    }
+}
+
+fn view_word(view: platform::RegistryView) -> &'static str {
+    match view {
+        platform::RegistryView::View64 => "64",
+        platform::RegistryView::View32 => "32",
+    }
+}
+
+fn read_uninstall_key(hive: &str, view: &str, subkey: &str) -> Option<UninstallKey> {
+    Some(UninstallKey {
+        hive: match hive {
+            "machine" => RegistryHive::LocalMachine,
+            "user" => RegistryHive::CurrentUser,
+            _ => return None,
+        },
+        view: match view {
+            "64" => platform::RegistryView::View64,
+            "32" => platform::RegistryView::View32,
+            _ => return None,
+        },
+        subkey: if is_key_name(subkey) && !subkey.chars().any(is_control) {
+            subkey.to_owned()
+        } else {
+            return None;
+        },
+    })
+}
+
+/// The machine's registry only: a current-user item belongs
+/// to the user who runs the app, not to the helper.
+fn registry_address(hive: &str, view: &str, subpath: &str) -> Option<RegistryKeyAddress> {
+    Some(RegistryKeyAddress {
+        hive: (hive == "machine").then_some(RegistryHive::LocalMachine)?,
+        view: match view {
+            "64" => platform::RegistryView::View64,
+            "32" => platform::RegistryView::View32,
+            _ => return None,
+        },
+        subpath: is_registry_subpath(subpath).then(|| (*subpath).to_owned())?,
+    })
+}
+
+/// A drive-letter path, `X:\...`, with no control character.
+/// The safety door decides every other question about it.
+fn is_drive_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'\\'
+        && !path.chars().any(is_control)
+}
+
+/// A registry subpath below a hive: backslash-separated
+/// segments, none empty, `.` or `..`, no `/`, no control
+/// character. The safety door's allowlist decides the rest.
+fn is_registry_subpath(subpath: &str) -> bool {
+    !subpath.is_empty()
+        && !subpath.contains('/')
+        && !subpath.chars().any(is_control)
+        && subpath
+            .split('\\')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
+}
+
+/// A registry value name, or the empty text for the default
+/// value. Length 255 is the registry's own limit.
+fn is_value_name(name: &str) -> bool {
+    name.chars().count() <= 255 && !name.chars().any(is_control)
+}
+
+fn is_control(ch: char) -> bool {
+    (ch as u32) < 0x20 || ch as u32 == 0x7f
+}
+
 impl ToHelper {
     pub fn to_text(&self) -> String {
         match self {
@@ -136,6 +269,39 @@ impl ToHelper {
                     &run.program,
                     &run.arguments,
                 ])
+            }
+            Self::RecycleLeftover(request) => join(&[
+                "leftover-folder",
+                &request.path,
+                hive_word(request.uninstall_key.hive),
+                view_word(request.uninstall_key.view),
+                &request.uninstall_key.subkey,
+            ]),
+            Self::RemoveLeftoverRegistry(request) => {
+                let (kind, name) = match &request.item {
+                    LeftoverRegistryItem::Key => ("key", None),
+                    // The name field is always present for a
+                    // value, empty for the default value.
+                    LeftoverRegistryItem::Value(name) => {
+                        ("value", Some(name.as_deref().unwrap_or("")))
+                    }
+                };
+                let mut fields: Vec<&str> = vec![
+                    "leftover-registry",
+                    hive_word(request.address.hive),
+                    view_word(request.address.view),
+                    &request.address.subpath,
+                    kind,
+                ];
+                if let Some(name) = name {
+                    fields.push(name);
+                }
+                fields.extend([
+                    hive_word(request.uninstall_key.hive),
+                    view_word(request.uninstall_key.view),
+                    &request.uninstall_key.subkey,
+                ]);
+                join(&fields)
             }
             Self::Ask(Request::KeepWaiting) => "keep-waiting".to_owned(),
             Self::Ask(Request::Skip) => "skip".to_owned(),
@@ -186,6 +352,49 @@ impl ToHelper {
                     arguments: (*arguments).to_owned(),
                 })
             }
+            ["leftover-folder", path, hive, view, subkey] => {
+                Self::RecycleLeftover(LeftoverFolderRequest {
+                    path: is_drive_path(path).then(|| (*path).to_owned())?,
+                    uninstall_key: read_uninstall_key(hive, view, subkey)?,
+                })
+            }
+            [
+                "leftover-registry",
+                hive,
+                view,
+                subpath,
+                "key",
+                key_hive,
+                key_view,
+                subkey,
+            ] => Self::RemoveLeftoverRegistry(LeftoverRegistryRequest {
+                address: registry_address(hive, view, subpath)?,
+                item: LeftoverRegistryItem::Key,
+                uninstall_key: read_uninstall_key(key_hive, key_view, subkey)?,
+            }),
+            [
+                "leftover-registry",
+                hive,
+                view,
+                subpath,
+                "value",
+                name,
+                key_hive,
+                key_view,
+                subkey,
+            ] => Self::RemoveLeftoverRegistry(LeftoverRegistryRequest {
+                address: registry_address(hive, view, subpath)?,
+                item: LeftoverRegistryItem::Value(if is_value_name(name) {
+                    if name.is_empty() {
+                        None
+                    } else {
+                        Some((*name).to_owned())
+                    }
+                } else {
+                    return None;
+                }),
+                uninstall_key: read_uninstall_key(key_hive, key_view, subkey)?,
+            }),
             _ => return None,
         })
     }
@@ -206,6 +415,11 @@ impl FromHelper {
                 fields.extend(outcome_fields(outcome));
                 join(&fields.iter().map(String::as_str).collect::<Vec<_>>())
             }
+            Self::LeftoverDone(outcome) => match outcome {
+                LeftoverOutcome::Recycled => "leftover-done\trecycled".to_owned(),
+                LeftoverOutcome::RegistryRemoved => "leftover-done\tregistry-removed".to_owned(),
+                LeftoverOutcome::Kept { reason } => join(&["leftover-done", "kept", reason]),
+            },
         }
     }
 
@@ -223,6 +437,13 @@ impl FromHelper {
                 something_ran: read_yes_no(something_ran)?,
                 outcome: read_outcome(outcome)?,
             },
+            ["leftover-done", "recycled"] => Self::LeftoverDone(LeftoverOutcome::Recycled),
+            ["leftover-done", "registry-removed"] => {
+                Self::LeftoverDone(LeftoverOutcome::RegistryRemoved)
+            }
+            ["leftover-done", "kept", reason] => Self::LeftoverDone(LeftoverOutcome::Kept {
+                reason: (*reason).to_owned(),
+            }),
             _ => return None,
         })
     }

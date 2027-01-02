@@ -38,7 +38,9 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_INFORMATION,
+};
 use windows::Win32::UI::Shell::SHLoadIndirectString;
 use windows::core::{HRESULT, HSTRING, PCWSTR, PWSTR};
 
@@ -203,9 +205,42 @@ pub(crate) fn winrt_err(
     PlatformError::with_code(operation, target, err.code().0 as u32)
 }
 
+/// The user of `process`, as a security identifier string
+/// such as `S-1-5-21-...`, from that process's token. The
+/// helper uses it to compare the app that connected with
+/// itself: an administrator can be a different user.
+pub fn process_user_sid(process: u32) -> Result<String, PlatformError> {
+    // unsafe: OpenProcess opens the process; the handle is
+    // closed below on every return path.
+    let handle =
+        unsafe { OpenProcess(PROCESS_QUERY_INFORMATION, false, process) }.map_err(|err| {
+            PlatformError::with_code("open process", process.to_string(), err.code().0 as u32)
+        })?;
+    let mut token: HANDLE = HANDLE::default();
+    // unsafe: OpenProcessToken writes the token handle;
+    // it is closed below on every return path.
+    let status = unsafe { OpenProcessToken(handle, TOKEN_QUERY, &mut token) };
+    let result = match status {
+        Ok(()) => {
+            let result = current_user_sid_from_token(token);
+            // unsafe: CloseHandle closes the token opened above.
+            let _ = unsafe { CloseHandle(token) };
+            result
+        }
+        Err(err) => Err(PlatformError::with_code(
+            "open process token",
+            process.to_string(),
+            err.code().0 as u32,
+        )),
+    };
+    // unsafe: CloseHandle closes the process opened above.
+    let _ = unsafe { CloseHandle(handle) };
+    result
+}
+
 /// The current user's security identifier, as a string
 /// such as `S-1-5-21-...`, from the process token.
-pub(crate) fn current_user_sid() -> Result<String, PlatformError> {
+pub fn current_user_sid() -> Result<String, PlatformError> {
     let mut token: HANDLE = HANDLE::default();
     // unsafe: OpenProcessToken writes the token handle;
     // it is closed below on every return path.

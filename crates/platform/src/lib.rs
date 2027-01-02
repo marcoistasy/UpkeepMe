@@ -137,8 +137,8 @@ pub use save_dialog::{ExportFormat, SaveDialogResult, show_save_dialog};
 pub use scoop::{ScoopAppRecord, ScoopEnumeration, enumerate_scoop};
 pub use steam::{SteamEnumeration, SteamGameRecord, enumerate_steam, enumerate_steam_games};
 pub use store_packages::{
-    ManifestEvidence, RawStorePackage, StoreEnumeration, enumerate_store_packages,
-    list_store_package_names, list_store_packages,
+    ManifestEvidence, RawStorePackage, StoreEnumeration, current_user_sid,
+    enumerate_store_packages, list_store_package_names, list_store_packages, process_user_sid,
 };
 pub use store_removal::{
     StoreLookup, StoreRemoval, is_full_package_name, look_up_store_package, start_store_removal,

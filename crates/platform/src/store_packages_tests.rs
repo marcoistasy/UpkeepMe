@@ -4,11 +4,20 @@
 //! itself is covered by the read-only `real_` test.
 
 use crate::store_packages::{
-    ManifestEvidence, choose_display_name, choose_publisher, display_icon_path,
-    ms_resource_candidates, parse_manifest, pri_text_from_buffer, read_manifest,
+    ManifestEvidence, choose_display_name, choose_publisher, current_user_sid, display_icon_path,
+    ms_resource_candidates, parse_manifest, pri_text_from_buffer, process_user_sid, read_manifest,
 };
 use crate::test_support::TempTree;
 use std::path::{Path, PathBuf};
+
+#[test]
+fn a_process_user_sid_reads_the_process_that_calls_it() {
+    assert_eq!(
+        process_user_sid(std::process::id()).expect("this process's user"),
+        current_user_sid().expect("current user")
+    );
+    assert!(process_user_sid(u32::MAX).is_err(), "no such process");
+}
 
 #[test]
 fn manifest_properties_read_namespaced_display_and_publisher() {
