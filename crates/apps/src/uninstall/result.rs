@@ -75,6 +75,10 @@ pub enum Outcome {
     },
     /// It needs administrator rights. Nothing ran.
     NeedsAdministrator,
+    /// A release build is not in Program Files, so the helper
+    /// must not be started. Nothing ran, and Windows' prompt
+    /// was never shown.
+    NotInstalledInProgramFiles,
     /// The helper leaves it to Windows' own prompt, because any
     /// program could have changed it. Nothing ran. The queue
     /// then shows that prompt, so a run never ends with this.

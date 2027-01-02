@@ -246,6 +246,10 @@ const PLAIN: &[(&str, Outcome)] = &[
     ("no-longer-registered", Outcome::NoLongerRegistered),
     ("changed", Outcome::ChangedSinceReview),
     ("needs-administrator", Outcome::NeedsAdministrator),
+    (
+        "not-installed-in-program-files",
+        Outcome::NotInstalledInProgramFiles,
+    ),
     ("needs-own-prompt", Outcome::NeedsOwnPrompt),
     ("prompt-declined", Outcome::PromptDeclined),
     ("helper-lost", Outcome::HelperLost),

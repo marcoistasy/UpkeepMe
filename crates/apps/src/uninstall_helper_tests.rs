@@ -356,6 +356,7 @@ fn every_outcome(text: &str) -> Vec<Outcome> {
             code: Some(5),
         },
         Outcome::NeedsAdministrator,
+        Outcome::NotInstalledInProgramFiles,
         Outcome::NeedsOwnPrompt,
         Outcome::PromptDeclined,
         Outcome::HelperLost,
@@ -380,6 +381,7 @@ fn every_outcome(text: &str) -> Vec<Outcome> {
             | Outcome::CannotStart(_)
             | Outcome::StartFailed { .. }
             | Outcome::NeedsAdministrator
+            | Outcome::NotInstalledInProgramFiles
             | Outcome::NeedsOwnPrompt
             | Outcome::PromptDeclined
             | Outcome::HelperLost

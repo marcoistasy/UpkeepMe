@@ -39,7 +39,7 @@ export struct ReviewItem {
 
 // ReviewRow: icon, name, how it will go, any warning, size, remove. On a
 // narrow sheet the warning takes the place of the method.
-export component ReviewRow {
+export component ReviewRow inherits Rectangle {
     in property <ReviewItem> item;
     // The sheet's width, which sets the columns. The row's own width
     // comes from the layout, so columns cannot depend on it.
@@ -48,9 +48,14 @@ export component ReviewRow {
     callback remove-requested();
 
     property <bool> narrow: root.sheet-width < Theme.sheet-narrow;
+    // A reason (an unapproved app: `method` is empty and the
+    // reason sits in `warning`) takes the warning column's
+    // width, in two lines instead of "...".
+    property <bool> reason: root.item.method == "" && root.item.warning != "";
 
-    height: Theme.sheet-row-height;
+    height: root.reason ? Theme.sheet-row-height * 2 + Theme.space-8 : Theme.sheet-row-height;
     vertical-stretch: 0;
+    clip: true;
 
     HorizontalLayout {
         spacing: Theme.space-12;
@@ -89,6 +94,7 @@ export component ReviewRow {
                 role: 1;
                 label-color: Theme.amber;
                 horizontal-stretch: 1;
+                wrap: root.reason ? TextWrap.word-wrap : TextWrap.no-wrap;
                 overflow: TextOverflow.elide;
             }
         }
@@ -301,6 +307,11 @@ export component ReviewSheet inherits SheetPanel {
                 label-color: Theme.muted;
                 horizontal-stretch: 1;
             }
+
+            // The restore point's text takes this space, and
+            // the real sheet hides it: stretch here so both
+            // buttons keep their own width on the right.
+            if !root.restore-point-shown : Rectangle { horizontal-stretch: 1; }
 
             Button {
                 text: "Back";

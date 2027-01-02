@@ -61,6 +61,11 @@ pub fn words(outcome: &Outcome) -> OutcomeWords {
                 None => format!("Windows could not start it: {reason}."),
             },
         ),
+        Outcome::NotInstalledInProgramFiles => (
+            RunRowState::Failed,
+            String::new(),
+            "UpkeepMe must be installed in Program Files for this".to_owned(),
+        ),
         Outcome::NeedsAdministrator => (
             RunRowState::Skipped,
             String::new(),

@@ -90,7 +90,7 @@ fn the_parts_of_an_installed_suite_are_not_listed() {
         at(&path(r"Suite\Client\Two")),
     ];
     let roots = directories_to_scan(&[path("")], &registered, &[]);
-    let found = scan_directories(&roots, &registered, &|| false);
+    let found = scan_directories(&roots, &registered, None, &|| false);
     let names: Vec<&str> = found
         .apps
         .iter()

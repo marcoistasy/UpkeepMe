@@ -96,6 +96,10 @@ pub trait Family {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartFailure {
     NeedsAdministrator,
+    /// A release build is not in Program Files, so the helper
+    /// must not be started. See
+    /// `Outcome::NotInstalledInProgramFiles`.
+    NotInstalledInProgramFiles,
     /// See [`Outcome::NeedsOwnPrompt`].
     NeedsOwnPrompt,
     PromptDeclined,
@@ -109,6 +113,7 @@ impl From<StartFailure> for Outcome {
     fn from(failure: StartFailure) -> Self {
         match failure {
             StartFailure::NeedsAdministrator => Self::NeedsAdministrator,
+            StartFailure::NotInstalledInProgramFiles => Self::NotInstalledInProgramFiles,
             StartFailure::NeedsOwnPrompt => Self::NeedsOwnPrompt,
             StartFailure::PromptDeclined => Self::PromptDeclined,
             StartFailure::Other { reason, code } => Self::StartFailed { reason, code },

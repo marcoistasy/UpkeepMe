@@ -172,6 +172,7 @@ impl Outside for FakeOutside {
             HelperKind::PromptDeclined => Err(StartFailure::PromptDeclined),
             HelperKind::NeedsAdministrator => Err(StartFailure::NeedsAdministrator),
             HelperKind::NeedsOwnPrompt => Err(StartFailure::NeedsOwnPrompt),
+            HelperKind::NotInstalledInProgramFiles => Err(StartFailure::NotInstalledInProgramFiles),
             HelperKind::ClosedLine => Ok(Arc::new(ClosedLine)),
             HelperKind::DoneLine => Ok(Arc::new(DoneLine {
                 calls: Mutex::new(0),

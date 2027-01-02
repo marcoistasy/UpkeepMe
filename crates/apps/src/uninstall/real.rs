@@ -96,12 +96,17 @@ impl ThisPc {
             reason: reason.to_owned(),
             code: None,
         };
-        let program = std::env::current_exe()
-            .ok()
-            .and_then(|own| Some(own.parent()?.join(HELPER_PROGRAM)))
-            .filter(|program| program.is_file())
-            .and_then(|program| program.to_str().map(str::to_owned))
-            .ok_or_else(|| failed("the helper program is missing"))?;
+        let program =
+            helper_program_path().ok_or_else(|| failed("the helper program is missing"))?;
+        // A release build outside Program Files must say so
+        // before Windows' prompt appears, not after the
+        // helper has refused to run. The same check the
+        // helper itself uses. Debug builds may sit anywhere
+        // the build put them, as the helper does.
+        #[cfg(not(debug_assertions))]
+        if !platform::in_program_files(&program) {
+            return Err(StartFailure::NotInstalledInProgramFiles);
+        }
         let server = platform::PipeServer::new().map_err(|err| other(&err))?;
         let arguments = format!("--pipe {} --app {}", server.name(), std::process::id());
         let started = self.prompt(&program, &arguments)?;
@@ -113,6 +118,17 @@ impl ThisPc {
         }
         Ok(Arc::new(pipe))
     }
+}
+
+/// The helper program beside `upkeepme.exe`, as a string,
+/// or `None` when the app's own path or the helper itself
+/// cannot be found.
+fn helper_program_path() -> Option<String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|own| Some(own.parent()?.join(HELPER_PROGRAM)))
+        .filter(|program| program.is_file())
+        .and_then(|program| program.to_str().map(str::to_owned))
 }
 
 fn other(err: &platform::PlatformError) -> StartFailure {

@@ -13,8 +13,8 @@ use super::fake_pc::{HelperKind, act};
 use super::outside::{delayed_run_factory, run_factory};
 use super::pretend_pc::PcState;
 use super::setup::{
-    one_app_pc, one_app_setup, registry_app, run_item, start_run, start_setup, start_with,
-    start_with_log, temp_log_path, unwritable_log_path, wait_run,
+    assert_row, one_app_pc, one_app_setup, registry_app, run_item, start_run, start_setup,
+    start_with, start_with_log, temp_log_path, unwritable_log_path, wait_run,
 };
 use super::{PLAYER, SECOND};
 
@@ -65,8 +65,13 @@ fn the_log_writes_one_record_for_each_finished_app() {
     wait_finished_shown(&setup);
     let read = read_log_records(&setup);
     assert_eq!(read.damaged_lines, 0);
-    assert_eq!(read.records.len(), 2);
-    let removed = &read.records[0];
+    // One `started` record before each result record.
+    assert_eq!(read.records.len(), 4);
+    assert_eq!(read.records[0].action, safety::LogAction::Started);
+    assert_eq!(read.records[0].path, read.records[1].path);
+    assert_eq!(read.records[2].action, safety::LogAction::Started);
+    assert_eq!(read.records[2].path, read.records[3].path);
+    let removed = &read.records[1];
     assert_eq!(removed.action, safety::LogAction::Uninstalled);
     assert!(
         removed.path.ends_with(r"\Uninstall\a"),
@@ -76,7 +81,7 @@ fn the_log_writes_one_record_for_each_finished_app() {
     assert_eq!(removed.size, Some(2_000));
     assert_eq!((removed.entries_removed, removed.entries_total), (1, 1));
     assert!(removed.detail.contains("Alpha"));
-    let failed = &read.records[1];
+    let failed = &read.records[3];
     assert_eq!(failed.action, safety::LogAction::Failed);
     assert!(
         failed.path.ends_with(r"\Uninstall\b"),
@@ -90,6 +95,40 @@ fn the_log_writes_one_record_for_each_finished_app() {
         failed
             .detail
             .contains("Its uninstaller ended with error 5.")
+    );
+}
+
+#[test]
+fn the_log_writes_started_when_an_app_begins() {
+    // A Started record lands before the result, with the
+    // app's name and its known size and 0 of 1 entries, so a
+    // run closed mid-way still leaves a trace.
+    let setup = one_app_setup(
+        "a",
+        "Alpha",
+        RegistryHive::CurrentUser,
+        r"C:\a\un.exe /S",
+        act(0, &[("a", SECOND)]),
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    let read = read_log_records(&setup);
+    assert_eq!(read.damaged_lines, 0);
+    assert_eq!(read.records.len(), 2);
+    let started = &read.records[0];
+    assert_eq!(started.action, safety::LogAction::Started);
+    assert!(
+        started.path.ends_with(r"\Uninstall\a"),
+        "the path field holds the app's ID: {}",
+        started.path
+    );
+    assert_eq!(started.size, None, "the app's size is unknown here");
+    assert_eq!((started.entries_removed, started.entries_total), (0, 1));
+    assert_eq!(started.detail, "Alpha", "the detail is the app's name");
+    assert_eq!(read.records[1].action, safety::LogAction::Uninstalled);
+    assert_eq!(
+        read.records[0].run_id, read.records[1].run_id,
+        "one run, one run ID"
     );
 }
 
@@ -161,6 +200,60 @@ fn a_log_that_cannot_be_written_never_changes_a_result_and_is_said_on_finished()
         safety::read_log(std::path::Path::new(&setup.log_path)).is_err(),
         "the log path is a directory, so nothing was written"
     );
+}
+
+#[test]
+fn a_machine_wide_app_outside_program_files_says_so_without_a_prompt() {
+    // The helper is refused before Windows' prompt appears:
+    // the row fails with the Program Files wording, and no
+    // prompt is ever shown for it.
+    let pc = PcState::new()
+        .with_command("a", r"C:\a\un.exe /S")
+        .with_act("a", act(0, &[("a", SECOND)]))
+        .with_helper(HelperKind::NotInstalledInProgramFiles);
+    let setup = start_setup(
+        vec![registry_app("a", "Alpha", RegistryHive::LocalMachine)],
+        Vec::new(),
+        Vec::new(),
+        pc,
+    );
+    start_run(&setup, &["Alpha"]);
+    wait_finished_shown(&setup);
+    assert_row(
+        &setup.window,
+        "Alpha",
+        RunRowState::Failed,
+        "",
+        "UpkeepMe must be installed in Program Files for this",
+    );
+    assert!(
+        !setup
+            .pc
+            .started()
+            .iter()
+            .any(|start| start.starts_with("prompt ")),
+        "no prompt was shown for the refused helper: {:?}",
+        setup.pc.started()
+    );
+    assert!(
+        !setup
+            .pc
+            .started()
+            .iter()
+            .any(|start| start.contains("helper")),
+        "the helper itself was never started: {:?}",
+        setup.pc.started()
+    );
+    let read = read_log_records(&setup);
+    assert_eq!(
+        read.records
+            .iter()
+            .filter(|record| record.action == safety::LogAction::Failed)
+            .count(),
+        1
+    );
+    assert_eq!(read.records[0].action, safety::LogAction::Started);
+    assert_eq!(read.records[0].detail, "Alpha");
 }
 
 #[test]

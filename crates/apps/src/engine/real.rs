@@ -128,6 +128,16 @@ fn scan_folders(apps: &[App], files: InstallerFiles, cancelled: &dyn Fn() -> boo
     )
 }
 
+/// The folder of `upkeepme.exe`, when it can be named.
+/// `None` when the program's own path is unknown: the
+/// folder scan then has no own folder to leave out.
+pub(crate) fn own_folder() -> Option<String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|own| own.parent()?.to_str().map(str::to_owned))
+        .filter(|folder| !folder.trim().is_empty())
+}
+
 /// The folder scan with its roots and drives supplied, so
 /// tests can feed it an unreadable Installer list without
 /// touching this PC.
@@ -154,7 +164,8 @@ pub(crate) fn scan_folders_with_roots(
     // Every app's own folder is skipped, Store packages too.
     let used: Vec<RegisteredAppLocation> = apps.iter().map(location).collect();
     let roots = folders_to_scan(stock, apps, drives);
-    let mut result = scan_directories(&roots, &used, cancelled);
+    let own_folder = own_folder();
+    let mut result = scan_directories(&roots, &used, own_folder.as_deref(), cancelled);
     result
         .apps
         .retain(|folder| !belongs_to_an_installed_app(folder, apps, &owned));

@@ -37,7 +37,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 4g-5 | Features that change the PC stay off until they have been tested. Uninstalling can be switched on for one start. | Done |
 | 4g-6 | Nothing new for the user. The code is easier to work on. | Done |
 | 4h | The uninstall code has been checked by someone who did not write it. | Done |
-| 4h-1 | Small faults from the first trial run are gone. | To Do |
+| 4h-1 | Small faults from the first trial run are gone. | Done |
 | 4i | UpkeepMe has really removed four kinds of app in a trial run, and nothing else changed. | Done |
 | 4j | Uninstalling works in the normal app, without a test switch. | To Do |
 
@@ -310,7 +310,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 
 ## Step 4h-1: Faults from the trial run
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** Small faults from the first trial run are gone.
 

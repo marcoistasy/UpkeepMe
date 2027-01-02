@@ -195,7 +195,9 @@ pub fn stock_roots_from_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<String>
 }
 
 /// Scan `roots` for unregistered apps, skipping the
-/// folders `registered` apps already use. `cancel`
+/// folders `registered` apps already use. `own_folder`
+/// is the folder `upkeepme.exe` runs from, or `None` when
+/// it is unknown: it is never listed as an app. `cancel`
 /// is checked before each folder; a cancelled scan
 /// returns what was found so far and no problem.
 /// One unreadable folder is a problem in the result;
@@ -205,10 +207,12 @@ pub fn stock_roots_from_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<String>
 pub fn scan_directories(
     roots: &[String],
     registered: &[RegisteredAppLocation],
+    own_folder: Option<&str>,
     cancel: &dyn Fn() -> bool,
 ) -> ScanResult {
     let mut result = ScanResult::default();
-    let dirs_to_skip = skip_folders(registered, roots);
+    let mut dirs_to_skip = skip_folders(registered, roots);
+    add_own_folder_skip(&mut dirs_to_skip, own_folder);
     for root in roots {
         if cancel() {
             return result;
@@ -283,14 +287,18 @@ pub struct FirstLevelDiagnostics {
 /// Count the first-level folders of `roots`, by the
 /// same rules `scan_directories` applies before it
 /// looks inside one: links, folders at or below a
-/// registered app's folder, and system folders are
-/// skipped; the rest are looked at.
+/// registered app's folder, the folder `upkeepme.exe`
+/// runs from, and system folders are skipped; the
+/// rest are looked at. `own_folder` is that folder,
+/// or `None` when it is unknown.
 pub fn first_level_diagnostics(
     roots: &[String],
     registered: &[RegisteredAppLocation],
+    own_folder: Option<&str>,
 ) -> FirstLevelDiagnostics {
     let mut diagnostics = FirstLevelDiagnostics::default();
-    let dirs_to_skip = skip_folders(registered, roots);
+    let mut dirs_to_skip = skip_folders(registered, roots);
+    add_own_folder_skip(&mut dirs_to_skip, own_folder);
     for root in roots {
         let Ok(entries) = std::fs::read_dir(root) else {
             diagnostics.unreadable_roots += 1;
@@ -323,6 +331,26 @@ pub fn first_level_diagnostics(
         }
     }
     diagnostics
+}
+
+/// Add the folder `upkeepme.exe` runs from to the skip
+/// list, in both spellings when it has short names.
+/// A root that is the own folder itself is left as-is:
+/// the scan then finds nothing inside it, because the
+/// folder is in the skip list.
+fn add_own_folder_skip(dirs_to_skip: &mut Vec<String>, own_folder: Option<&str>) {
+    let Some(own_folder) = own_folder.filter(|folder| !folder.trim().is_empty()) else {
+        return;
+    };
+    let long = long_spelling(own_folder.to_owned());
+    for spelling in [own_folder, &long] {
+        if !dirs_to_skip
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(spelling))
+        {
+            dirs_to_skip.push(spelling.to_owned());
+        }
+    }
 }
 
 /// Every folder a registered app uses: its install

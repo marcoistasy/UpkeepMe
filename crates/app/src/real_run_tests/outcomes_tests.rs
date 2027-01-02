@@ -122,6 +122,12 @@ fn every_outcome_has_its_words() {
         "It needs administrator rights",
     );
     check(
+        Outcome::NotInstalledInProgramFiles,
+        RunRowState::Failed,
+        "",
+        "UpkeepMe must be installed in Program Files for this",
+    );
+    check(
         Outcome::PromptDeclined,
         RunRowState::Skipped,
         "",
@@ -215,13 +221,13 @@ fn a_ten_thousand_character_and_a_right_to_left_name_go_through_review_run_and_l
     assert_row(&setup.window, "تطبيق", RunRowState::Done, "", "");
     let read = safety::read_log(std::path::Path::new(&setup.log_path)).expect("read the run log");
     assert_eq!(read.damaged_lines, 0, "no record was damaged");
-    assert_eq!(read.records.len(), 2);
+    assert_eq!(read.records.len(), 4);
     assert_eq!(
-        read.records[0].detail, long,
+        read.records[1].detail, long,
         "the long name is logged exactly, not cut off"
     );
     assert_eq!(
-        read.records[1].detail, "تطبيق",
+        read.records[3].detail, "تطبيق",
         "the right-to-left name is logged exactly"
     );
 }

@@ -64,6 +64,7 @@ pub(crate) enum HelperKind {
     PromptDeclined,
     NeedsAdministrator,
     NeedsOwnPrompt,
+    NotInstalledInProgramFiles,
     ClosedLine,
     /// The helper answers Done, as if it removed the app.
     DoneLine,

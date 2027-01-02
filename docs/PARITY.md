@@ -66,7 +66,7 @@ Reference files are relative to `ref/bcu/source` for BCU and `ref/mole` for Mole
 - Store packages in the Windows folder are hidden. Photos and Dev Home are exceptions, because Settings can remove them.
 - A Store package whose manifest cannot be read is listed and marked "cannot tell". Mole hides it.
 - Chocolatey, Steam and Scoop are read from their files. BCU starts programs for this.
-- Unregistered apps: a whole drive, a shared folder and the inside of an installed app are never searched, and a folder that holds an installed app's files is never listed.
+- Unregistered apps: a whole drive, a shared folder and the inside of an installed app are never searched, and a folder that holds an installed app's files is never listed. UpkeepMe's own folder is never listed as an app either.
 - The search for unregistered apps is skipped when the registry list is incomplete.
 - A folder shared by several apps has no measured size.
 - BCU's Windows tweaks are not apps, so they are not listed.
@@ -79,6 +79,7 @@ Reference files are relative to `ref/bcu/source` for BCU and `ref/mole` for Mole
 - An MSI uninstall never "looks stuck", because the work happens in a Windows service.
 - Only `.exe` files are started, never scripts, and never from a network path.
 - A program that any user could have changed never gets the helper's rights. Windows shows its own prompt for it.
+- A release build outside Program Files refuses the helper before Windows' prompt appears, with the same Program Files check the helper itself uses.
 
 **Safety**
 

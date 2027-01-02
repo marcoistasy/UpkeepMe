@@ -131,8 +131,17 @@ fn real_directory_scan_counts() {
     let stock = stock_roots_from_env(&|name| std::env::var(name).ok());
     let drives = platform::logical_drives().unwrap_or_default();
     let roots = directories_to_scan(&stock, &registered, &drives);
-    let diagnostics = first_level_diagnostics(&roots, &registered);
-    let scanned = scan_directories(&roots, &registered, &|| false);
+    let diagnostics = first_level_diagnostics(
+        &roots,
+        &registered,
+        crate::engine::real::own_folder().as_deref(),
+    );
+    let scanned = scan_directories(
+        &roots,
+        &registered,
+        crate::engine::real::own_folder().as_deref(),
+        &|| false,
+    );
     println!(
         "real directory scan took {:?}: roots {}, apps {}, problems {}",
         start.elapsed(),

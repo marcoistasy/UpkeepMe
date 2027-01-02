@@ -48,6 +48,10 @@ pub enum LogAction {
     /// Failed, including a partial failure (the detail says
     /// so, with how many entries went).
     Failed,
+    /// An app's uninstaller was started. Written before the
+    /// result, so closing the app mid-run still leaves a
+    /// trace of the start.
+    Started,
 }
 
 impl LogAction {
@@ -59,6 +63,7 @@ impl LogAction {
             Self::Recycled => "recycled",
             Self::Skipped => "skipped",
             Self::Failed => "failed",
+            Self::Started => "started",
         }
     }
 }
@@ -70,6 +75,7 @@ fn parse_action(text: &str) -> Result<LogAction, LogError> {
         "recycled" => Ok(LogAction::Recycled),
         "skipped" => Ok(LogAction::Skipped),
         "failed" => Ok(LogAction::Failed),
+        "started" => Ok(LogAction::Started),
         _ => Err(parse_error(format!("unknown log action {text:?}"))),
     }
 }

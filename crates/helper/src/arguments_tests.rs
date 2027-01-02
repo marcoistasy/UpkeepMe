@@ -1,4 +1,4 @@
-use crate::arguments::{Arguments, in_program_files, is_our_app};
+use crate::arguments::{Arguments, is_our_app};
 
 const PIPE: &str = "upkeepme-0123456789abcdef0123456789abcdef";
 
@@ -51,13 +51,14 @@ fn only_the_app_beside_it_is_ours() {
 
 #[test]
 fn a_release_helper_runs_only_from_program_files() {
-    // `in_an_admin_folder` is this in a release build.
+    // `in_an_admin_folder` is the shared `platform` check in a
+    // release build.
     for path in [
         r"C:\Program Files\UpkeepMe\upkeepme-helper.exe",
         r"C:\Program Files (x86)\UpkeepMe\upkeepme-helper.exe",
         r"c:\program files\upkeepme-helper.exe",
     ] {
-        assert!(in_program_files(path), "{path}");
+        assert!(platform::in_program_files(path), "{path}");
     }
     for path in [
         r"C:\Users\Sam\upkeepme-helper.exe",
@@ -65,6 +66,6 @@ fn a_release_helper_runs_only_from_program_files() {
         r"C:\Program Files Extra\upkeepme-helper.exe",
         r"D:\Program Files\upkeepme-helper.exe",
     ] {
-        assert!(!in_program_files(path), "{path}");
+        assert!(!platform::in_program_files(path), "{path}");
     }
 }

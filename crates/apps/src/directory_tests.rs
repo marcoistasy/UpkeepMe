@@ -98,7 +98,7 @@ fn app_with_icon(icon: String) -> RegisteredAppLocation {
 fn a_folder_with_executables_becomes_a_not_registered_app() {
     let tree = TempTree::new();
     tree.exe(r"PF\Acme\acme.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert!(result.problems.is_empty());
     assert_eq!(names(&result), vec!["Acme".to_owned()]);
     let app = &result.apps[0];
@@ -118,10 +118,36 @@ fn a_folder_with_executables_becomes_a_not_registered_app() {
 }
 
 #[test]
+fn the_folder_upkeepme_runs_from_is_never_listed() {
+    // The app itself sits in a program folder with an exe, and
+    // its own folder is a scan root. It is passed in as a
+    // folder to leave out, and its children are not listed.
+    let tree = TempTree::new();
+    tree.exe(r"PF\UpkeepMe\upkeepme.exe");
+    tree.exe(r"PF\UpkeepMe\upkeepme-helper.exe");
+    tree.exe(r"PF\Acme\acme.exe");
+    let own = tree.path(r"PF\UpkeepMe");
+    let result = scan_directories(&[tree.path(r"PF")], &[], Some(&own), &never_cancel());
+    assert_eq!(names(&result), vec!["Acme".to_owned()]);
+}
+
+#[test]
+fn a_look_inside_own_folder_is_never_listed() {
+    // The own folder is not itself an app: a helper exe in
+    // it does not make a row even when the own folder is
+    // passed as a root of its own.
+    let tree = TempTree::new();
+    tree.exe(r"PF\UpkeepMe\upkeepme-helper.exe");
+    let own = tree.path(r"PF\UpkeepMe");
+    let result = scan_directories(std::slice::from_ref(&own), &[], Some(&own), &never_cancel());
+    assert!(result.apps.is_empty(), "{:?}", result.apps.len());
+}
+
+#[test]
 fn a_level_two_folder_takes_its_publisher_from_its_parent() {
     let tree = TempTree::new();
     tree.exe(r"PF\Vendor\DeepApp\deep.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert_eq!(result.apps.len(), 1);
     assert_eq!(
         result.apps[0].publisher,
@@ -134,7 +160,7 @@ fn a_bin_style_name_with_a_separator_is_named_after_its_parent() {
     let tree = TempTree::new();
     tree.exe(r"PF\Squirrel\app-1.2.3\x.exe");
     tree.exe(r"PF\Tool\app2\tool.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert_eq!(
         names(&result),
         vec!["Squirrel".to_owned(), "Tool".to_owned()]
@@ -155,7 +181,7 @@ fn names_that_only_start_with_a_bin_word_are_normal_folders() {
     let tree = TempTree::new();
     tree.exe(r"PF\WinRAR\winrar.exe");
     tree.exe(r"PF\AppName\app.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert_eq!(
         names(&result),
         vec!["AppName".to_owned(), "WinRAR".to_owned()],
@@ -172,7 +198,7 @@ fn exactly_forty_programs_list_but_forty_one_do_not() {
     for i in 0..41 {
         tree.exe(&format!(r"PF\FortyOne\app{i}.exe"));
     }
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert!(result.problems.is_empty());
     assert_eq!(names(&result), vec!["Forty".to_owned()]);
 }
@@ -182,7 +208,7 @@ fn level_two_folders_are_scanned_but_level_three_are_not() {
     let tree = TempTree::new();
     tree.exe(r"PF\Vendor\DeepApp\deep.exe");
     tree.exe(r"PF\Vendor\TooDeep\Inner\inner.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert_eq!(names(&result), vec!["DeepApp".to_owned()]);
 }
 
@@ -190,7 +216,7 @@ fn level_two_folders_are_scanned_but_level_three_are_not() {
 fn a_folder_named_bin_reports_its_parent_as_the_app() {
     let tree = TempTree::new();
     tree.exe(r"PF\Vendor\bin\vendor.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert_eq!(result.apps.len(), 1);
     assert_eq!(
         result.apps[0].name,
@@ -206,7 +232,7 @@ fn a_folder_named_bin_reports_its_parent_as_the_app() {
 fn a_bin_subfolder_reports_its_parent_as_the_app() {
     let tree = TempTree::new();
     tree.exe(r"PF\Tool\bin\tool.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert_eq!(result.apps.len(), 1);
     assert_eq!(
         result.apps[0].name,
@@ -226,7 +252,7 @@ fn language_folders_and_7z_are_not_counted_as_programs() {
     // own and the scan looks one level deeper instead.
     tree.exe(r"PF\LangApp\en-US\lang.exe");
     tree.exe(r"PF\Only7z\7z.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert!(
         result.apps.is_empty(),
         "no app from a language folder or a lone 7z.exe"
@@ -239,7 +265,7 @@ fn a_folder_registered_under_foo_does_not_skip_foobar() {
     tree.exe(r"PF\Foo\foo.exe");
     tree.exe(r"PF\Foobar\foobar.exe");
     let registered = vec![app_at(tree.path(r"PF\Foo").as_str())];
-    let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &registered, None, &never_cancel());
     assert_eq!(names(&result), vec!["Foobar".to_owned()]);
 }
 
@@ -249,7 +275,12 @@ fn an_icon_with_a_trailing_index_skips_its_folder_not_the_first_word() {
     tree.exe(r"PF\Foo\foo.exe");
     tree.exe(r"PF\Other\other.exe");
     let icon = format!("{}\\foo.exe,0", tree.path(r"PF\Foo"));
-    let result = scan_directories(&[tree.path(r"PF")], &[app_with_icon(icon)], &never_cancel());
+    let result = scan_directories(
+        &[tree.path(r"PF")],
+        &[app_with_icon(icon)],
+        None,
+        &never_cancel(),
+    );
     assert_eq!(names(&result), vec!["Other".to_owned()]);
 }
 
@@ -264,6 +295,7 @@ fn quoted_and_unquoted_icons_with_spaces_and_indexes_skip_their_folders() {
     let result = scan_directories(
         &[tree.path(r"PF")],
         &[app_with_icon(quoted), app_with_icon(unquoted)],
+        None,
         &never_cancel(),
     );
     assert_eq!(names(&result), vec!["Other".to_owned()]);
@@ -296,7 +328,7 @@ fn an_install_folder_equal_to_a_scan_root_does_not_skip_everything() {
     tree.exe(r"PF\Acme\acme.exe");
     tree.exe(r"PF\Other\other.exe");
     let registered = vec![app_at(tree.path(r"PF").as_str())];
-    let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &registered, None, &never_cancel());
     assert_eq!(
         names(&result),
         vec!["Acme".to_owned(), "Other".to_owned()],
@@ -309,7 +341,7 @@ fn an_install_folder_above_a_scan_root_does_not_skip_everything() {
     let tree = TempTree::new();
     tree.exe(r"PF\Acme\acme.exe");
     let registered = vec![app_at(tree.root.to_str().expect("temp path"))];
-    let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &registered, None, &never_cancel());
     assert_eq!(names(&result), vec!["Acme".to_owned()]);
 }
 
@@ -322,7 +354,7 @@ fn a_registered_uninstaller_directory_is_skipped() {
         uninstall_command: Some(format!(r#""{}\un.exe""#, tree.path(r"PF\Registered"))),
         icon_source: None,
     }];
-    let result = scan_directories(&[tree.path(r"PF")], &registered, &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &registered, None, &never_cancel());
     assert!(result.apps.is_empty());
 }
 
@@ -342,7 +374,7 @@ fn junctions_are_not_entered() {
         status.is_ok_and(|status| status.success()),
         "junction creation must succeed for this test"
     );
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert!(
         result.apps.is_empty(),
         "the app behind the junction must not be listed"
@@ -367,7 +399,7 @@ fn a_junction_at_level_two_is_not_entered() {
     tree.exe(r"Target\hidden.exe");
     tree.dir(r"PF\Vendor");
     make_junction(&tree.path(r"PF\Vendor\Linked"), &tree.path("Target"));
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert!(
         result.apps.is_empty(),
         "the app behind the level-2 junction must not be listed"
@@ -380,7 +412,7 @@ fn a_junction_used_as_a_bin_folder_is_not_entered() {
     tree.exe(r"Target\tool.exe");
     tree.dir(r"PF\Tool");
     make_junction(&tree.path(r"PF\Tool\bin"), &tree.path("Target"));
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert!(
         result.apps.is_empty(),
         "executables behind a junction named bin must not be listed"
@@ -393,7 +425,7 @@ fn a_junction_inside_a_bin_folder_is_not_entered() {
     tree.exe(r"Target\hidden.exe");
     tree.dir(r"PF\Tool\bin");
     make_junction(&tree.path(r"PF\Tool\bin\Linked"), &tree.path("Target"));
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert!(
         result.apps.is_empty(),
         "executables behind a junction inside bin must not be listed"
@@ -404,7 +436,7 @@ fn a_junction_inside_a_bin_folder_is_not_entered() {
 fn an_unreadable_root_is_a_problem_not_an_empty_success() {
     let tree = TempTree::new();
     let file_root = tree.file("not-a-folder.txt", "x");
-    let result = scan_directories(&[file_root], &[], &never_cancel());
+    let result = scan_directories(&[file_root], &[], None, &never_cancel());
     assert!(result.apps.is_empty());
     assert_eq!(result.problems.len(), 1);
     assert_eq!(result.problems[0].source, "files");
@@ -434,7 +466,7 @@ fn an_unreadable_folder_is_a_problem_and_the_others_still_list() {
         println!("icacls denial unavailable; skipping unreadable-folder test");
         return;
     }
-    let result = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     let _ = std::process::Command::new("icacls")
         .args([&locked, "/reset"])
         .stdout(std::process::Stdio::null())
@@ -450,7 +482,7 @@ fn an_unreadable_folder_is_a_problem_and_the_others_still_list() {
 fn cancellation_stops_the_scan_before_it_starts() {
     let tree = TempTree::new();
     tree.exe(r"PF\Acme\acme.exe");
-    let result = scan_directories(&[tree.path(r"PF")], &[], &|| true);
+    let result = scan_directories(&[tree.path(r"PF")], &[], None, &|| true);
     assert!(result.apps.is_empty());
     assert!(result.problems.is_empty());
 }
@@ -532,7 +564,7 @@ fn unregistered_apps_merge_last_into_a_registered_app() {
         field_problems: Vec::new(),
     };
     let registry = scan_registry(&crate::fakes::FakeRegistrySource::with_entries(vec![entry]));
-    let folders = scan_directories(&[tree.path(r"PF")], &[], &never_cancel());
+    let folders = scan_directories(&[tree.path(r"PF")], &[], None, &never_cancel());
     assert_eq!(folders.apps.len(), 1, "the folder is found on its own");
     assert!(folders.apps[0].not_registered);
     // Merged last, the folder fills the registered app
@@ -555,7 +587,7 @@ fn a_junction_that_points_at_its_own_parent_is_not_entered() {
     // PF\Vendor\Loop points back at PF\Vendor.
     make_junction(&tree.path(r"PF\Loop"), &tree.path("PF"));
     make_junction(&tree.path(r"PF\Vendor\Loop"), &tree.path(r"PF\Vendor"));
-    let result = scan_directories(&[tree.path("PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path("PF")], &[], None, &never_cancel());
     assert_eq!(names(&result), vec!["Acme".to_owned()]);
     assert!(result.problems.is_empty());
 }
@@ -578,7 +610,7 @@ fn a_registered_app_written_with_a_short_name_is_skipped() {
     // The scan root is given in its long spelling, the
     // registered app in its short spelling.
     let short_acme = format!("{short_root}\\ACME");
-    let result = scan_directories(&[long_root], &[app_at(&short_acme)], &never_cancel());
+    let result = scan_directories(&[long_root], &[app_at(&short_acme)], None, &never_cancel());
     assert_eq!(names(&result), vec!["Other".to_owned()]);
 }
 
@@ -601,7 +633,7 @@ fn a_scan_root_written_with_a_short_name_still_skips() {
     // the scan builds are short, so the skip list must
     // catch them in the short spelling too.
     let long_acme = format!("{long_root}\\Acme");
-    let result = scan_directories(&[short_root], &[app_at(&long_acme)], &never_cancel());
+    let result = scan_directories(&[short_root], &[app_at(&long_acme)], None, &never_cancel());
     assert_eq!(names(&result), vec!["Other".to_owned()]);
 }
 
@@ -646,7 +678,7 @@ fn a_fixed_drive_root_that_cannot_be_read_is_skipped_quietly() {
 fn a_folder_with_a_right_to_left_name_is_listed() {
     let tree = TempTree::new();
     tree.exe(r"PF\תיקייה\app.exe");
-    let result = scan_directories(&[tree.path("PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path("PF")], &[], None, &never_cancel());
     assert_eq!(names(&result), vec!["תיקייה".to_owned()]);
 }
 
@@ -654,7 +686,7 @@ fn a_folder_with_a_right_to_left_name_is_listed() {
 fn an_uppercase_exe_extension_counts_as_a_program() {
     let tree = TempTree::new();
     tree.exe(r"PF\Upper\APP.EXE");
-    let result = scan_directories(&[tree.path("PF")], &[], &never_cancel());
+    let result = scan_directories(&[tree.path("PF")], &[], None, &never_cancel());
     assert_eq!(names(&result), vec!["Upper".to_owned()]);
 }
 
@@ -664,7 +696,7 @@ fn a_root_inside_another_root_does_not_list_its_folders_twice() {
     tree.exe(r"Programs\Vendor\Product\product.exe");
     let roots = [tree.path("Programs"), tree.path(r"Programs\Vendor")];
     for roots in [roots.clone(), [roots[1].clone(), roots[0].clone()]] {
-        let result = scan_directories(&roots, &[], &never_cancel());
+        let result = scan_directories(&roots, &[], None, &never_cancel());
         assert_eq!(names(&result), ["Product"]);
         assert_eq!(
             result.apps[0].publisher.as_known().map(String::as_str),

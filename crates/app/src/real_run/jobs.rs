@@ -49,15 +49,25 @@ pub(super) fn run_jobs(
         outside.as_ref(),
         &controls,
         &mut |queue_index, event| {
-            // Write first, as the app finishes, then tell the
-            // window. A failed write is ignored here: the
-            // outcome is already decided, and the lost count
-            // is reported on Finished.
-            if let Event::Finished(outcome) = &event
-                && let Some(job) = jobs.get(queue_index)
+            // Write first, as the app starts and as it
+            // finishes, then tell the window. A failed
+            // write is ignored here: the outcome is already
+            // decided, and the lost count is reported on
+            // Finished. The `started` record goes before the
+            // uninstaller runs, so closing the app mid-run
+            // still leaves a trace of the start.
+            if let Some(job) = jobs.get(queue_index)
                 && let Some(log) = &log
             {
-                let _ = log.append(&log_record(log.run_id(), &job.app, outcome));
+                match event {
+                    Event::Started => {
+                        let _ = log.append(&started_record(log.run_id(), &job.app));
+                    }
+                    Event::Finished(ref outcome) => {
+                        let _ = log.append(&log_record(log.run_id(), &job.app, outcome));
+                    }
+                    _ => {}
+                }
             }
             if let Some(index) = indices.get(queue_index).copied() {
                 send(
@@ -97,6 +107,23 @@ fn run_stamp() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis())
+}
+
+/// One log record for one app that is about to start.
+/// Same shape as [`log_record`], but no outcome yet: the
+/// detail is the app's name alone, and the size is known
+/// or unknown.
+fn started_record(run_id: &str, app: &App) -> OperationRecord {
+    OperationRecord::new(
+        now_utc(),
+        run_id,
+        LogAction::Started,
+        app.id.clone(),
+        app.size.as_known().map(|size| size.bytes),
+        0,
+        1,
+        display_name(app),
+    )
 }
 
 /// One log record for one finished app, from its outcome

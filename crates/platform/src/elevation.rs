@@ -67,6 +67,23 @@ pub struct KnownPlaces {
     pub program_data: String,
 }
 
+/// Whether a path is inside one of the standard Program
+/// Files folders, where only administrators can change the
+/// files. The folder itself is not inside itself. The two
+/// folders are the usual `C:\` locations: a Windows with a
+/// different system drive is not installed this way, and the
+/// check has to be the same for the app and the helper, so
+/// it stays this one function.
+pub fn in_program_files(path: &str) -> bool {
+    ["c:\\program files", "c:\\program files (x86)"]
+        .iter()
+        .any(|folder| {
+            path.to_lowercase()
+                .strip_prefix(folder)
+                .is_some_and(|rest| rest.starts_with('\\'))
+        })
+}
+
 pub fn known_places() -> Result<KnownPlaces, PlatformError> {
     let mut program_files = vec![known_folder(&FOLDERID_ProgramFiles, "Program Files")?];
     // A 32-bit Windows has no second one.

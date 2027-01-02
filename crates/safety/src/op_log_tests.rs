@@ -111,6 +111,78 @@ fn old_action_lines_still_read_alongside_uninstalled() {
 }
 
 #[test]
+fn started_writes_and_reads_back_as_started() {
+    let tree = TempTree::new();
+    let log_path = tree.path("ops.log");
+    let record = OperationRecord::new(
+        "2026-12-30T12:00:00Z",
+        "run-7",
+        LogAction::Started,
+        "reg:a",
+        Some(2048),
+        0,
+        1,
+        "Alpha",
+    );
+    assert_eq!(LogAction::Started.as_str(), "started");
+    assert!(format_record(&record).contains("\tstarted\t"));
+    OperationLog::new(&log_path, "run-7")
+        .append(&record)
+        .expect("append started record");
+    let read = read_log(Path::new(&log_path)).expect("read log");
+    assert_eq!(read.damaged_lines, 0);
+    assert_eq!(read.records, vec![record]);
+}
+
+#[test]
+fn old_action_lines_still_read_alongside_started() {
+    let tree = TempTree::new();
+    let log_path = tree.path("ops.log");
+    let old = [
+        (LogAction::Removed, r"C:\a.txt"),
+        (LogAction::Recycled, r"C:\b.txt"),
+        (LogAction::Skipped, "reg:c"),
+        (LogAction::Failed, "reg:d"),
+    ]
+    .into_iter()
+    .map(|(action, path)| {
+        OperationRecord::new(
+            "2026-12-30T12:00:00Z",
+            "run-1",
+            action,
+            path,
+            None,
+            0,
+            1,
+            "old",
+        )
+    })
+    .collect::<Vec<_>>();
+    let started = OperationRecord::new(
+        "2026-12-30T12:01:00Z",
+        "run-2",
+        LogAction::Started,
+        "reg:e",
+        Some(1),
+        0,
+        1,
+        "Beta",
+    );
+    let text = old
+        .iter()
+        .chain(std::iter::once(&started))
+        .map(format_record)
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    std::fs::write(&log_path, format!("{text}\r\n")).expect("write old and started log");
+    let read = read_log(Path::new(&log_path)).expect("read mixed log");
+    assert_eq!(read.damaged_lines, 0);
+    let mut expected = old;
+    expected.push(started);
+    assert_eq!(read.records, expected);
+}
+
+#[test]
 fn operation_log_path_for_profile_is_the_removals_file() {
     let path = crate::op_log::operation_log_path_for_profile(r"C:\Users\tester");
     assert_eq!(
