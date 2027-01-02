@@ -5,7 +5,7 @@ Keep this file under 100 lines. Replace old text. Never add a diary. Details bel
 ## Now
 
 - **Phase:** 4, Uninstalling — done, waiting for the user's approval before Phase 5
-- **Next step:** 5m, May it be removed?
+- **Next step:** 5n, Backing up registry items
 - **Approved by the user:** Phases 0, 1, 2 and 3
 - **Switched on for real use:** uninstalling, by default. `--try uninstall` still marks the window title as testing.
 

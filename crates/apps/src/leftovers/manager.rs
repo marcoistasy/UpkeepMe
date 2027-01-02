@@ -161,6 +161,13 @@ pub fn merge_leftovers(input: &[Leftover], rules: &CleanupRules) -> Vec<Leftover
                     entry.unnamed_scores.push(leftover.unnamed_score);
                 }
                 entry.tickable &= leftover.tickable;
+                // One copy refused is enough: keep its reason
+                // so the merged item can show why it cannot
+                // be ticked.
+                entry.untickable_reason = entry
+                    .untickable_reason
+                    .clone()
+                    .or_else(|| leftover.untickable_reason.clone());
             }
             None => merged.push(Merged {
                 key,
@@ -174,6 +181,7 @@ pub fn merge_leftovers(input: &[Leftover], rules: &CleanupRules) -> Vec<Leftover
                     Vec::new()
                 },
                 tickable: leftover.tickable,
+                untickable_reason: leftover.untickable_reason.clone(),
             }),
         }
     }
@@ -186,6 +194,9 @@ pub fn merge_leftovers(input: &[Leftover], rules: &CleanupRules) -> Vec<Leftover
             let mut leftover = Leftover::new(entry.kind, entry.location, entry.app_id, reasons);
             leftover.set_unnamed_score(entry.unnamed_scores.into_iter().sum());
             leftover.set_tickable(entry.tickable);
+            if let Some(reason) = entry.untickable_reason {
+                leftover.mark_untickable(reason);
+            }
             leftover
         })
         .filter(|leftover| !is_dropped(leftover, rules))
@@ -211,6 +222,7 @@ struct Merged {
     reasons: Vec<ConfidenceReason>,
     unnamed_scores: Vec<i32>,
     tickable: bool,
+    untickable_reason: Option<String>,
 }
 
 fn kind_rank(kind: LeftoverKind) -> usize {

@@ -28,6 +28,7 @@ pub mod install;
 pub mod installer_folders;
 pub mod manager;
 pub mod manager_searches;
+pub mod ownership;
 pub mod prefetch;
 pub mod registered_applications;
 pub mod registry;
@@ -60,6 +61,7 @@ pub use manager::{
     cleanup_rules_for, find_leftovers, merge_leftovers,
 };
 pub use manager_searches::{LeftoverSearchInputs, standard_searches};
+pub use ownership::apply_folder_ownership;
 pub use prefetch::{PrefetchSearchResult, find_prefetch};
 pub use registered_applications::{
     RegisteredApplicationsSearchResult, find_registered_applications,

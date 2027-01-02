@@ -435,7 +435,7 @@ fn check_with_source(
 /// it does not exist, when its `DisplayName` is blank, or
 /// when both uninstall strings are blank. Any read error
 /// counts as still there.
-fn check_entry_gone(
+pub(crate) fn check_entry_gone(
     inventory: &Arc<dyn InventorySource>,
     key: &UninstallKey,
 ) -> Result<(), ProgramFolderRefusal> {
@@ -471,7 +471,10 @@ fn check_entry_gone(
 
 /// Whether one registered app owns the folder, by its
 /// install folder, its icon, or its uninstall command.
-fn check_app_ownership(
+/// Reused by [`crate::leftover_folder`] for folders
+/// outside Program Files, so both checks judge ownership
+/// the same way.
+pub(crate) fn check_app_ownership(
     app: &RegisteredApp,
     spellings: &[String],
 ) -> Result<(), ProgramFolderRefusal> {

@@ -143,6 +143,30 @@ fn a_copy_without_a_tick_box_takes_the_tick_box_away() {
 }
 
 #[test]
+fn a_refused_copy_keeps_its_reason_when_merged() {
+    let mut refused = leftover(
+        LeftoverKind::Folder,
+        r"C:\Apps\Acme",
+        "one",
+        &[ConfidenceReason::ProductNamePerfectMatch],
+    );
+    refused.mark_untickable("owned by another app");
+    let tickable = leftover(
+        LeftoverKind::Folder,
+        r"c:\apps\acme",
+        "one",
+        &[ConfidenceReason::ProductNamePerfectMatch],
+    );
+    let merged = merge_leftovers(&[tickable, refused], &rules());
+    assert_eq!(merged.len(), 1);
+    assert!(!merged[0].tickable);
+    assert_eq!(
+        merged[0].untickable_reason.as_deref(),
+        Some("owned by another app")
+    );
+}
+
+#[test]
 fn the_same_place_for_another_app_stays_separate() {
     let merged = merge_leftovers(
         &[

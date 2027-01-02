@@ -235,6 +235,13 @@ pub struct Leftover {
     /// when an item cannot be proved to belong to no
     /// other app.
     pub tickable: bool,
+    /// Why an item that cannot be ticked was refused, in
+    /// plain words, or `None` when it may be ticked or
+    /// when the refusal had no reason to show. A folder
+    /// that fails the ownership check in step 5m carries
+    /// its refusal here, so the window can show it for
+    /// information only, with the reason and no tick box.
+    pub untickable_reason: Option<String>,
 }
 
 impl Leftover {
@@ -253,6 +260,7 @@ impl Leftover {
             reasons: Vec::new(),
             unnamed_score: 0,
             tickable: true,
+            untickable_reason: None,
         };
         for reason in reasons {
             leftover.add_reason(reason);
@@ -272,6 +280,14 @@ impl Leftover {
     /// item. See [`Leftover::tickable`].
     pub fn set_tickable(&mut self, tickable: bool) {
         self.tickable = tickable;
+    }
+
+    /// Mark this item untickable, keeping `reason` to
+    /// show beside it: the item stays listed, for
+    /// information only, with no tick box.
+    pub fn mark_untickable(&mut self, reason: impl Into<String>) {
+        self.tickable = false;
+        self.untickable_reason = Some(reason.into());
     }
 
     /// Add a reason, unless it is already there: the same
