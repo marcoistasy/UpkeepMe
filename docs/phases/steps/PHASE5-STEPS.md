@@ -104,6 +104,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 ## Step 5d: What to remember before uninstalling
 
 **Status:** Done
+Checked: Yes
 
 **Functionality added:** UpkeepMe notes what belongs to an app while the app is still there to ask.
 
