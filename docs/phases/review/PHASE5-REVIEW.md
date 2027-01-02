@@ -1,6 +1,6 @@
 # Phase 5 review: Leftovers
 
-**Status:** To Do
+**Status:** Done
 
 ## How to review
 
@@ -178,7 +178,7 @@
 
 ### Part 12: Finish
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -272,3 +272,11 @@
 - `recycle(` calls outside `safety`: none. Definition only at `crates/platform/src/recycle.rs:66`; production calls only at `crates/safety/src/removal_impl.rs:265` and `crates/safety/src/program_folder_recycle.rs:198` (via `&platform::recycle` at `removal_impl.rs:219`, `program_folder_recycle.rs:101`, `leftover_removal.rs:163`).
 - Removals without a log record: none. Every actual removal goes through a logging door: `crates/safety/src/removal.rs:390-413` (via `finish_recycle`/`remove_validated_tree`), `crates/safety/src/program_folder_recycle.rs:110-135`, `crates/safety/src/registry_removal.rs:185-217`, each logging on success and failure. Pre-door keeps in `crates/safety/src/leftover_removal.rs:282-325` and `crates/apps/src/uninstall/leftover.rs:85-131` remove nothing.
 - No faults found; nothing changed. Full `.\scripts\ci.ps1` passed.
+
+### Part 12: Finish
+
+- `.\scripts\ci.ps1` (no switches) run three times: run 1 exit 0, run 2 exit 0, run 3 exit 0; each printed "Full run passed." No failed run, and no time limit was raised or changed.
+- `docs/PLAN.md` Phase 5 has one "Done when" line (line 530). Met, as test coverage: two apps from one publisher (`two_apps_from_one_publisher`, `two_apps_from_one_publisher_refuse_the_shared_publisher_folder`); a name that is part of another's (`an_app_whose_name_is_part_of_anothers`); a shared folder (`a_shared_folder`, `a_shared_folder_at_the_same_place_is_refused`); a Steam library (`a_steam_library`, `a_steam_library_root_is_refused`); an app installed directly into Program Files (`an_app_installed_directly_into_program_files`, `an_app_installed_directly_into_program_files_uses_the_program_folder_check`).
+- No pre-ticked item belonging to an installed app: `two_thousand_random_lists_tick_nothing_belonging_to_an_installed_app` (2,000 seeded lists) and `pre_ticked_only_good_or_better_and_tickable` assert it. Caveat: the fuzz uses a stand-in ownership check (see its header), so the real safety gate is proved separately in `safety`, not combined end-to-end with the real window.
+- Not tested here: real-PC leftover search/removal, the helper under a real administrator prompt, Recycle Bin contents, and restoring a `.reg` backup on a real PC. Leftovers is still off by default (`crates/app/src/allowed.rs:35`), and steps 5v/5w are To Do; per the rules, nothing real was started or removed.
+- Parts 1 to 11 were already Done, so with part 12 the review and step 5u are Done. Nothing in code changed.

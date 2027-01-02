@@ -43,7 +43,7 @@ How to use this file is explained under "Working through the steps" in `AGENTS.m
 | 5r | After a run, the user sees what was left behind, with reasons, and chooses. | Done |
 | 5s | Old folders in Program Files that belong to no installed app are found. | Done |
 | 5t | Proof that no leftover of one app can take something from another. | Done |
-| 5u | The leftover code has been checked by someone who did not write it. | To Do |
+| 5u | The leftover code has been checked by someone who did not write it. | Done |
 | 5v | UpkeepMe has really removed leftovers, and the other apps still work. | To Do |
 | 5w | Leftover removal works in the normal app. | To Do |
 
@@ -431,7 +431,7 @@ Checked: Yes
 
 ## Step 5u: Phase 5 review
 
-**Status:** To Do
+**Status:** Done
 
 **Functionality added:** The leftover code has been checked by someone who did not write it.
 
