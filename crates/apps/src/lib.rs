@@ -91,7 +91,17 @@ mod leftover_sources_tests;
 #[cfg(test)]
 mod leftovers_appcompat_flags_tests;
 #[cfg(test)]
+mod leftovers_audio_policy_tests;
+#[cfg(test)]
+mod leftovers_debug_tracing_tests;
+#[cfg(test)]
+mod leftovers_event_log_tests;
+#[cfg(test)]
+mod leftovers_firewall_tests;
+#[cfg(test)]
 mod leftovers_folders_tests;
+#[cfg(test)]
+mod leftovers_heap_leak_tests;
 #[cfg(test)]
 mod leftovers_install_tests;
 #[cfg(test)]
@@ -107,6 +117,8 @@ mod leftovers_shortcuts_tests;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod leftovers_tests;
+#[cfg(test)]
+mod leftovers_tracing_tests;
 #[cfg(test)]
 mod leftovers_uninstaller_keys_tests;
 #[cfg(test)]
