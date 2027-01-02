@@ -198,6 +198,8 @@ Checked: Yes
 
 **Status:** Done
 
+Checked: Yes
+
 **Functionality added:** Settings that the app left in the registry are found.
 
 **Risk:** High
