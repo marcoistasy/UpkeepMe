@@ -101,6 +101,17 @@ fn a_publisher_in_the_product_name_can_be_trimmed_and_retried() {
 }
 
 #[test]
+fn a_publisher_occurring_twice_is_trimmed_every_time() {
+    // Removing only the first "Adobe" would leave
+    // "adobe acrobat", whose retry is not a perfect match;
+    // removing every occurrence leaves "acrobat" itself.
+    assert_eq!(
+        match_string_to_product_name("Adobe Adobe Acrobat", "Adobe", "Acrobat"),
+        0
+    );
+}
+
+#[test]
 fn a_publisher_of_four_or_fewer_characters_is_not_trimmed() {
     // Trimming "Acme" would leave "Editor", but a publisher of
     // 4 characters is never trimmed, so the containment rule
@@ -327,6 +338,18 @@ fn the_parent_folder_name_match_needs_a_level_over_zero() {
             unnamed(0),
             named(ConfidenceReason::CompanyNameMatch),
         ]
+    );
+}
+
+#[test]
+fn a_level_over_zero_with_no_parent_path_adds_neither_parent_record() {
+    // The parent-name match needs a parent path to name, and
+    // the known-folder record needs one too, even at level 1
+    // with a publisher that would match any last part.
+    let records = generate_confidence("Acme Editor", "Acme Editor", "Acme Inc.", 0, None, 1, true);
+    assert_eq!(
+        records,
+        vec![named(ConfidenceReason::ProductNamePerfectMatch), unnamed(0)]
     );
 }
 

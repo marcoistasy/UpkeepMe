@@ -14,7 +14,7 @@
 
 ### Part 1: Rules and tests, steps 5a to 5c
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -191,4 +191,8 @@
 
 ## Results
 
-Nothing yet.
+### Part 1: steps 5a to 5c
+
+- Problem (5b.1, test only): no test that a publisher occurring twice in the product name is trimmed every time. Added `a_publisher_occurring_twice_is_trimmed_every_time`.
+- Problem (5b.2, test only): no test for `generate_confidence` at level over 0 with no parent path. Added `a_level_over_zero_with_no_parent_path_adds_neither_parent_record`.
+- No code defects found. The other 7 numbered rules (5a.1-4, 5b.3, 5c.1-2) each had a function and a test that fails if the rule is broken; all 9 are now covered. Full `.\scripts\ci.ps1` passed.
