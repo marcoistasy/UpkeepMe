@@ -105,7 +105,7 @@
 
 ### Part 8: Break the rules (1 of 2)
 
-**Status:** To Do
+**Status:** Done
 
 **Prompt:**
 
@@ -241,3 +241,11 @@
 - Problem (5s.1, test only): executable detection was tested only for `.exe` and `.txt`, so a library extension could be dropped unnoticed. Added `a_folder_with_only_a_library_is_listed_with_executables_present` (verified it fails when `DLL` is removed from the list).
 - Problem (5s.1, test only): nothing named the "starts only when the user asks" rule; the 19-search count only implied it. Added `the_orphan_search_is_not_one_of_the_standard_searches` (verified it fails when a standard search is renamed to an orphan search).
 - No code defects found. The other 5 numbered rules (5s.2-3, 5t.1-3) each had a function and a test that fails if the rule is broken; all 6 are now covered, and no 5t case needed a code fix. Full `.\scripts\ci.ps1` passed.
+
+### Part 8: break the rules (1 of 2)
+
+- A 4-character name matching (`name_match.rs`: `<= 4` to `< 4`): failed `name_match_tests::a_name_of_four_or_fewer_characters_never_matches` (upkeepme-core). Restored.
+- A folder another app is installed in not getting the penalty (`similar_names.rs`: inside-folder branch dropped): failed `similar_names_tests::a_folder_another_app_is_installed_in_is_still_used`, `a_folder_shared_with_another_app_loses_seven_points` and `the_still_used_check_is_case_insensitive_and_ignores_trailing_slashes` (upkeepme-core). Restored.
+- `C:\Games\Foo` matching `C:\Games\Foobar` (`similar_names.rs`: `\` boundary dropped): failed `similar_names_tests::a_sibling_with_a_similar_name_is_not_the_shared_folder` (Shared vs Shared2, same shape) (upkeepme-core). Restored.
+- An incomplete (unreadable) app list still allowing a tick box (`leftover_folder.rs`: inventory error treated as empty): failed `leftover_folder_tests::an_unreadable_app_list_refuses` (safety). Restored.
+- No rule needed a new test: every break failed an existing test. No broken code left; `git status` clean before this results entry.
